@@ -1,0 +1,1 @@
+Review changes against AGENTS.md and docs/architecture.md. Focus on security, dependency boundaries, migration safety, runtime compatibility, actionable defects and missing failure tests. Never assume a remote integration is verified by local mocks. Make commands are the project's development interface.

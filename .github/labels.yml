@@ -1,0 +1,16 @@
+labels:
+  - name: bug
+    color: d73a4a
+    description: Something is not working
+  - name: enhancement
+    color: a2eeef
+    description: Improvement or new capability
+  - name: documentation
+    color: 0075ca
+    description: Documentation changes
+  - name: security
+    color: b60205
+    description: Security-related work
+  - name: triage
+    color: fbca04
+    description: Needs assessment

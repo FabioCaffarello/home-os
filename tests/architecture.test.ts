@@ -1,0 +1,77 @@
+import { execFileSync } from "node:child_process";
+import {
+  mkdtempSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import { expect, it } from "vitest";
+
+function cruise(files: Record<string, string>): string {
+  const folder = mkdtempSync(join(tmpdir(), "home-os-architecture-"));
+  try {
+    writeFileSync(
+      join(folder, ".dependency-cruiser.cjs"),
+      readFileSync(".dependency-cruiser.cjs"),
+    );
+    writeFileSync(
+      join(folder, "tsconfig.json"),
+      JSON.stringify({
+        compilerOptions: { moduleResolution: "bundler", module: "esnext" },
+      }),
+    );
+    for (const [path, source] of Object.entries(files)) {
+      const target = join(folder, path);
+      mkdirSync(dirname(target), { recursive: true });
+      writeFileSync(target, source);
+    }
+    try {
+      return execFileSync(
+        resolve("node_modules/.bin/depcruise"),
+        ["apps", "packages", "--config", ".dependency-cruiser.cjs"],
+        { cwd: folder, encoding: "utf8", stdio: "pipe" },
+      );
+    } catch (error) {
+      if (
+        typeof error === "object" &&
+        error !== null &&
+        "stdout" in error &&
+        "stderr" in error
+      )
+        return `${error.stdout}${error.stderr}`;
+      throw error;
+    }
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
+}
+const database = { "packages/database/src/index.ts": "export const db = 1;\n" };
+it("accepts an independent browser module", () => {
+  expect(
+    cruise({
+      ...database,
+      "apps/web/src/client/page.ts": "export const page = 1;\n",
+    }),
+  ).toContain("no dependency violations");
+});
+it("rejects infrastructure imports from kernel", () => {
+  expect(
+    cruise({
+      ...database,
+      "packages/kernel/src/index.ts": 'import "../../database/src/index";\n',
+      "apps/web/src/client/page.ts": "export {};\n",
+    }),
+  ).toContain("kernel-is-pure");
+});
+it("rejects a browser component importing the database", () => {
+  expect(
+    cruise({
+      ...database,
+      "apps/web/src/client/component.ts":
+        'import "../../../../packages/database/src/index";\n',
+    }),
+  ).toContain("browser-no-server");
+});
