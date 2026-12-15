@@ -1,0 +1,1 @@
+make commitlint MSG_FILE="$1"

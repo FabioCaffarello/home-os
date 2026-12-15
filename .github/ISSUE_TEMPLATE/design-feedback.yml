@@ -1,0 +1,11 @@
+name: Design feedback
+description: Sugerir melhoria visual ou de acessibilidade
+title: "design: "
+labels: [enhancement, triage]
+body:
+  - type: textarea
+    id: feedback
+    attributes:
+      label: Contexto e sugestão
+    validations:
+      required: true

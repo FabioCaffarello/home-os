@@ -1,0 +1,168 @@
+import { randomUUID } from "node:crypto";
+import { spawnSync } from "node:child_process";
+import { existsSync, rmSync } from "node:fs";
+import { resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { loadConfig } from "./config.mjs";
+import {
+  renderProductionConfig,
+  validateProductionInputs,
+} from "./production-config.mjs";
+import { verifyCloudflareResources } from "./verify-infrastructure.mjs";
+import { verifyAccessBoundary, verifyDeployedApplication } from "./smoke.mjs";
+
+const root = resolve(fileURLToPath(new URL("../..", import.meta.url)));
+
+async function verifyAccountAndWorker(config) {
+  const request = async (path) => {
+    const response = await fetch(
+      `https://api.cloudflare.com/client/v4/accounts/${config.CLOUDFLARE_ACCOUNT_ID}${path}`,
+      {
+        headers: { Authorization: `Bearer ${config.CLOUDFLARE_API_TOKEN}` },
+        signal: AbortSignal.timeout(10000),
+      },
+    );
+    let body;
+    try {
+      body = await response.json();
+    } catch {
+      throw new Error(
+        `Cloudflare account check failed (HTTP ${response.status})`,
+      );
+    }
+    if (!response.ok || body?.success !== true)
+      throw new Error(
+        `Cloudflare account check denied (HTTP ${response.status})`,
+      );
+    return body.result;
+  };
+  const token = await request("/tokens/verify");
+  if (token?.status !== "active")
+    throw new Error("Cloudflare deployment token is not active");
+  await request("/workers/scripts/home-os/settings");
+}
+
+function wrangler(args, env) {
+  const childEnv = { ...env };
+  for (const key of [
+    "CLOUDFLARE_INFRA_READ_TOKEN",
+    "CF_ACCESS_CLIENT_ID",
+    "CF_ACCESS_CLIENT_SECRET",
+    "HOME_OS_ADMIN_DATABASE_URL",
+    "HOME_OS_RUNTIME_DATABASE_URL",
+    "NEON_API_KEY",
+    "DIRECT_URL",
+  ])
+    delete childEnv[key];
+  const result = spawnSync("pnpm", ["exec", "wrangler", ...args], {
+    cwd: root,
+    env: childEnv,
+    encoding: "utf8",
+    timeout: 180000,
+  });
+  if (result.error || result.status !== 0)
+    throw new Error(
+      "Wrangler build or deployment failed; inspect the sanitized action summary",
+    );
+}
+
+async function main() {
+  if (
+    process.env.GITHUB_ACTIONS !== "true" ||
+    process.env.GITHUB_REF !== "refs/heads/main" ||
+    !/^[a-f0-9]{40}$/i.test(process.env.GITHUB_SHA ?? "") ||
+    process.env.HOME_OS_CI_VERIFIED_SHA !== process.env.GITHUB_SHA
+  )
+    throw new Error(
+      "Production deployment is restricted to a main revision with successful matching CI",
+    );
+  const config = loadConfig("envs/.env.prod", {
+    allowMissing: true,
+    overlayEnvironment: true,
+  });
+  const revision = process.env.GITHUB_SHA;
+  validateProductionInputs(config, revision, {
+    ciSha: process.env.HOME_OS_CI_VERIFIED_SHA,
+    accessPreflight: true,
+    infrastructurePreflight: true,
+  });
+  await verifyAccountAndWorker(config);
+  const infrastructure = await verifyCloudflareResources(config);
+  await verifyAccessBoundary({
+    publicUrl: config.HOME_OS_PUBLIC_URL,
+    workersDevUrl: config.HOME_OS_WORKERS_DEV_URL,
+    clientId: config.CF_ACCESS_CLIENT_ID,
+    clientSecret: config.CF_ACCESS_CLIENT_SECRET,
+    additionalOrigins: infrastructure.accessOrigins,
+  });
+  const artifacts = [
+    resolve(root, "apps/web/dist/index.html"),
+    resolve(root, "dist/worker/worker.js"),
+  ];
+  if (artifacts.some((path) => !existsSync(path)))
+    throw new Error(
+      "Validated frontend and Worker build artifacts are required",
+    );
+
+  const configPath = resolve(
+    root,
+    "apps/web",
+    `wrangler.production-${randomUUID()}.jsonc`,
+  );
+  const outdir = resolve(
+    root,
+    ".wrangler",
+    `production-dry-run-${randomUUID()}`,
+  );
+  try {
+    renderProductionConfig({
+      config,
+      revision,
+      ciSha: revision,
+      accessPreflight: true,
+      infrastructurePreflight: true,
+      output: configPath,
+    });
+    wrangler(
+      ["deploy", "--dry-run", "--outdir", outdir, "--config", configPath],
+      process.env,
+    );
+    wrangler(["deploy", "--config", configPath], process.env);
+  } finally {
+    rmSync(configPath, { force: true });
+    rmSync(outdir, { recursive: true, force: true });
+  }
+
+  try {
+    const smoke = await verifyDeployedApplication({
+      publicUrl: config.HOME_OS_PUBLIC_URL,
+      workersDevUrl: config.HOME_OS_WORKERS_DEV_URL,
+      clientId: config.CF_ACCESS_CLIENT_ID,
+      clientSecret: config.CF_ACCESS_CLIENT_SECRET,
+      additionalOrigins: infrastructure.accessOrigins,
+      revision,
+    });
+    console.log(
+      JSON.stringify({
+        worker: "home-os",
+        environment: "production",
+        revision,
+        state: "DEPLOYED_AND_VERIFIED",
+        smoke,
+      }),
+    );
+  } catch {
+    throw new Error(
+      `Worker ${revision} was uploaded, but post-deployment smoke verification failed; do not retry blindly, inspect the active version first`,
+    );
+  }
+}
+
+try {
+  await main();
+} catch (error) {
+  console.error(
+    error instanceof Error ? error.message : "Deployment failed closed",
+  );
+  process.exitCode = 1;
+}

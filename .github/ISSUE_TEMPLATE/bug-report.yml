@@ -1,0 +1,17 @@
+name: Bug report
+description: Reportar um problema reproduzível no Home OS
+title: "fix: "
+labels: [bug, triage]
+body:
+  - type: textarea
+    id: description
+    attributes:
+      label: Problema e comportamento esperado
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Passos para reproduzir e evidências sanitizadas
+    validations:
+      required: true

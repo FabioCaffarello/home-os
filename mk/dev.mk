@@ -1,0 +1,29 @@
+.PHONY: dev dev-ui dev-worker format db-generate db-migrate db-migrate-plan db-status db-check db-roles-apply db-roles-verify db-runtime-grants
+LOCAL_DATABASE_URL ?= postgresql://home_os_local:home_os_local_only@127.0.0.1:55432/home_os_local
+dev: db-up db-migrate ## Start integrated local PostgreSQL, Worker and R2 development
+	pnpm dev:worker
+dev-ui: ## Start the frontend-only Vite development server
+	pnpm dev
+dev-worker: db-up db-migrate ## Start the integrated local Worker and R2 emulator
+	pnpm dev:worker
+format: ## Format repository files (modifies files)
+	pnpm format
+db-generate: ## Generate a migration (modifies files)
+	pnpm db:generate
+db-migrate: ## Apply the single reviewed baseline locally; production additionally requires TARGET=production APPLY=yes
+	@HOME_OS_ADMIN_DATABASE_URL="$(LOCAL_DATABASE_URL)" TARGET="$(if $(TARGET),$(TARGET),local)" APPLY="$(APPLY)" OPERATION=migrate pnpm db:migrate
+db-migrate-plan: ## Read-only migration state and baseline identity for an explicit target
+	@HOME_OS_ADMIN_DATABASE_URL="$(LOCAL_DATABASE_URL)" TARGET="$(if $(TARGET),$(TARGET),local)" OPERATION=status pnpm db:migrate
+db-status: ## Read-only migration state for an explicit target (local by default)
+	@HOME_OS_ADMIN_DATABASE_URL="$(LOCAL_DATABASE_URL)" TARGET="$(if $(TARGET),$(TARGET),local)" OPERATION=status pnpm db:migrate
+db-runtime-grants: ## Apply only approved runtime metadata SELECT grant after TARGET=production baseline (requires APPLY=yes)
+	@test "$(TARGET)" = production || { echo 'Explicit TARGET=production is required' >&2; exit 2; }
+	@test "$(APPLY)" = yes || { echo 'Explicit APPLY=yes is required' >&2; exit 2; }
+	TARGET="$(TARGET)" APPLY="$(APPLY)" node tooling/neon/grant-runtime-metadata.mjs
+db-check: ## Validate migration snapshots
+	pnpm db:check
+db-roles-apply: ## Provision roles only on the dedicated local home_os_f0_roles_test database (requires APPLY=yes)
+	@test "$(APPLY)" = yes || { echo 'Explicit APPLY=yes is required' >&2; exit 1; }
+	node tooling/neon/roles.mjs apply-local
+db-roles-verify: ## Verify local role attributes and effective privileges (read-only)
+	node tooling/neon/roles.mjs verify-local

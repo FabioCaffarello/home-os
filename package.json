@@ -1,0 +1,52 @@
+{
+  "name": "home-os",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@10.33.2",
+  "engines": {
+    "node": ">=24 <25"
+  },
+  "scripts": {
+    "dev": "pnpm --filter @home-os/web dev",
+    "build": "pnpm --filter @home-os/web build && pnpm worker:build",
+    "worker:build": "wrangler deploy --dry-run --outdir \"$PWD/dist/worker\" --config apps/web/wrangler.local.jsonc",
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.kernel.json --noEmit && tsc -p tsconfig.client.json --noEmit && tsc -p tsconfig.worker.json --noEmit && tsc -p tsconfig.node.json --noEmit",
+    "lint": "biome lint .",
+    "format": "biome format --write .",
+    "format:check": "biome format .",
+    "test": "vitest run --exclude '**/*.int.test.ts'",
+    "test:integration": "vitest run tests/*.int.test.ts",
+    "db:generate": "drizzle-kit generate",
+    "db:migrate": "tsx packages/database/src/migrate.ts",
+    "db:status": "tsx packages/database/src/status.ts",
+    "architecture": "depcruise apps/web/src packages/*/src --config .dependency-cruiser.cjs",
+    "dev:worker": "pnpm --filter @home-os/web build && wrangler dev --local --ip 127.0.0.1 --config apps/web/wrangler.local.jsonc",
+    "test:e2e": "playwright test",
+    "db:check": "drizzle-kit check"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.11",
+    "@cloudflare/workers-types": "5.20261211.1",
+    "@commitlint/cli": "20.5.0",
+    "@commitlint/config-conventional": "20.5.0",
+    "@playwright/test": "1.66.0",
+    "@types/node": "24.10.0",
+    "@types/pg": "8.15.6",
+    "@types/react": "19.2.7",
+    "@types/react-dom": "19.2.3",
+    "dependency-cruiser": "17.3.8",
+    "drizzle-kit": "0.31.11",
+    "drizzle-orm": "0.45.4",
+    "esbuild": "0.28.2",
+    "husky": "9.1.7",
+    "miniflare": "4.20260730.0",
+    "neon": "9.16.2",
+    "pg": "8.23.1",
+    "tsx": "4.21.0",
+    "typescript": "5.9.3",
+    "vite": "8.4.3",
+    "vitest": "5.1.2",
+    "wrangler": "4.173.1"
+  }
+}

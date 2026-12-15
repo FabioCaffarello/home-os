@@ -1,0 +1,196 @@
+-- Home OS PostgreSQL role baseline. Execute through tooling/neon/roles.mjs;
+-- that runner supplies and validates the expected local target and role names.
+BEGIN;
+
+SELECT pg_advisory_xact_lock(
+  hashtextextended(current_database() || ':home-os:role-provisioning', 0)
+);
+
+DO $home_os_roles$
+DECLARE
+  expected_database text := current_setting('home_os.expected_database');
+  expected_admin text := current_setting('home_os.expected_admin');
+  migrator text := current_setting('home_os.migrator_role');
+  runtime text := current_setting('home_os.runtime_role');
+  migrator_temp_password text := nullif(current_setting('home_os.migrator_temp_password', true), '');
+  runtime_temp_password text := nullif(current_setting('home_os.runtime_temp_password', true), '');
+  item record;
+  found_role record;
+  temporary_password text;
+BEGIN
+  IF current_database() <> expected_database THEN
+    RAISE EXCEPTION 'Database identity mismatch';
+  END IF;
+  IF current_user <> expected_admin THEN
+    RAISE EXCEPTION 'Administrative role identity mismatch';
+  END IF;
+  IF (expected_database <> 'neondb'
+      AND expected_database <> 'home_os_f0_roles_test'
+      AND expected_database !~ '^home_os_roles_[a-f0-9]+$')
+     OR (expected_admin <> 'neondb_owner' AND expected_admin <> 'home_os_local') THEN
+    RAISE EXCEPTION 'Database or administrative role is outside the provisioning allowlist';
+  END IF;
+  IF migrator = runtime OR migrator !~ '^home_os_(migrator|f0_m_[a-f0-9]+)$'
+     OR runtime !~ '^home_os_(runtime|f0_r_[a-f0-9]+)$' THEN
+    RAISE EXCEPTION 'Unexpected role names';
+  END IF;
+
+  FOR item IN SELECT unnest(ARRAY[migrator, runtime]) AS role_name LOOP
+    SELECT oid, rolcanlogin, rolinherit, rolsuper, rolcreatedb,
+           rolcreaterole, rolreplication, rolbypassrls
+      INTO found_role
+      FROM pg_roles
+     WHERE rolname = item.role_name;
+
+    IF NOT FOUND THEN
+      temporary_password := CASE item.role_name
+        WHEN migrator THEN migrator_temp_password
+        WHEN runtime THEN runtime_temp_password
+      END;
+      IF temporary_password IS NULL OR temporary_password !~ '^[a-f0-9]{64}$' THEN
+        RAISE EXCEPTION 'A one-time random bootstrap password is required for a new role';
+      END IF;
+      EXECUTE format(
+        'CREATE ROLE %I NOLOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD %L',
+        item.role_name,
+        temporary_password
+      );
+    ELSIF found_role.rolinherit
+       OR found_role.rolsuper OR found_role.rolcreatedb
+       OR found_role.rolcreaterole OR found_role.rolreplication
+       OR found_role.rolbypassrls THEN
+      RAISE EXCEPTION 'Existing role attributes do not match the least-privilege contract';
+    END IF;
+  END LOOP;
+
+  IF EXISTS (
+    SELECT 1
+      FROM pg_auth_members m
+      JOIN pg_roles member_role ON member_role.oid = m.member
+     WHERE member_role.rolname IN (migrator, runtime)
+  ) THEN
+    RAISE EXCEPTION 'Provisioned roles must not inherit membership in another role';
+  END IF;
+
+  IF EXISTS (
+    SELECT 1
+      FROM pg_default_acl d
+      JOIN pg_roles owner_role ON owner_role.oid = d.defaclrole
+      CROSS JOIN LATERAL aclexplode(d.defaclacl) acl
+      LEFT JOIN pg_roles grantee ON grantee.oid = acl.grantee
+     WHERE owner_role.rolname = migrator
+       AND (acl.grantee = 0 OR grantee.rolname = runtime)
+  ) THEN
+    RAISE EXCEPTION 'Unexpected default privileges grant access to runtime or PUBLIC';
+  END IF;
+
+  IF NOT EXISTS (SELECT 1 FROM pg_namespace WHERE nspname = 'public') THEN
+    RAISE EXCEPTION 'Required public schema is absent';
+  END IF;
+  IF pg_get_userbyid((SELECT nspowner FROM pg_namespace WHERE nspname = 'public')) = runtime THEN
+    RAISE EXCEPTION 'Runtime role unexpectedly owns the public schema';
+  END IF;
+  IF pg_get_userbyid((SELECT nspowner FROM pg_namespace WHERE nspname = 'public')) <> 'pg_database_owner' THEN
+    RAISE EXCEPTION 'Public schema ownership is unexpected';
+  END IF;
+
+  -- Drizzle issues CREATE SCHEMA IF NOT EXISTS for its migration schema on every
+  -- run; PostgreSQL requires database CREATE even when the schema already exists.
+  EXECUTE format('GRANT CONNECT, CREATE ON DATABASE %I TO %I', current_database(), migrator);
+  EXECUTE format('GRANT CONNECT ON DATABASE %I TO %I', current_database(), runtime);
+  IF has_database_privilege(runtime, current_database(), 'CREATE') THEN
+    RAISE EXCEPTION 'Runtime role has an unexpected database CREATE privilege';
+  END IF;
+  EXECUTE format('GRANT CREATE ON SCHEMA public TO %I', migrator);
+  EXECUTE format('GRANT USAGE ON SCHEMA public TO %I', runtime);
+  IF has_schema_privilege(runtime, 'public', 'CREATE') THEN
+    RAISE EXCEPTION 'Runtime role has an unexpected CREATE privilege on public';
+  END IF;
+
+  IF NOT EXISTS (SELECT 1 FROM pg_namespace WHERE nspname = 'drizzle') THEN
+    EXECUTE 'CREATE SCHEMA drizzle';
+  END IF;
+  IF pg_get_userbyid((SELECT nspowner FROM pg_namespace WHERE nspname = 'drizzle')) = runtime THEN
+    RAISE EXCEPTION 'Runtime role unexpectedly owns the migration schema';
+  END IF;
+  IF pg_get_userbyid((SELECT nspowner FROM pg_namespace WHERE nspname = 'drizzle')) NOT IN (expected_admin, migrator) THEN
+    RAISE EXCEPTION 'Migration schema ownership is unexpected';
+  END IF;
+  EXECUTE format('GRANT USAGE, CREATE ON SCHEMA drizzle TO %I', migrator);
+
+  IF EXISTS (
+    SELECT 1
+      FROM pg_namespace n
+      CROSS JOIN LATERAL aclexplode(coalesce(n.nspacl, acldefault('n', n.nspowner))) acl
+      LEFT JOIN pg_roles grantee ON grantee.oid = acl.grantee
+     WHERE n.nspname = 'drizzle'
+       AND (acl.grantee = 0 OR grantee.rolname = runtime)
+       AND acl.privilege_type IN ('USAGE', 'CREATE')
+  ) THEN
+    RAISE EXCEPTION 'Runtime role has an unexpected direct grant on migration schema';
+  END IF;
+  IF EXISTS (
+    SELECT 1
+      FROM pg_class c
+      JOIN pg_namespace n ON n.oid = c.relnamespace
+      CROSS JOIN LATERAL aclexplode(coalesce(
+        c.relacl,
+        CASE WHEN c.relkind = 'S'
+          THEN acldefault('S'::"char", c.relowner)
+          ELSE acldefault('r'::"char", c.relowner)
+        END
+      )) acl
+      LEFT JOIN pg_roles grantee ON grantee.oid = acl.grantee
+     WHERE n.nspname = 'drizzle'
+       AND (acl.grantee = 0 OR grantee.rolname = runtime)
+  ) THEN
+    RAISE EXCEPTION 'Runtime role or PUBLIC has an unexpected grant on migration objects';
+  END IF;
+  IF EXISTS (
+    SELECT 1
+      FROM pg_class c
+      JOIN pg_namespace n ON n.oid = c.relnamespace
+     WHERE n.nspname IN ('public', 'drizzle')
+       AND pg_get_userbyid(c.relowner) = runtime
+  ) THEN
+    RAISE EXCEPTION 'Runtime role unexpectedly owns a managed database object';
+  END IF;
+
+  IF to_regclass('drizzle.__drizzle_migrations') IS NOT NULL
+     AND pg_get_userbyid((SELECT relowner FROM pg_class WHERE oid = to_regclass('drizzle.__drizzle_migrations'))) <> migrator THEN
+    RAISE EXCEPTION 'Migration history is not owned by the migration role';
+  END IF;
+
+  IF to_regclass('public.application_metadata') IS NOT NULL THEN
+    IF pg_get_userbyid((SELECT relowner FROM pg_class WHERE oid = to_regclass('public.application_metadata'))) <> migrator THEN
+      RAISE EXCEPTION 'application_metadata is not owned by the migration role';
+    END IF;
+    IF EXISTS (
+      SELECT 1
+        FROM pg_class c
+        CROSS JOIN LATERAL aclexplode(coalesce(c.relacl, acldefault('r', c.relowner))) acl
+       WHERE c.oid = to_regclass('public.application_metadata')
+         AND acl.grantee = 0
+    ) THEN
+      RAISE EXCEPTION 'PUBLIC has unexpected privileges on application_metadata';
+    END IF;
+    IF EXISTS (
+      SELECT 1
+        FROM pg_class c
+        CROSS JOIN LATERAL aclexplode(coalesce(c.relacl, acldefault('r', c.relowner))) acl
+        JOIN pg_roles grantee ON grantee.oid = acl.grantee
+       WHERE c.oid = to_regclass('public.application_metadata')
+         AND grantee.rolname = runtime
+         AND acl.privilege_type <> 'SELECT'
+    ) THEN
+      RAISE EXCEPTION 'Runtime role has unexpected privileges on application_metadata';
+    END IF;
+    EXECUTE format('GRANT SELECT ON TABLE public.application_metadata TO %I', runtime);
+    IF NOT has_table_privilege(runtime, 'public.application_metadata', 'SELECT') THEN
+      RAISE EXCEPTION 'Runtime SELECT grant did not become effective';
+    END IF;
+  END IF;
+END
+$home_os_roles$;
+
+COMMIT;
