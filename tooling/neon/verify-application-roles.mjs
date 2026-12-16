@@ -1,3 +1,6 @@
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { spawnSync } from "node:child_process";
 import pg from "pg";
 import { loadConfig } from "../cloudflare/config.mjs";
@@ -131,13 +134,30 @@ async function main() {
           !actual.history_usage
         )
           throw new Error("Migrator required privileges are missing");
-        const history = await client.query(
-          "select hash,created_at::text from drizzle.__drizzle_migrations",
+        const journal = JSON.parse(
+          readFileSync(
+            "packages/database/migrations/meta/_journal.json",
+            "utf8",
+          ),
         );
-        if (history.rows.length !== 1)
-          throw new Error(
-            "Migration history is not the single authorized baseline",
-          );
+        const history = await client.query(
+          "select hash,created_at::text from drizzle.__drizzle_migrations order by created_at,id",
+        );
+        if (
+          !Array.isArray(journal.entries) ||
+          history.rows.length !== journal.entries.length ||
+          journal.entries.some((entry, index) => {
+            const sql = readFileSync(
+              resolve("packages/database/migrations", `${entry.tag}.sql`),
+            );
+            return (
+              history.rows[index]?.hash !==
+                createHash("sha256").update(sql).digest("hex") ||
+              history.rows[index]?.created_at !== String(entry.when)
+            );
+          })
+        )
+          throw new Error("Migration history differs from versioned artifacts");
         const owner = await client.query(
           "select pg_get_userbyid(relowner) as owner from pg_class where oid='drizzle.__drizzle_migrations'::regclass",
         );
@@ -148,6 +168,8 @@ async function main() {
         const access = await client.query(`
           select (select has_table_privilege(current_user,c.oid,'SELECT') from pg_class c join pg_namespace n on n.oid=c.relnamespace where n.nspname='public' and c.relname='application_metadata') as metadata_select,
                  (select (has_table_privilege(current_user,c.oid,'INSERT') or has_table_privilege(current_user,c.oid,'UPDATE') or has_table_privilege(current_user,c.oid,'DELETE')) from pg_class c join pg_namespace n on n.oid=c.relnamespace where n.nspname='public' and c.relname='application_metadata') as metadata_write,
+                 (select has_table_privilege(current_user,c.oid,'SELECT') from pg_class c join pg_namespace n on n.oid=c.relnamespace where n.nspname='public' and c.relname='application_user') as user_select,
+                 (select (has_table_privilege(current_user,c.oid,'INSERT') or has_table_privilege(current_user,c.oid,'UPDATE') or has_table_privilege(current_user,c.oid,'DELETE')) from pg_class c join pg_namespace n on n.oid=c.relnamespace where n.nspname='public' and c.relname='application_user') as user_write,
                  (select has_table_privilege(current_user,c.oid,'SELECT') from pg_class c join pg_namespace n on n.oid=c.relnamespace where n.nspname='drizzle' and c.relname='__drizzle_migrations') as history_read,
                  has_database_privilege(current_user,current_database(),'CREATE') as database_create
         `);
@@ -155,6 +177,8 @@ async function main() {
         if (
           access.rows[0]?.metadata_select !== true ||
           access.rows[0]?.metadata_write !== false ||
+          access.rows[0]?.user_select !== true ||
+          access.rows[0]?.user_write !== false ||
           access.rows[0]?.history_read !== false ||
           access.rows[0]?.database_create !== false ||
           actual.public_create !== false ||
@@ -166,6 +190,9 @@ async function main() {
         stage = "runtime-read-only-table-probe";
         await client.query(
           "select key,format_version from public.application_metadata limit 0",
+        );
+        await client.query(
+          "select id,identity_subject,active from public.application_user limit 0",
         );
       }
       results.push({

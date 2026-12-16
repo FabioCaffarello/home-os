@@ -11,7 +11,6 @@ import { migrate } from "drizzle-orm/node-postgres/migrator";
 import pg from "pg";
 import {
   acquireMigrationLock,
-  BASELINE_TAG,
   inspectMigrationHistory,
   readBaselineArtifacts,
   releaseMigrationLock,
@@ -318,7 +317,7 @@ export async function migrationStatus(
         JSON.stringify({
           target,
           state,
-          authorizedMigration: BASELINE_TAG,
+          migrations: artifacts.entries.map((entry) => entry.tag),
           sha256: artifacts.hash,
         }),
       );
@@ -338,7 +337,7 @@ export async function migrationStatus(
       JSON.stringify({
         target,
         state: "UNAVAILABLE",
-        authorizedMigration: BASELINE_TAG,
+        migrations: artifacts.entries.map((entry) => entry.tag),
         sha256: artifacts.hash,
       }),
     );
@@ -366,6 +365,13 @@ export async function applyMigrations(
       throw new Error(
         `Migration apply requires an empty baseline state; received ${state}`,
       );
+    const historyBefore =
+      state === "PENDING"
+        ? await client.query<{ count: string }>(
+            "select count(*)::text as count from drizzle.__drizzle_migrations",
+          )
+        : { rows: [{ count: "0" }] };
+    const appliedBefore = Number(historyBefore.rows[0]?.count ?? "0");
     const temp = mkdtempSync(join(tmpdir(), "home-os-migrations-"));
     const frozen = join(temp, "migrations");
     try {
@@ -374,7 +380,17 @@ export async function applyMigrations(
       if (
         frozenArtifacts.hash !== artifacts.hash ||
         frozenArtifacts.journalHash !== artifacts.journalHash ||
-        frozenArtifacts.snapshotHash !== artifacts.snapshotHash
+        frozenArtifacts.snapshotHash !== artifacts.snapshotHash ||
+        frozenArtifacts.entries.length !== artifacts.entries.length ||
+        frozenArtifacts.entries.some((entry, index) => {
+          const original = artifacts.entries[index];
+          return (
+            !original ||
+            entry.tag !== original.tag ||
+            entry.hash !== original.hash ||
+            entry.snapshotHash !== original.snapshotHash
+          );
+        })
       )
         throw new Error("Frozen migration artifact integrity check failed");
       const before = await client.query<{ present: boolean }>(
@@ -397,8 +413,10 @@ export async function applyMigrations(
         JSON.stringify({
           target,
           state: afterState,
-          applied: 1,
-          migration: BASELINE_TAG,
+          applied: artifacts.entries.length - appliedBefore,
+          migrations: artifacts.entries
+            .slice(appliedBefore)
+            .map((entry) => entry.tag),
           sha256: validatedHash,
           lock: "acquired-and-released",
         }),

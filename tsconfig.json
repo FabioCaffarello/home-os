@@ -15,6 +15,7 @@
   },
   "include": [
     "tests/**/*.ts",
+    "tests/**/*.tsx",
     "packages/**/*.spec.ts",
     "packages/**/*.int-spec.ts"
   ]

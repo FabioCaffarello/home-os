@@ -65,6 +65,7 @@ jobs:
       - name: Verify source identity and quality gates
         env:
           EXPECTED_SHA: ${{ steps.revision.outputs.sha }}
+          VITE_CLERK_PUBLISHABLE_KEY: ${{ vars.CLERK_PUBLISHABLE_KEY }}
         run: |
           test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
           make check
@@ -84,6 +85,7 @@ jobs:
           HOME_OS_PUBLIC_URL: ${{ vars.HOME_OS_PUBLIC_URL }}
           HOME_OS_WORKERS_DEV_URL: ${{ vars.HOME_OS_WORKERS_DEV_URL }}
           HOME_OS_NEON_ENDPOINT_HOST: ${{ vars.HOME_OS_NEON_ENDPOINT_HOST }}
+          CLERK_PUBLISHABLE_KEY: ${{ vars.CLERK_PUBLISHABLE_KEY }}
         run: make cloudflare-infra-verify
       - name: Verify Access boundary on configured production origins
         env:
@@ -95,6 +97,7 @@ jobs:
           HOME_OS_PUBLIC_URL: ${{ vars.HOME_OS_PUBLIC_URL }}
           HOME_OS_WORKERS_DEV_URL: ${{ vars.HOME_OS_WORKERS_DEV_URL }}
           HOME_OS_NEON_ENDPOINT_HOST: ${{ vars.HOME_OS_NEON_ENDPOINT_HOST }}
+          CLERK_PUBLISHABLE_KEY: ${{ vars.CLERK_PUBLISHABLE_KEY }}
           CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
           CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
         run: node tooling/cloudflare/smoke.mjs predeploy
@@ -110,6 +113,7 @@ jobs:
           HOME_OS_PUBLIC_URL: ${{ vars.HOME_OS_PUBLIC_URL }}
           HOME_OS_WORKERS_DEV_URL: ${{ vars.HOME_OS_WORKERS_DEV_URL }}
           HOME_OS_NEON_ENDPOINT_HOST: ${{ vars.HOME_OS_NEON_ENDPOINT_HOST }}
+          CLERK_PUBLISHABLE_KEY: ${{ vars.CLERK_PUBLISHABLE_KEY }}
           CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
           CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
           HOME_OS_CI_VERIFIED_SHA: ${{ steps.revision.outputs.sha }}
@@ -134,6 +138,7 @@ jobs:
           HOME_OS_PUBLIC_URL: ${{ vars.HOME_OS_PUBLIC_URL }}
           HOME_OS_WORKERS_DEV_URL: ${{ vars.HOME_OS_WORKERS_DEV_URL }}
           HOME_OS_NEON_ENDPOINT_HOST: ${{ vars.HOME_OS_NEON_ENDPOINT_HOST }}
+          CLERK_PUBLISHABLE_KEY: ${{ vars.CLERK_PUBLISHABLE_KEY }}
           CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
           CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
         run: make worker-deploy

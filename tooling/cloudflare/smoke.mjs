@@ -1,9 +1,10 @@
-import { loadConfig, present } from "./config.mjs";
-import { fileURLToPath } from "node:url";
 import { resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { loadConfig, present } from "./config.mjs";
 import { verifyCloudflareResources } from "./verify-infrastructure.mjs";
 
 const timeout = 10000;
+const revisionPollDefaults = { attempts: 12, delayMs: 5000 };
 
 export function deployedSmokeFailureStage(error) {
   const message = error instanceof Error ? error.message : "";
@@ -24,6 +25,7 @@ export function deployedSmokeFailureStage(error) {
       "revision-marker",
     ],
     ["Application readiness smoke check failed", "readiness"],
+    ["Application identity smoke check failed", "application-identity"],
   ]);
   if (failures.has(message)) return failures.get(message);
   if (
@@ -48,6 +50,33 @@ async function request(url, fetchImpl, token) {
     redirect: "manual",
     signal: AbortSignal.timeout(timeout),
   });
+}
+
+function wait(milliseconds) {
+  return new Promise((resolve) => setTimeout(resolve, milliseconds));
+}
+
+async function verifyRevision({
+  origin,
+  clientId,
+  clientSecret,
+  revision,
+  fetchImpl,
+  attempts,
+  delayMs,
+  sleepImpl,
+}) {
+  for (let attempt = 0; attempt < attempts; attempt += 1) {
+    const meta = await request(new URL("/api/meta", origin), fetchImpl, {
+      clientId,
+      clientSecret,
+    });
+    if (!meta.ok) throw new Error("Application metadata smoke check failed");
+    const metadata = await meta.json();
+    if (metadata.revision === revision) return;
+    if (attempt + 1 < attempts) await sleepImpl(delayMs);
+  }
+  throw new Error("Deployed revision does not match the validated revision");
 }
 
 async function responsePrefix(response, limit = 32_768) {
@@ -185,6 +214,7 @@ export async function verifyDeployedApplication({
   additionalOrigins = [],
   revision,
   fetchImpl = fetch,
+  revisionPoll = {},
 }) {
   await verifyAccessBoundary({
     publicUrl,
@@ -197,6 +227,19 @@ export async function verifyDeployedApplication({
   const origins = [
     ...new Set([publicUrl, workersDevUrl, ...additionalOrigins]),
   ];
+  const poll = { ...revisionPollDefaults, ...revisionPoll };
+  if (
+    !Number.isInteger(poll.attempts) ||
+    poll.attempts < 1 ||
+    poll.attempts > 60 ||
+    !Number.isFinite(poll.delayMs) ||
+    poll.delayMs < 0 ||
+    poll.delayMs > 10000
+  )
+    throw new Error("Revision smoke retry policy is invalid");
+  const sleepImpl = revisionPoll.sleepImpl ?? wait;
+  if (typeof sleepImpl !== "function")
+    throw new Error("Revision smoke retry policy is invalid");
   for (const origin of origins) {
     const landing = await request(new URL("/", origin), fetchImpl, {
       clientId,
@@ -213,16 +256,15 @@ export async function verifyDeployedApplication({
     });
     if (!live.ok || (await live.json()).status !== "healthy")
       throw new Error("Liveness smoke check failed");
-    const meta = await request(new URL("/api/meta", origin), fetchImpl, {
+    await verifyRevision({
+      origin,
       clientId,
       clientSecret,
+      revision,
+      fetchImpl,
+      ...poll,
+      sleepImpl,
     });
-    if (!meta.ok) throw new Error("Application metadata smoke check failed");
-    const metadata = await meta.json();
-    if (metadata.revision !== revision)
-      throw new Error(
-        "Deployed revision does not match the validated revision",
-      );
     const ready = await request(
       new URL("/api/health/ready", origin),
       fetchImpl,
@@ -230,11 +272,19 @@ export async function verifyDeployedApplication({
     );
     if (!ready.ok || (await ready.json()).status !== "healthy")
       throw new Error("Application readiness smoke check failed");
+    const unauthenticatedSession = await request(
+      new URL("/api/app/session", origin),
+      fetchImpl,
+      { clientId, clientSecret },
+    );
+    if (unauthenticatedSession.status !== 401)
+      throw new Error("Application identity smoke check failed");
   }
   return {
     revision,
     liveness: "healthy",
     readiness: "healthy",
+    applicationIdentity: "configured",
     access: "verified",
   };
 }

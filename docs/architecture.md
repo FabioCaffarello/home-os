@@ -1,16 +1,46 @@
 # Architecture
 
-This is a partial F0 implementation, not a statement that all acceptance gates are complete. The direction is a modular monolith with no business modules yet. The Home OS Worker is published behind Cloudflare Access; successful deployment does not mean that F0 or product acceptance is complete. See [operations](operations.md) for the dated operational evidence and open checks.
+Home OS is a modular monolith with one web application and no household business modules yet. Keep boundaries executable and proportional: add a package only when there is a real ownership or runtime boundary.
 
-- `apps/web`: React/Vite browser assets under `src/client`, a Hono Worker, and request-scoped composition under `src/server`. The browser must not access server infrastructure.
-- `packages/database`: Drizzle PostgreSQL schema, explicit migration commands and a transaction callback. The Worker creates and closes its own `pg` pool per readiness request.
-- `packages/object-storage`: small adapter over an R2 binding, used by the Worker readiness composition; no public object endpoints.
-- `packages/kernel`: infrastructure-independent domain/application primitives restored from the verified inherited snapshot and covered by unit tests. Concrete persistence adapters, Node APIs and SQLite/LibSQL migrations are not part of the kernel. The kernel has no production consumer and no household domain behavior is enabled. See [snapshot provenance and recovery](inherited-kernel-snapshot.md).
+## Runtime map
 
-Workspace exports point to TypeScript source, bundled or run by consuming tools. `make architecture` checks cycles, kernel purity, browser imports, declared workspace dependencies and supported package exports. Production code must use a workspace package export instead of reaching into another package's `src`. These checks do not constitute a comprehensive security or runtime analysis. PostgreSQL connection administration and Worker runtime bindings remain separate; a local `pg` connection does not prove Hyperdrive behavior.
+- `apps/web/src/client`: React 19 SPA, Vite 8, React Router library mode, Clerk React SDK and Tailwind CSS 4. It contains no database, provider secret or authorization decision.
+- `apps/web/src/worker.ts`: Hono Worker composition root, Cloudflare bindings, health endpoints and authenticated application API.
+- `apps/web/src/server`: Worker-only identity adapter, security headers and readiness composition.
+- `packages/kernel`: runtime-independent DDD structures shared by application domains; explicit public exports only.
+- `packages/core`: Home OS application domains; currently the identity/account domain; depends on the kernel.
+- `packages/database`: PostgreSQL schema, request-scoped `pg`/Drizzle lifecycle and explicit migration administration.
+- `packages/object-storage`: private R2 binding adapter. No public object routes exist.
+- `tooling`: Node administration and CI/provider operations. It is never imported by browser or Worker production code.
 
-React/Vite and Hono were selected over retaining the inherited Next.js setup because no SSR, SEO or server components are required. The deployed Worker has `ASSETS`, `HYPERDRIVE` and `OBJECTS` bindings; current remote inspection verified the Hyperdrive target, private R2 bucket metadata and Worker binding linkage. Worker liveness is independent of dependencies; readiness checks that both bindings exist, probes R2 with a bounded `HEAD` and queries the operational PostgreSQL table. Production readiness succeeded for the deployed revision, but this does not verify R2 writes or compare migration history.
+The browser bundle is static assets served by the Worker. Cloudflare Access protects the application origin. Clerk is the application session authority. Every application API authenticates the Clerk session and resolves it to an active local `application_user` account before returning private data. A signed-in Clerk account without an active local row is denied. Local authorization remains mandatory if the Access policy is later changed.
 
-The SQL schema and Drizzle migration journal are authoritative for persistence. No migrations run on application startup or HTTP requests. Administrative commands are distinct from the web runtime. The original SQLite baseline is not migrated; no local SQLite data was found, which does not rule out remote data.
+The profile name and avatar are read from Clerk. The local database stores a generated Home OS user ID, the external identity subject, active state and creation time. It does not duplicate profile data or define global Household roles. Public account creation is not a product flow; the Clerk application must be configured for operator-created accounts and each permitted identity must also be provisioned in the local allowlist.
 
-TypeScript checks use separate client, Worker, Node administration and kernel configurations; the Worker project includes Cloudflare types only, while the kernel has no ambient runtime types. A test-only project may include Node and Worker types for test harnesses. The UUID value object accepts an ID generated by a runtime adapter. Worker runtime tests build fresh bundles in separate temporary directories. Root `drizzle-orm` and `pg` are development dependencies used by tests and tooling.
+## Dependency direction
+
+Allowed production direction:
+
+```text
+browser → public HTTP API
+Worker composition → core application use cases → kernel structures
+Worker adapters → database and object-storage adapters
+database / object-storage → platform libraries
+tooling → provider APIs, CLIs and administration interfaces
+```
+
+Applications do not import each other. Runtime packages expose explicit public entry points; production code does not deep-import another package's source. Browser transitive imports must not reach database or object storage. Worker transitive imports must not reach migration administration. `make architecture` and the runtime-specific TypeScript projects enforce these boundaries; Worker bundle/runtime checks cover behavior TypeScript cannot prove.
+
+There is no shared domain kernel. Generic identity, money, temporal, provenance, repository and event abstractions remain deferred until a business context has a concrete consumer and semantics. Do not recreate the inherited kernel as a framework.
+
+## Persistence and lifecycle
+
+PostgreSQL is authoritative. `packages/database/src/schema.ts` and ordered Drizzle artifacts describe the schema. Applied SQL files and identities are immutable. The migration runner validates the fixed initial baseline, every journal index, artifact set, SQL hash, snapshot identity chain and applied history under one advisory lock, then verifies the resulting baseline objects and ownership. Runtime readiness is a connectivity probe, not complete schema drift detection.
+
+Migrations run only through explicit Node administration commands, never at Worker startup, build, request handling or deployment configuration generation. Production application requires an explicit target and `APPLY=yes`, an independently verified target and review of expand/contract compatibility. Apply narrowly scoped runtime grants after migrations; the Worker role gets read access only to the local identity allowlist. Never grant runtime DDL or migration-history access.
+
+## Deployment and operations
+
+Cloudflare configuration is generated from validated non-secret inputs. Worker secrets are configured as provider secrets and are not written to generated Wrangler files. CI verifies source and artifacts; protected CD promotes an exact main revision. Access, Clerk, Neon and R2 provider state must be verified at the provider. A local emulator or mocked test does not prove remote behavior.
+
+See [operations](operations.md) for the supported command boundary, [security](security.md) for trust and privacy controls, and [frontend](frontend.md) for UI conventions.

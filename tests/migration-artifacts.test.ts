@@ -1,4 +1,10 @@
-import { mkdtempSync, cpSync, rmSync, writeFileSync } from "node:fs";
+import {
+  cpSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
@@ -8,6 +14,11 @@ const source = "packages/database/migrations";
 
 it("pins the authorized baseline, journal and snapshot identities", () => {
   const artifacts = readBaselineArtifacts(source);
+  expect(artifacts.entries).toHaveLength(2);
+  expect(artifacts.entries.map((entry) => entry.tag)).toEqual([
+    "0000_last_wonder_man",
+    "0001_application_identity",
+  ]);
   expect(artifacts.hash).toMatch(/^[a-f0-9]{64}$/);
   expect(artifacts.journalHash).toMatch(/^[a-f0-9]{64}$/);
   expect(artifacts.snapshotHash).toMatch(/^[a-f0-9]{64}$/);
@@ -24,12 +35,19 @@ it("rejects modified SQL, missing snapshots and extra migrations", () => {
     cpSync(source, folder, { recursive: true });
     writeFileSync(join(folder, "0001_unapproved.sql"), "SELECT 1;\n");
     expect(() => readBaselineArtifacts(folder)).toThrow(
-      /authorized baseline set/,
+      /authorized migration journal/,
     );
 
     rmSync(join(folder, "0001_unapproved.sql"));
     rmSync(join(folder, "meta", "0000_snapshot.json"));
     expect(() => readBaselineArtifacts(folder)).toThrow();
+
+    cpSync(source, folder, { recursive: true });
+    const journalPath = join(folder, "meta", "_journal.json");
+    const journal = JSON.parse(readFileSync(journalPath, "utf8"));
+    journal.entries[1].when = journal.entries[0].when;
+    writeFileSync(journalPath, JSON.stringify(journal));
+    expect(() => readBaselineArtifacts(folder)).toThrow(/ordered entry/);
   } finally {
     rmSync(folder, { recursive: true, force: true });
   }

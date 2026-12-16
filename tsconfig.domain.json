@@ -1,0 +1,11 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": { "types": [], "lib": ["ES2022"] },
+  "include": ["packages/kernel/src/**/*.ts", "packages/core/src/**/*.ts"],
+  "exclude": [
+    "packages/kernel/src/**/*.spec.ts",
+    "packages/kernel/src/**/*.int-spec.ts",
+    "packages/core/src/**/*.spec.ts",
+    "packages/core/src/**/*.int-spec.ts"
+  ]
+}

@@ -15,7 +15,7 @@ if (
 
 const run = promisify(execFile);
 
-it("applies the reviewed baseline once, reports status, and rejects schema drift", async () => {
+it("applies ordered migrations once, reports status, and rejects schema drift", async () => {
   const database = `home_os_migration_${randomUUID().replaceAll("-", "")}`;
   const admin = new pg.Client({ connectionString: adminUrl });
   let created = false;
@@ -45,7 +45,7 @@ it("applies the reviewed baseline once, reports status, and rejects schema drift
     );
     const first = simultaneous.find((result) => result.status === "fulfilled");
     expect(first?.status === "fulfilled" ? first.value.stdout : "").toMatch(
-      /"applied":(0|1)/,
+      /"applied":(0|2)/,
     );
     const second = await run(
       "pnpm",
@@ -67,10 +67,9 @@ it("applies the reviewed baseline once, reports status, and rejects schema drift
     await targetClient.connect();
     try {
       const history = await targetClient.query(
-        "select hash,created_at::text from drizzle.__drizzle_migrations",
+        "select hash,created_at::text from drizzle.__drizzle_migrations order by created_at,id",
       );
-      expect(history.rows).toHaveLength(1);
-      const validHash = history.rows[0]?.hash;
+      expect(history.rows).toHaveLength(2);
       await targetClient.query(
         "update drizzle.__drizzle_migrations set hash=$1",
         ["0".repeat(64)],
@@ -83,11 +82,16 @@ it("applies the reviewed baseline once, reports status, and rejects schema drift
       ).rejects.toMatchObject({
         stdout: expect.stringContaining("CHECKSUM_MISMATCH"),
       });
+      for (const row of history.rows) {
+        await targetClient.query(
+          "update drizzle.__drizzle_migrations set hash=$1 where created_at=$2",
+          [row.hash, row.created_at],
+        );
+      }
       await targetClient.query(
-        "update drizzle.__drizzle_migrations set hash=$1",
-        [validHash],
+        "update drizzle.__drizzle_migrations set id=5 where created_at=$1",
+        [history.rows[0]?.created_at],
       );
-      await targetClient.query("update drizzle.__drizzle_migrations set id=2");
       await expect(
         run("pnpm", ["exec", "tsx", "packages/database/src/migrate.ts"], {
           env: { ...env, OPERATION: "status" },
@@ -96,7 +100,10 @@ it("applies the reviewed baseline once, reports status, and rejects schema drift
       ).rejects.toMatchObject({
         stdout: expect.stringContaining("INVALID_ORDER"),
       });
-      await targetClient.query("update drizzle.__drizzle_migrations set id=1");
+      await targetClient.query(
+        "update drizzle.__drizzle_migrations set id=1 where created_at=$1",
+        [history.rows[0]?.created_at],
+      );
       await targetClient.query(
         "insert into drizzle.__drizzle_migrations (hash,created_at) values ($1,$2)",
         ["unknown", String(1797303485106)],
@@ -110,7 +117,8 @@ it("applies the reviewed baseline once, reports status, and rejects schema drift
         stdout: expect.stringContaining("UNKNOWN_MIGRATION"),
       });
       await targetClient.query(
-        "delete from drizzle.__drizzle_migrations where id<>1",
+        "delete from drizzle.__drizzle_migrations where created_at not in ($1,$2)",
+        [history.rows[0]?.created_at, history.rows[1]?.created_at],
       );
       await targetClient.query(
         "alter table public.application_metadata alter column format_version type bigint",

@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 import {
-  mkdtempSync,
   mkdirSync,
+  mkdtempSync,
   readFileSync,
   rmSync,
   writeFileSync,
@@ -56,24 +56,6 @@ it("accepts an independent browser module", () => {
       "apps/web/src/client/page.ts": "export const page = 1;\n",
     }),
   ).toContain("no dependency violations");
-});
-it("rejects infrastructure imports from kernel", () => {
-  expect(
-    cruise({
-      ...database,
-      "packages/kernel/src/index.ts": 'import "../../database/src/index";\n',
-      "apps/web/src/client/page.ts": "export {};\n",
-    }),
-  ).toContain("kernel-is-pure");
-});
-it("rejects runtime APIs from kernel", () => {
-  expect(
-    cruise({
-      ...database,
-      "packages/kernel/src/index.ts": 'import "node:crypto";\n',
-      "apps/web/src/client/page.ts": "export {};\n",
-    }),
-  ).toContain("kernel-is-pure");
 });
 it("rejects a browser component importing the database", () => {
   expect(

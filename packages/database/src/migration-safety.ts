@@ -25,6 +25,15 @@ export type MigrationState =
   | "UNAVAILABLE";
 
 export interface BaselineArtifacts {
+  readonly entries: readonly {
+    readonly tag: string;
+    readonly when: number;
+    readonly sql: string;
+    readonly hash: string;
+    readonly snapshotName: string;
+    readonly snapshot: string;
+    readonly snapshotHash: string;
+  }[];
   readonly sql: string;
   readonly hash: string;
   readonly journalHash: string;
@@ -39,9 +48,7 @@ const sha256 = (value: string | Buffer): string =>
 
 export function readBaselineArtifacts(folder: string): BaselineArtifacts {
   const journalPath = join(folder, "meta", "_journal.json");
-  const snapshotPath = join(folder, "meta", "0000_snapshot.json");
   const journalRaw = readFileSync(journalPath);
-  const snapshotRaw = readFileSync(snapshotPath);
   const journal = JSON.parse(journalRaw.toString()) as {
     version?: string;
     dialect?: string;
@@ -61,44 +68,93 @@ export function readBaselineArtifacts(folder: string): BaselineArtifacts {
     journal.version !== "7" ||
     journal.dialect !== "postgresql" ||
     !Array.isArray(journal.entries) ||
-    journal.entries.length !== 1 ||
-    sqlFiles.length !== 1 ||
-    sqlFiles[0] !== `${BASELINE_TAG}.sql` ||
-    snapshots.length !== 1 ||
-    snapshots[0] !== "0000_snapshot.json"
+    journal.entries.length < 1 ||
+    sqlFiles.length !== journal.entries.length ||
+    snapshots.length !== journal.entries.length
   ) {
     throw new Error(
-      "Migration artifacts do not match the authorized baseline set",
+      "Migration artifacts do not match the authorized migration journal",
     );
   }
-  const entry = journal.entries[0];
+  const entries: BaselineArtifacts["entries"][number][] = [];
+  let previousSnapshotId: string | undefined;
+  for (const [index, entry] of journal.entries.entries()) {
+    if (
+      entry?.idx !== index ||
+      entry.version !== "7" ||
+      typeof entry.tag !== "string" ||
+      !/^\d{4}_[a-z0-9_]+$/.test(entry.tag) ||
+      !entry.tag.startsWith(`${String(index).padStart(4, "0")}_`) ||
+      typeof entry.when !== "number" ||
+      !Number.isSafeInteger(entry.when) ||
+      (index > 0 && entry.when <= (journal.entries[index - 1]?.when ?? 0)) ||
+      entry.breakpoints !== true
+    )
+      throw new Error("Migration journal has an invalid ordered entry");
+    if (
+      index === 0 &&
+      (entry.tag !== BASELINE_TAG || entry.when !== BASELINE_WHEN)
+    )
+      throw new Error("The applied baseline identity is immutable");
+    const sqlName = `${entry.tag}.sql`;
+    const snapshotName = `${String(index).padStart(4, "0")}_snapshot.json`;
+    if (!sqlFiles.includes(sqlName) || !snapshots.includes(snapshotName))
+      throw new Error("Migration journal references missing artifacts");
+    const sqlPath = join(folder, sqlName);
+    const snapshotPath = join(folder, "meta", snapshotName);
+    if (!statSync(sqlPath).isFile() || !statSync(snapshotPath).isFile())
+      throw new Error("Migration artifact is not a regular file");
+    const sqlBuffer = readFileSync(sqlPath);
+    const sql = sqlBuffer.toString("utf8");
+    const snapshotRaw = readFileSync(snapshotPath);
+    const snapshot = JSON.parse(snapshotRaw.toString("utf8")) as {
+      id?: string;
+      prevId?: string;
+      version?: string;
+      dialect?: string;
+    };
+    if (
+      snapshot.version !== "7" ||
+      snapshot.dialect !== "postgresql" ||
+      typeof snapshot.id !== "string" ||
+      typeof snapshot.prevId !== "string" ||
+      (index > 0 && snapshot.prevId !== previousSnapshotId)
+    )
+      throw new Error("Migration snapshots do not form an ordered chain");
+    if (index === 0 && sql !== EXPECTED_BASELINE_SQL)
+      throw new Error(
+        "Authorized baseline SQL changed from the reviewed schema",
+      );
+    entries.push({
+      tag: entry.tag as string,
+      when: entry.when as number,
+      sql,
+      hash: sha256(sqlBuffer),
+      snapshotName,
+      snapshot: snapshotRaw.toString("utf8"),
+      snapshotHash: sha256(snapshotRaw),
+    });
+    previousSnapshotId = snapshot.id;
+  }
   if (
-    entry?.idx !== 0 ||
-    entry.version !== "7" ||
-    entry.tag !== BASELINE_TAG ||
-    entry.when !== BASELINE_WHEN ||
-    entry.breakpoints !== true
-  ) {
-    throw new Error(
-      "Migration journal is inconsistent with the authorized baseline",
-    );
-  }
-  const sqlPath = join(folder, `${BASELINE_TAG}.sql`);
-  if (!statSync(sqlPath).isFile())
-    throw new Error("Migration SQL is not a regular file");
-  const sqlBuffer = readFileSync(sqlPath);
-  const sql = sqlBuffer.toString("utf8");
-  if (sql !== EXPECTED_BASELINE_SQL) {
-    throw new Error("Authorized baseline SQL changed from the reviewed schema");
-  }
-  const snapshot = JSON.parse(snapshotRaw.toString()) as {
+    sqlFiles.some(
+      (name) => !entries.some((entry) => `${entry.tag}.sql` === name),
+    ) ||
+    snapshots.some(
+      (name) => !entries.some((entry) => entry.snapshotName === name),
+    )
+  )
+    throw new Error("Migration folder contains unreferenced artifacts");
+  const baseline = entries[0];
+  if (!baseline) throw new Error("Authorized baseline is missing");
+  const baselineSnapshot = JSON.parse(baseline.snapshot) as {
     id?: string;
     prevId?: string;
     version?: string;
     dialect?: string;
     tables?: Record<string, Record<string, unknown>>;
   };
-  const table = snapshot.tables?.["public.application_metadata"] as
+  const table = baselineSnapshot.tables?.["public.application_metadata"] as
     | {
         name?: string;
         schema?: string;
@@ -110,11 +166,11 @@ export function readBaselineArtifacts(folder: string): BaselineArtifacts {
     | undefined;
   const columns = table?.columns;
   if (
-    snapshot.version !== "7" ||
-    snapshot.dialect !== "postgresql" ||
-    !snapshot.id ||
-    !snapshot.prevId ||
-    Object.keys(snapshot.tables ?? {}).length !== 1 ||
+    baselineSnapshot.version !== "7" ||
+    baselineSnapshot.dialect !== "postgresql" ||
+    !baselineSnapshot.id ||
+    !baselineSnapshot.prevId ||
+    Object.keys(baselineSnapshot.tables ?? {}).length !== 1 ||
     table?.name !== "application_metadata" ||
     table.schema !== "" ||
     Object.keys(columns ?? {})
@@ -131,13 +187,14 @@ export function readBaselineArtifacts(folder: string): BaselineArtifacts {
     );
   }
   return {
-    sql,
-    hash: sha256(sqlBuffer),
+    entries,
+    sql: baseline.sql,
+    hash: baseline.hash,
     journalHash: sha256(journalRaw),
-    snapshotHash: sha256(snapshotRaw),
-    snapshot: snapshotRaw.toString("utf8"),
+    snapshotHash: baseline.snapshotHash,
+    snapshot: baseline.snapshot,
     journal: journalRaw.toString("utf8"),
-    when: entry.when,
+    when: baseline.when,
   };
 }
 
@@ -146,19 +203,20 @@ export function writeFrozenMigrationFolder(
   artifacts: BaselineArtifacts,
 ): void {
   mkdirSync(join(parent, "meta"), { recursive: true, mode: 0o700 });
-  writeFileSync(join(parent, `${BASELINE_TAG}.sql`), artifacts.sql, {
-    mode: 0o600,
-    flag: "wx",
-  });
+  for (const entry of artifacts.entries) {
+    writeFileSync(join(parent, `${entry.tag}.sql`), entry.sql, {
+      mode: 0o600,
+      flag: "wx",
+    });
+    writeFileSync(join(parent, "meta", entry.snapshotName), entry.snapshot, {
+      mode: 0o600,
+      flag: "wx",
+    });
+  }
   writeFileSync(join(parent, "meta", "_journal.json"), artifacts.journal, {
     mode: 0o600,
     flag: "wx",
   });
-  writeFileSync(
-    join(parent, "meta", "0000_snapshot.json"),
-    artifacts.snapshot,
-    { mode: 0o600, flag: "wx" },
-  );
 }
 
 export async function acquireMigrationLock(client: Client): Promise<void> {
@@ -184,6 +242,7 @@ export async function releaseMigrationLock(client: Client): Promise<void> {
 export async function inspectBaselineSchema(
   client: Client,
   expectedOwner: string,
+  allowAdditionalTables = false,
 ): Promise<{ initialized: boolean; detail: string }> {
   const schemas = await client.query<{ name: string; owner: string }>(`
     select n.nspname as name, pg_get_userbyid(n.nspowner) as owner
@@ -223,6 +282,12 @@ export async function inspectBaselineSchema(
   const appRelations = objects.rows.filter(
     (row) => row.schema_name === "public",
   );
+  const baselineRelation = appRelations.find(
+    (row) => row.name === "application_metadata",
+  );
+  const additionalRelations = appRelations.filter(
+    (row) => row.name !== "application_metadata",
+  );
   const migration = objects.rows.find(
     (row) =>
       row.schema_name === "drizzle" && row.name === "__drizzle_migrations",
@@ -234,10 +299,10 @@ export async function inspectBaselineSchema(
   if (appRelations.length === 0 && !migration && unexpectedDrizzle.length === 0)
     return { initialized: false, detail: "pre-baseline schema is empty" };
   if (
-    appRelations.length !== 1 ||
-    appRelations[0]?.name !== "application_metadata" ||
-    appRelations[0]?.kind !== "r" ||
-    appRelations[0]?.owner !== expectedOwner
+    baselineRelation?.kind !== "r" ||
+    baselineRelation.owner !== expectedOwner ||
+    (!allowAdditionalTables && additionalRelations.length > 0) ||
+    additionalRelations.some((row) => row.owner !== expectedOwner)
   )
     throw new Error(
       "Application schema contains unexpected objects or ownership",
@@ -584,13 +649,40 @@ export async function inspectMigrationHistory(
       return "DIVERGENT";
     return "PENDING";
   }
-  if (rows.rows.length > 1) return "UNKNOWN_MIGRATION";
-  const row = rows.rows[0];
-  if (row?.id !== 1) return "INVALID_ORDER";
-  if (Number(row?.created_at) !== artifacts.when) return "UNKNOWN_MIGRATION";
-  if (row?.hash !== artifacts.hash) return "CHECKSUM_MISMATCH";
+  if (rows.rows.length > artifacts.entries.length) return "UNKNOWN_MIGRATION";
+  for (const [index, row] of rows.rows.entries()) {
+    const expected = artifacts.entries[index];
+    if (!expected || row.id !== index + 1) return "INVALID_ORDER";
+    if (Number(row.created_at) !== expected.when) return "UNKNOWN_MIGRATION";
+    if (row.hash !== expected.hash) return "CHECKSUM_MISMATCH";
+  }
+  if (rows.rows.length < artifacts.entries.length) {
+    if (rows.rows.length > 0) {
+      try {
+        await inspectBaselineSchema(
+          client,
+          expectedOwner,
+          artifacts.entries.length > 1,
+        );
+      } catch (error) {
+        if (
+          typeof error === "object" &&
+          error !== null &&
+          "code" in error &&
+          typeof error.code === "string"
+        )
+          throw error;
+        return "DIVERGENT";
+      }
+    }
+    return "PENDING";
+  }
   try {
-    await inspectBaselineSchema(client, expectedOwner);
+    await inspectBaselineSchema(
+      client,
+      expectedOwner,
+      artifacts.entries.length > 1,
+    );
   } catch (error) {
     if (
       typeof error === "object" &&

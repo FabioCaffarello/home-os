@@ -1,5 +1,6 @@
-export { PACKAGE_INFO } from "./package-info";
-export type { PackageInfo } from "./package-info";
+export { Entity } from "./shared/domain/entity";
+export { InvalidUuidError, Uuid } from "./shared/domain/value-objects/uuid.vo";
+export { ValueObject } from "./shared/domain/value-object";
 
 /** An operation's expected outcome, without coupling domain code to a runtime. */
 export type Result<T, E> =
