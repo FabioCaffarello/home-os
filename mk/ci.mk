@@ -3,7 +3,7 @@ format-check: ## Check formatting
 	pnpm format:check
 lint: ## Run lint
 	pnpm lint
-typecheck: ## Check TypeScript including isolated kernel
+typecheck: ## Check TypeScript projects by runtime
 	pnpm typecheck
 architecture: ## Check dependency boundaries
 	pnpm architecture

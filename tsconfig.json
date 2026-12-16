@@ -14,10 +14,8 @@
     "resolveJsonModule": true
   },
   "include": [
-    "apps/**/*.ts",
-    "apps/**/*.tsx",
-    "packages/**/*.ts",
     "tests/**/*.ts",
-    "drizzle.config.ts"
+    "packages/**/*.spec.ts",
+    "packages/**/*.int-spec.ts"
   ]
 }
