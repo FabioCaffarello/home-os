@@ -14,4 +14,4 @@ make check
 make dev
 ```
 
-`make dev` starts the integrated local Worker, PostgreSQL and R2 emulation; use `make dev-ui` for the frontend-only Vite server. Future production deployments use the manual CD workflow and exact-main-SHA checks. See [development](docs/development.md), [architecture](docs/architecture.md), and [operations](docs/operations.md) for configuration, testing and remaining work.
+`make dev` starts the integrated local Worker, PostgreSQL and R2 emulation; use `make dev-ui` for the frontend-only Vite server. Future production deployments use the manual CD workflow and exact-main-SHA checks. See [development](docs/development.md), [architecture](docs/architecture.md), [operations](docs/operations.md), and the [engineering workflow](docs/engineering-workflow.md) for configuration, delivery and remaining work.
