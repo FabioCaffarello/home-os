@@ -1,4 +1,4 @@
-.PHONY: jira-inspect jira-list jira-item
+.PHONY: jira-inspect jira-list jira-item secret-scan
 
 JIRA_JSON_ARG = $(if $(filter yes,$(JSON)),--json)
 export KEY
@@ -12,3 +12,6 @@ jira-list: ## List a bounded projection of KAN issues (read-only)
 jira-item: ## Inspect one KAN issue key (read-only; requires KEY=KAN-123)
 	@test -n "$$KEY" || { echo 'KEY=KAN-123 is required' >&2; exit 2; }
 	node tooling/jira/cli.mjs item "$$KEY" $(JIRA_JSON_ARG)
+
+secret-scan: ## Scan local Git changes for secrets with redacted output
+	node tooling/security/gitleaks.mjs
