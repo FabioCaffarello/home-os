@@ -9,7 +9,11 @@ import {
   validateProductionInputs,
 } from "./production-config.mjs";
 import { verifyCloudflareResources } from "./verify-infrastructure.mjs";
-import { verifyAccessBoundary, verifyDeployedApplication } from "./smoke.mjs";
+import {
+  deployedSmokeFailureStage,
+  verifyAccessBoundary,
+  verifyDeployedApplication,
+} from "./smoke.mjs";
 
 const root = resolve(fileURLToPath(new URL("../..", import.meta.url)));
 
@@ -151,9 +155,9 @@ async function main() {
         smoke,
       }),
     );
-  } catch {
+  } catch (error) {
     throw new Error(
-      `Worker ${revision} was uploaded, but post-deployment smoke verification failed; do not retry blindly, inspect the active version first`,
+      `Worker ${revision} was uploaded, but post-deployment smoke failed at ${deployedSmokeFailureStage(error)}; do not retry blindly, inspect the active version first`,
     );
   }
 }

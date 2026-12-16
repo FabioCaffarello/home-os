@@ -9,6 +9,7 @@ import {
   validateProductionInputs,
 } from "../tooling/cloudflare/production-config.mjs";
 import {
+  deployedSmokeFailureStage,
   verifyAccessBoundary,
   verifyDeployedApplication,
 } from "../tooling/cloudflare/smoke.mjs";
@@ -31,6 +32,22 @@ const config = {
   CF_ACCESS_CLIENT_SECRET: "synthetic-access-secret",
 };
 const revision = "c".repeat(40);
+
+it("reports only a safe deployment smoke stage for recovered failures", () => {
+  expect(
+    deployedSmokeFailureStage(
+      new Error("Application readiness smoke check failed"),
+    ),
+  ).toBe("readiness");
+  expect(deployedSmokeFailureStage(new Error("fetch failed"))).toBe(
+    "transport",
+  );
+  expect(
+    deployedSmokeFailureStage(
+      new Error("Bearer synthetic-secret https://private.example.test"),
+    ),
+  ).toBe("unclassified");
+});
 
 it("derives only the non-secret host from a runtime PostgreSQL URL", () => {
   const host = runtimeDatabaseHost({

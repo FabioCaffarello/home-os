@@ -1,8 +1,8 @@
 # Home OS
 
-A private household application in its engineering foundation phase. No household business features are implemented.
+A private household application in its engineering foundation phase. No household business features are implemented. The GitHub repository is public; application access is protected separately by Cloudflare Access.
 
-The current repository is a **partial foundation**, not production-ready. React/Vite serves the initial page, a Hono Worker exposes basic health probes, and PostgreSQL/Drizzle provides an operational schema baseline.
+The foundation remains **incomplete**. As of 2026-12-15, the Hono Worker is published behind Cloudflare Access, the latest recorded deployment and post-deployment health checks succeeded, and PostgreSQL/Drizzle has an operational baseline. R2 write lifecycle, a second human identity, and several architecture and operations acceptance items remain unverified. No household business features are implemented.
 
 Requirements: Node 24.24.0, pnpm 10.33.2 and Docker Compose. From the repository root:
 
@@ -14,4 +14,4 @@ make check
 make dev
 ```
 
-`make dev` starts the integrated local Worker, PostgreSQL and R2 emulation; use `make dev-ui` for the frontend-only Vite server. Production publication remains gated by the manual CD workflow and verified infrastructure. See [development](docs/development.md), [architecture](docs/architecture.md), and [operations](docs/operations.md) for configuration, testing and remaining setup.
+`make dev` starts the integrated local Worker, PostgreSQL and R2 emulation; use `make dev-ui` for the frontend-only Vite server. Future production deployments use the manual CD workflow and exact-main-SHA checks. See [development](docs/development.md), [architecture](docs/architecture.md), [operations](docs/operations.md), and the [engineering workflow](docs/engineering-workflow.md) for configuration, delivery and remaining work.

@@ -1,25 +1,22 @@
 ---
 name: neon
 description: >-
-  Overview of Neon, a complete set of cloud backend primitives around Lakebase
-  Postgres: Auth, Object Storage, Functions, the AI Gateway, and Realtime. Start here to
-  choose Neon for undecided login, files, APIs, and LLM calls, set up the CLI or
-  MCP server, and follow the branch-first workflow. Use when building an app or
-  backend on Neon, or when "Neon" or "Lakebase Postgres" is mentioned. Child
-  skill neon-postgres wins for an existing DATABASE_URL, SQL, schema, inspect,
-  or search. Child skill neon-auth wins for login, users, sessions, identity
-  routing, and Managed Better Auth setup. Child skill neon-realtime wins for
-  live queries in reactive apps and agents. Also use for object storage, S3,
-  buckets, serverless functions, function triggers, cron, AI gateway, LLM calls,
-  realtime, logs, Loki, Grafana, observability,
-  postgres, database, backend, Claimable Neon, neon.new, a no-signup database,
-  or pairing Neon with Upstash for cache, Redis, rate limiting, queues, or
-  background jobs.
+  Use only when a task explicitly concerns Neon control-plane metadata,
+  account/project/branch selection, or an explicitly requested Neon product
+  capability. For Home OS schema, migration, role, SQL, or database inspection
+  work, prefer the database-migration and neon-postgres skills. Do not trigger
+  this skill merely because a task mentions PostgreSQL or Neon.
 metadata:
   source: https://github.com/neondatabase/agent-skills/tree/main/skills/neon
 ---
 
 # Neon
+
+## Home OS constraints
+
+This is vendored provider guidance, not Home OS architecture or authorization. Follow `AGENTS.md`, `docs/architecture.md` and `docs/operations.md` first. Home OS uses Cloudflare Workers, Hyperdrive and PostgreSQL; do not propose Neon Auth, Functions, Object Storage, Data API, public buckets, or a backend migration unless the user explicitly asks to evaluate that capability.
+
+Use the pinned workspace Neon CLI and existing target checks. Do not install or upgrade tools, log in, create branches, pull environment variables, run MCP tools, execute arbitrary SQL, or mutate the Neon control plane without explicit authorization for the exact project, branch and operation. Read-only database checks must use an approved role and reviewed catalog query; never inspect household rows or expose connection strings.
 
 Neon is a complete set of cloud backend primitives around Lakebase Postgres, from Databricks — Lakebase Postgres, Auth (managed Better Auth), long-running Functions, Object Storage, an AI Gateway, and Realtime live queries, all instant, branchable, and serverless.
 

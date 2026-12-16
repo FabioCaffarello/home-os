@@ -1,32 +1,24 @@
 ---
 name: neon-postgres
 description: >-
-  Lakebase Postgres on Neon: connections, pooled vs direct, schema migrations,
-  branching (reset-from-parent), autoscaling, scale-to-zero, instant restore,
-  read replicas, IP allow lists, logical replication, egress optimization,
-  Postgres roles, and Lakebase Search. Use when the work is an existing
-  DATABASE_URL, SQL, schema, inspect, or search. New backends, Auth, files,
-  Functions, and LLM calls go to the parent `neon` skill. Live queries,
-  reactive UIs, and realtime data go to `neon-realtime`. Also use for
-  "@neondatabase/serverless", "@neon/neon-js", "neon inspect db", "neon
-  postgres computes", "Neon branch", "schema-only branch", "reset branch",
-  "branch per PR", "least-privilege role", "CREATE ROLE", high database bills,
-  network transfer or egress, Free plan limits or compute suspended over quota
-  (SQLSTATE 53000, HTTP 402), SELECT * optimization, query overfetching,
-  "semantic search", "vector search", "full-text search", "BM25", or "hybrid
-  search".
+  Use as supplemental provider guidance for an existing Home OS Neon database
+  when the task explicitly concerns Neon-specific connection or control-plane
+  behavior. For Home OS migrations and schema changes, use database-migration.
+  Do not trigger for ordinary PostgreSQL code or SQL alone.
 metadata:
   parent: neon
   source: https://github.com/neondatabase/agent-skills/tree/main/skills/neon-postgres
 ---
 
+## Home OS constraints
+
+Follow `AGENTS.md`, `docs/architecture.md` and `docs/operations.md`; the repository's source, target guards and migration runner are authoritative. Home OS uses a pinned Neon CLI, `home_os_migrator` and `home_os_runtime`; never use `neondb_owner` as an agent role or replace the Drizzle runner, checksum validation, advisory lock or target/history/schema checks.
+
+Do not install/login, create or reset branches, pull environment variables, use MCP, run migrations/grants or execute arbitrary SQL without explicit authorization for the exact project, branch, database and operation. Read-only inspection is limited to reviewed catalog queries with an approved read-only credential. Never query household rows or print/store connection strings. Treat `.neon` as a local CLI context, not sufficient target approval.
+
 **FIRST**: Use the parent `neon` skill for a Neon overview, getting started with Neon, Neon development best practices, and more.
 
-If the `neon` skill is not installed, fetch it from https://neon.com/docs/ai/skills/neon/SKILL.md or install it with:
-
-```bash
-neon skills -s neon -y
-```
+If the parent `neon` skill is unavailable, consult its official documentation as needed. Do not fetch or install skills or tools as part of a Home OS task without explicit authorization.
 
 # Lakebase Postgres
 
