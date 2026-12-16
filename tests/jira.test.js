@@ -207,6 +207,28 @@ it("inspects only KAN work types, statuses, and project-scoped workflows", async
             },
           ],
         });
+      if (parsed.pathname === "/rest/agile/1.0/board")
+        return response({
+          total: 1,
+          values: [
+            {
+              id: 1,
+              name: "KAN board",
+              type: "simple",
+              location: { projectKey: "KAN" },
+            },
+          ],
+        });
+      if (parsed.pathname.endsWith("/configuration"))
+        return response({
+          id: 1,
+          columnConfig: {
+            columns: [
+              { name: "A fazer", statuses: [{ id: "10000" }] },
+              { name: "Em andamento", statuses: [{ id: "10001" }] },
+            ],
+          },
+        });
       return response({
         id: "10000",
         key: "KAN",
@@ -218,6 +240,18 @@ it("inspects only KAN work types, statuses, and project-scoped workflows", async
   const result = await client.model();
   expect(result.issueTypes).toHaveLength(2);
   expect(result.statuses).toHaveLength(2);
+  expect(result.board).toEqual({
+    id: 1,
+    name: "KAN board",
+    type: "simple",
+    columns: [
+      { name: "A fazer", statuses: [{ id: "10000", name: "A fazer" }] },
+      {
+        name: "Em andamento",
+        statuses: [{ id: "10001", name: "Em andamento" }],
+      },
+    ],
+  });
   expect(result.workflows).toEqual([
     {
       name: "KAN workflow",
@@ -238,7 +272,7 @@ it("inspects only KAN work types, statuses, and project-scoped workflows", async
       ],
     },
   ]);
-  expect(requests).toHaveLength(5);
+  expect(requests).toHaveLength(7);
   const workflowRead = requests.find(
     ({ options }) => options.method === "POST",
   );
@@ -256,6 +290,11 @@ it("inspects only KAN work types, statuses, and project-scoped workflows", async
       .find(({ parsed }) => parsed.pathname.endsWith("/workflows/search"))
       .parsed.searchParams.get("projectId"),
   ).toBe("10000");
+  const boardList = requests.find(
+    ({ parsed }) => parsed.pathname === "/rest/agile/1.0/board",
+  );
+  expect(boardList.parsed.searchParams.get("projectKeyOrId")).toBe("KAN");
+  expect(boardList.options.method).toBe("GET");
 });
 
 it("rejects a workflow model containing another project's workflow", async () => {
@@ -268,6 +307,20 @@ it("rejects a workflow model containing another project's workflow", async () =>
         return response({
           values: [{ scope: { type: "PROJECT", project: { id: "other" } } }],
         });
+      if (parsed.pathname === "/rest/agile/1.0/board")
+        return response({
+          total: 1,
+          values: [
+            {
+              id: 1,
+              name: "KAN board",
+              type: "simple",
+              location: { projectKey: "KAN" },
+            },
+          ],
+        });
+      if (parsed.pathname.endsWith("/configuration"))
+        return response({ id: 1, columnConfig: { columns: [] } });
       return response({ id: "10000", key: "KAN", name: "Home Ops" });
     },
   });

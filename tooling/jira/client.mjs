@@ -5,6 +5,7 @@ export const jiraSite = "https://homeoperation.atlassian.net";
 export const jiraProjectKey = "KAN";
 export const jiraProjectId = "10000";
 const apiRoot = "/rest/api/3/";
+const agileApiRoot = "/rest/agile/1.0/";
 const paginationLimit = 10;
 const pageSize = 50;
 
@@ -117,7 +118,10 @@ export class JiraClient {
   }
 
   async get(path) {
-    if (!path.startsWith(apiRoot) || path.startsWith("//"))
+    if (
+      (!path.startsWith(apiRoot) && !path.startsWith(agileApiRoot)) ||
+      path.startsWith("//")
+    )
       throw configurationError();
     const url = new URL(path, this.config.origin);
     const authorization = Buffer.from(
@@ -230,14 +234,18 @@ export class JiraClient {
   }
 
   async model() {
-    const [project, issueTypes, statuses, workflows] = await Promise.all([
-      this.get(`/rest/api/3/project/${jiraProjectKey}`),
-      this.get(`/rest/api/3/issuetype/project?projectId=${jiraProjectId}`),
-      this.get(`/rest/api/3/project/${jiraProjectKey}/statuses`),
-      this.get(
-        `/rest/api/3/workflows/search?projectId=${jiraProjectId}&maxResults=20`,
-      ),
-    ]);
+    const [project, issueTypes, statuses, workflows, boards] =
+      await Promise.all([
+        this.get(`/rest/api/3/project/${jiraProjectKey}`),
+        this.get(`/rest/api/3/issuetype/project?projectId=${jiraProjectId}`),
+        this.get(`/rest/api/3/project/${jiraProjectKey}/statuses`),
+        this.get(
+          `/rest/api/3/workflows/search?projectId=${jiraProjectId}&maxResults=20`,
+        ),
+        this.get(
+          `${agileApiRoot}board?projectKeyOrId=${jiraProjectKey}&maxResults=20`,
+        ),
+      ]);
     if (
       project?.key !== jiraProjectKey ||
       String(project?.id) !== jiraProjectId
@@ -246,7 +254,8 @@ export class JiraClient {
     if (
       !Array.isArray(issueTypes) ||
       !Array.isArray(statuses) ||
-      !Array.isArray(workflows?.values)
+      !Array.isArray(workflows?.values) ||
+      !Array.isArray(boards?.values)
     ) {
       throw new JiraError("provider", "Jira project model was invalid", 8);
     }
@@ -261,6 +270,29 @@ export class JiraClient {
         "Jira returned a workflow outside project KAN",
         5,
       );
+    if (boards.total !== boards.values.length)
+      throw new JiraError(
+        "pagination_limit",
+        "Jira board result exceeds the safe page limit",
+        10,
+      );
+    const projectBoards = boards.values.filter(
+      (board) => board.location?.projectKey === jiraProjectKey,
+    );
+    if (projectBoards.length !== 1)
+      throw new JiraError(
+        projectBoards.length === 0 ? "not_found" : "conflict",
+        "Jira project KAN must resolve to exactly one board",
+        5,
+      );
+    const board = projectBoards[0];
+    if (!Number.isSafeInteger(board.id) || board.id < 1)
+      throw new JiraError("target", "Jira board target was invalid", 5);
+    const boardConfiguration = await this.get(
+      `${agileApiRoot}board/${board.id}/configuration`,
+    );
+    if (boardConfiguration.id !== board.id)
+      throw new JiraError("target", "Jira board target did not match KAN", 5);
     const workflowDetails = await this.readWorkflowDetails(
       issueTypes.map((type) => String(type.id)),
     );
@@ -295,6 +327,18 @@ export class JiraClient {
         status.name,
       ]),
     );
+    const projectStatuses = new Map(
+      statuses
+        .flatMap((group) => group.statuses ?? [])
+        .map((status) => [
+          String(status.id),
+          {
+            id: String(status.id),
+            name: status.name,
+            category: status.statusCategory?.name ?? null,
+          },
+        ]),
+    );
     return {
       project: {
         id: String(project.id),
@@ -308,20 +352,21 @@ export class JiraClient {
         subtask: type.subtask === true,
         hierarchyLevel: type.hierarchyLevel ?? null,
       })),
-      statuses: [
-        ...new Map(
-          statuses
-            .flatMap((group) => group.statuses ?? [])
-            .map((status) => [
-              String(status.id),
-              {
-                id: String(status.id),
-                name: status.name,
-                category: status.statusCategory?.name ?? null,
-              },
-            ]),
-        ).values(),
-      ],
+      statuses: [...projectStatuses.values()],
+      board: {
+        id: board.id,
+        name: board.name,
+        type: board.type,
+        columns: (boardConfiguration.columnConfig?.columns ?? []).map(
+          (column) => ({
+            name: column.name,
+            statuses: (column.statuses ?? []).map((status) => ({
+              id: String(status.id),
+              name: projectStatuses.get(String(status.id))?.name ?? null,
+            })),
+          }),
+        ),
+      },
       workflows: detailWorkflows.map((workflow) => ({
         name: workflow.name,
         scope: "project",
