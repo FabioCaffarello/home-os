@@ -98,6 +98,21 @@ it("provisions isolated least-privilege roles used by the migration runner", asy
       await migratorClient.end();
     }
 
+    const grantClient = new pg.Client({
+      connectionString: targetUrl.toString(),
+    });
+    await grantClient.connect();
+    try {
+      await provisionRoles(grantClient, {
+        database,
+        admin: "home_os_local",
+        migrator,
+        runtime,
+      });
+    } finally {
+      await grantClient.end();
+    }
+
     const adminUrl = new URL(input);
     adminUrl.pathname = `/${database}`;
     const targetAgain = new pg.Client({
@@ -148,6 +163,8 @@ it("provisions isolated least-privilege roles used by the migration runner", asy
                 has_schema_privilege($1, 'drizzle', 'USAGE') as runtime_history_usage,
                 has_table_privilege($1, 'public.application_metadata', 'SELECT') as runtime_metadata_read,
                 has_table_privilege($1, 'public.application_metadata', 'INSERT') as runtime_metadata_write,
+                has_table_privilege($1, 'public.application_user', 'SELECT') as runtime_user_read,
+                has_table_privilege($1, 'public.application_user', 'INSERT') as runtime_user_write,
                 has_table_privilege($1, 'drizzle.__drizzle_migrations', 'SELECT') as runtime_history_read,
                 has_table_privilege($1, 'drizzle.__drizzle_migrations', 'INSERT') as runtime_history_write`,
         [runtime, migrator, [runtime, migrator]],
@@ -165,6 +182,8 @@ it("provisions isolated least-privilege roles used by the migration runner", asy
         runtime_history_usage: false,
         runtime_metadata_read: true,
         runtime_metadata_write: false,
+        runtime_user_read: true,
+        runtime_user_write: false,
         runtime_history_read: false,
         runtime_history_write: false,
       });
@@ -210,11 +229,19 @@ it("provisions isolated least-privilege roles used by the migration runner", asy
           ),
         ).resolves.toMatchObject({ rows: [{ count: "0" }] });
         await expect(
+          runtimeClient.query("select count(*) from public.application_user"),
+        ).resolves.toMatchObject({ rows: [{ count: "0" }] });
+        await expect(
           runtimeClient.query("select * from drizzle.__drizzle_migrations"),
         ).rejects.toMatchObject({ code: "42501" });
         await expect(
           runtimeClient.query(
             "insert into public.application_metadata values ('x', 1)",
+          ),
+        ).rejects.toMatchObject({ code: "42501" });
+        await expect(
+          runtimeClient.query(
+            "insert into public.application_user (identity_subject) values ('user_test')",
           ),
         ).rejects.toMatchObject({ code: "42501" });
         await expect(

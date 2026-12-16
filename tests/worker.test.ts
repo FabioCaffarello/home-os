@@ -23,6 +23,11 @@ it("serves liveness, reports missing readiness binding and applies security head
     );
     expect(ready.status).toBe(503);
     expect(await ready.json()).toEqual({ status: "not configured" });
+    const session = await runtime.dispatchFetch(
+      "http://localhost/api/app/session",
+    );
+    expect(session.status).toBe(503);
+    expect(await session.json()).toEqual({ status: "identity not configured" });
     const page = await runtime.dispatchFetch("http://localhost/");
     expect(await page.text()).toBe("asset");
   } finally {

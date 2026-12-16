@@ -1,9 +1,15 @@
-import { Notification } from "./validators/notification";
 import type { ValueObject } from "./value-object";
 
-export abstract class Entity {
-  notification: Notification = new Notification();
+/** Identity equality shared by domain entities, independent of persistence. */
+export abstract class Entity<Id extends ValueObject> {
+  protected constructor(readonly id: Id) {}
 
-  abstract get entity_id(): ValueObject;
-  abstract toJSON(): unknown;
+  equals(other: Entity<Id> | null | undefined): boolean {
+    return (
+      other !== null &&
+      other !== undefined &&
+      other.constructor === this.constructor &&
+      this.id.equals(other.id)
+    );
+  }
 }

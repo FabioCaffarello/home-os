@@ -24,6 +24,9 @@ export async function checkDependencies(
     await db.db.execute(
       sql`select key, format_version from application_metadata limit 0`,
     );
+    await db.db.execute(
+      sql`select id, identity_subject, active from application_user limit 0`,
+    );
   } finally {
     await db.close();
   }

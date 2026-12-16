@@ -1,2 +1,7 @@
 import { defineConfig } from "vite";
-export default defineConfig({ build: { outDir: "dist" } });
+import tailwindcss from "@tailwindcss/vite";
+
+export default defineConfig({
+  plugins: [tailwindcss()],
+  build: { outDir: "dist" },
+});

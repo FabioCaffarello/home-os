@@ -11,6 +11,7 @@ coverage/
 test-results/
 playwright-report/
 .dev.vars.*
+!.dev.vars.example
 *.sqlite
 *.sqlite3
 *.db

@@ -190,6 +190,36 @@ BEGIN
       RAISE EXCEPTION 'Runtime SELECT grant did not become effective';
     END IF;
   END IF;
+
+  IF to_regclass('public.application_user') IS NOT NULL THEN
+    IF pg_get_userbyid((SELECT relowner FROM pg_class WHERE oid = to_regclass('public.application_user'))) <> migrator THEN
+      RAISE EXCEPTION 'application_user is not owned by the migration role';
+    END IF;
+    IF EXISTS (
+      SELECT 1
+        FROM pg_class c
+        CROSS JOIN LATERAL aclexplode(coalesce(c.relacl, acldefault('r', c.relowner))) acl
+       WHERE c.oid = to_regclass('public.application_user')
+         AND acl.grantee = 0
+    ) THEN
+      RAISE EXCEPTION 'PUBLIC has unexpected privileges on application_user';
+    END IF;
+    IF EXISTS (
+      SELECT 1
+        FROM pg_class c
+        CROSS JOIN LATERAL aclexplode(coalesce(c.relacl, acldefault('r', c.relowner))) acl
+        JOIN pg_roles grantee ON grantee.oid = acl.grantee
+       WHERE c.oid = to_regclass('public.application_user')
+         AND grantee.rolname = runtime
+         AND acl.privilege_type <> 'SELECT'
+    ) THEN
+      RAISE EXCEPTION 'Runtime role has unexpected privileges on application_user';
+    END IF;
+    EXECUTE format('GRANT SELECT ON TABLE public.application_user TO %I', runtime);
+    IF NOT has_table_privilege(runtime, 'public.application_user', 'SELECT') THEN
+      RAISE EXCEPTION 'Runtime SELECT grant on application_user did not become effective';
+    END IF;
+  END IF;
 END
 $home_os_roles$;
 

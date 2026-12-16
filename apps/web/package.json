@@ -8,11 +8,16 @@
     "build": "vite build"
   },
   "dependencies": {
+    "@clerk/hono": "1.0.7",
+    "@clerk/react": "6.22.2",
+    "@home-os/core": "workspace:*",
     "@home-os/database": "workspace:*",
+    "@home-os/kernel": "workspace:*",
     "@home-os/object-storage": "workspace:*",
+    "drizzle-orm": "0.45.4",
     "hono": "5.0.3",
     "react": "19.3.1",
     "react-dom": "19.3.1",
-    "drizzle-orm": "0.45.4"
+    "react-router": "8.5.4"
   }
 }

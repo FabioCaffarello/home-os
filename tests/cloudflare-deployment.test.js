@@ -1,7 +1,9 @@
-import { expect, it } from "vitest";
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { expect, it } from "vitest";
+import { runtimeDatabaseHost } from "../tooling/cloudflare/config.mjs";
+import { checkPreflight } from "../tooling/cloudflare/preflight.mjs";
 import {
   baselineSha256,
   createProductionConfig,
@@ -14,9 +16,8 @@ import {
   verifyDeployedApplication,
 } from "../tooling/cloudflare/smoke.mjs";
 import { verifyCloudflareResources } from "../tooling/cloudflare/verify-infrastructure.mjs";
-import { checkPreflight } from "../tooling/cloudflare/preflight.mjs";
-import { runtimeDatabaseHost } from "../tooling/cloudflare/config.mjs";
 
+const clerkPublishableKey = `pk_test_${Buffer.from("example.accounts.dev$").toString("base64")}`;
 const config = {
   HOME_OS_ENV: "production",
   HOME_OS_PUBLIC_URL: "https://home.example.test",
@@ -30,6 +31,7 @@ const config = {
   CLOUDFLARE_R2_BUCKET_NAME: "home-os-documents-prod",
   CF_ACCESS_CLIENT_ID: "synthetic-access-id",
   CF_ACCESS_CLIENT_SECRET: "synthetic-access-secret",
+  CLERK_PUBLISHABLE_KEY: clerkPublishableKey,
 };
 const revision = "c".repeat(40);
 
@@ -71,6 +73,7 @@ it("validates production inputs only when the same revision has CI, infrastructu
     infrastructurePreflight: true,
   });
   expect(input.revision).toBe(revision);
+  expect(input.clerkFrontendApiOrigin).toBe("https://example.accounts.dev");
   expect(() =>
     validateProductionInputs(config, revision, {
       ciSha: "d".repeat(40),
@@ -116,6 +119,17 @@ it("validates production inputs only when the same revision has CI, infrastructu
   ).toThrow("HTTPS");
   expect(() =>
     validateProductionInputs(
+      { ...config, CLERK_PUBLISHABLE_KEY: "pk_test_" + "invalid" },
+      revision,
+      {
+        ciSha: revision,
+        accessPreflight: true,
+        infrastructurePreflight: true,
+      },
+    ),
+  ).toThrow("Clerk publishable key");
+  expect(() =>
+    validateProductionInputs(
       { ...config, HOME_OS_NEON_ENDPOINT_HOST: "ep-home-os-pooler.neon.tech" },
       revision,
       { ciSha: revision, accessPreflight: true, infrastructurePreflight: true },
@@ -128,17 +142,26 @@ it("checks the production baseline and renders only non-secret bindings", () => 
   const base = {
     name: "home-os-build-validation",
     main: "src/worker.ts",
-    assets: { directory: "./dist", binding: "ASSETS" },
+    assets: {
+      directory: "./dist",
+      binding: "ASSETS",
+      not_found_handling: "single-page-application",
+    },
   };
   const rendered = createProductionConfig(base, {
     accountId: config.CLOUDFLARE_ACCOUNT_ID,
     revision,
     hyperdriveId: config.CLOUDFLARE_HYPERDRIVE_ID,
     bucketName: config.CLOUDFLARE_R2_BUCKET_NAME,
+    clerkPublishableKey: config.CLERK_PUBLISHABLE_KEY,
   });
   expect(rendered.name).toBe("home-os");
   expect(rendered.workers_dev).toBe(true);
   expect(rendered.preview_urls).toBe(false);
+  expect(rendered.vars.CLERK_PUBLISHABLE_KEY).toBe(
+    config.CLERK_PUBLISHABLE_KEY,
+  );
+  expect(rendered.assets.not_found_handling).toBe("single-page-application");
   expect(rendered.hyperdrive).toEqual([
     { binding: "HYPERDRIVE", id: config.CLOUDFLARE_HYPERDRIVE_ID },
   ]);
@@ -568,6 +591,8 @@ it("checks liveness, readiness, Access and exact deployed revision without expos
       return new Response("<html></html>", {
         headers: { "content-type": "text/html; charset=utf-8" },
       });
+    if (path.endsWith("/api/app/session"))
+      return Response.json({ status: "unauthenticated" }, { status: 401 });
     if (path.endsWith("/api/meta")) return Response.json({ revision });
     if (path.endsWith("/api/health/ready"))
       return Response.json({ status: "healthy" });
@@ -588,7 +613,82 @@ it("checks liveness, readiness, Access and exact deployed revision without expos
     readiness: "healthy",
   });
   await expect(
-    verifyDeployedApplication({ ...args, revision: "d".repeat(40) }),
+    verifyDeployedApplication({
+      ...args,
+      revision: "d".repeat(40),
+      revisionPoll: { attempts: 1, delayMs: 0 },
+    }),
+  ).rejects.toThrow("revision");
+  let revisionReads = 0;
+  let authenticatedRootRequests = 0;
+  let applicationPhase = false;
+  await expect(
+    verifyDeployedApplication({
+      ...args,
+      revisionPoll: {
+        attempts: 3,
+        delayMs: 0,
+        sleepImpl: async () => {},
+      },
+      fetchImpl: async (url, options) => {
+        if (!options.headers)
+          return new Response(null, {
+            status: 302,
+            headers: {
+              location:
+                "https://team.cloudflareaccess.com/cdn-cgi/access/login",
+            },
+          });
+        const path = new URL(url).pathname;
+        if (path === "/") {
+          authenticatedRootRequests += 1;
+          if (authenticatedRootRequests === 4) applicationPhase = true;
+          return new Response("<html></html>", {
+            headers: { "content-type": "text/html" },
+          });
+        }
+        if (path.endsWith("/api/meta") && applicationPhase) {
+          revisionReads += 1;
+          return Response.json({
+            revision: revisionReads < 3 ? "old" : revision,
+          });
+        }
+        if (path.endsWith("/api/meta")) return Response.json({ revision });
+        if (path.endsWith("/api/app/session"))
+          return Response.json({ status: "unauthenticated" }, { status: 401 });
+        return Response.json({ status: "healthy" });
+      },
+    }),
+  ).resolves.toMatchObject({ revision });
+  expect(revisionReads).toBe(5);
+  await expect(
+    verifyDeployedApplication({
+      ...args,
+      revisionPoll: {
+        attempts: 2,
+        delayMs: 0,
+        sleepImpl: async () => {},
+      },
+      fetchImpl: async (url, options) => {
+        if (!options.headers)
+          return new Response(null, {
+            status: 302,
+            headers: {
+              location:
+                "https://team.cloudflareaccess.com/cdn-cgi/access/login",
+            },
+          });
+        if (new URL(url).pathname.endsWith("/api/meta"))
+          return Response.json({ revision: "old" });
+        if (new URL(url).pathname === "/")
+          return new Response("<html></html>", {
+            headers: { "content-type": "text/html" },
+          });
+        if (new URL(url).pathname.endsWith("/api/app/session"))
+          return Response.json({ status: "unauthenticated" }, { status: 401 });
+        return Response.json({ status: "healthy" });
+      },
+    }),
   ).rejects.toThrow("revision");
   await expect(
     verifyDeployedApplication({
