@@ -5,6 +5,36 @@ import { verifyCloudflareResources } from "./verify-infrastructure.mjs";
 
 const timeout = 10000;
 
+export function deployedSmokeFailureStage(error) {
+  const message = error instanceof Error ? error.message : "";
+  const failures = new Map([
+    [
+      "Unauthenticated request was not blocked by Cloudflare Access",
+      "access-anonymous-boundary",
+    ],
+    [
+      "Authenticated request was blocked, redirected, unavailable, or returned an Access login page",
+      "access-service-auth",
+    ],
+    ["Landing page smoke check failed", "landing-page"],
+    ["Liveness smoke check failed", "liveness"],
+    ["Application metadata smoke check failed", "metadata"],
+    [
+      "Deployed revision does not match the validated revision",
+      "revision-marker",
+    ],
+    ["Application readiness smoke check failed", "readiness"],
+  ]);
+  if (failures.has(message)) return failures.get(message);
+  if (
+    error?.name === "TimeoutError" ||
+    error?.name === "AbortError" ||
+    message === "fetch failed"
+  )
+    return "transport";
+  return "unclassified";
+}
+
 async function request(url, fetchImpl, token) {
   const headers = token
     ? {
