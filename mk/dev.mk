@@ -1,4 +1,4 @@
-.PHONY: dev dev-ui dev-worker format db-generate db-migrate db-migrate-plan db-status db-check db-roles-apply db-roles-verify db-runtime-grants
+.PHONY: dev dev-ui dev-worker format db-generate db-migrate db-migrate-plan db-status db-check db-roles-apply db-roles-verify db-runtime-grants zip-export
 LOCAL_DATABASE_URL ?= postgresql://home_os_local:home_os_local_only@127.0.0.1:55432/home_os_local
 dev: db-up db-migrate ## Start integrated local PostgreSQL, Worker and R2 development
 	pnpm dev:worker
@@ -27,3 +27,5 @@ db-roles-apply: ## Provision roles only on the dedicated local home_os_f0_roles_
 	node tooling/neon/roles.mjs apply-local
 db-roles-verify: ## Verify local role attributes and effective privileges (read-only)
 	node tooling/neon/roles.mjs verify-local
+zip-export: ## Create a validated, secret-scanned ZIP of the committed HEAD snapshot
+	sh tooling/zip/export.sh
