@@ -2,7 +2,7 @@
 
 The immutable source snapshot is kept outside the public repository at the sibling path `../home-os-f0-inherited-snapshot`. Do not copy the full archive into this repository. It contains 141 files, including 96 entries under `packages/kernel`. The per-file manifest is versioned at [`docs/inherited-kernel-snapshot.sha256.json`](inherited-kernel-snapshot.sha256.json); its SHA-256 is `99310f4ebd8dcc00fec2978d71ec1f7ef5365d9ccc076f5d0ae6c327f9154d22`.
 
-There is also a temporary copy of the inherited kernel in the private R2 bucket. Keep that copy until the restored and refactored kernel has been deployed successfully. After deployment is verified, remove only that temporary kernel object; this is not a request to establish ongoing application backups.
+The private R2 bucket `home-os-documents-prod` was empty (0 objects, 0 B) in the authenticated dashboard and metadata listing checked on 2026-12-16. No temporary kernel copy was found, so no removal is needed. This does not establish an ongoing application backup policy; revisit backups when the application stores household data.
 
 The archive was created on 2026-12-15 from the untracked `apps/` and `packages/` source that preceded the Home OS foundation. Its `SHA256.json` lists every archived file. The cache file `apps/web/tsconfig.tsbuildinfo` was omitted. The archive contains no database file or `.env`; this says nothing about remote SQLite/Turso data.
 
