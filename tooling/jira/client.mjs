@@ -148,6 +148,54 @@ export class JiraClient {
     }
   }
 
+  async readWorkflowDetails(issueTypeIds) {
+    if (
+      !Array.isArray(issueTypeIds) ||
+      issueTypeIds.length === 0 ||
+      issueTypeIds.some((id) => !/^\d+$/.test(id))
+    ) {
+      throw configurationError();
+    }
+    const authorization = Buffer.from(
+      `${this.config.email}:${this.config.token}`,
+      "utf8",
+    ).toString("base64");
+    let response;
+    try {
+      response = await this.fetchImpl(
+        new URL("/rest/api/3/workflows", this.config.origin),
+        {
+          method: "POST",
+          redirect: "manual",
+          signal: AbortSignal.timeout(this.timeoutMs),
+          headers: {
+            accept: "application/json",
+            "content-type": "application/json",
+            authorization: `Basic ${authorization}`,
+          },
+          body: JSON.stringify({
+            projectAndIssueTypes: issueTypeIds.map((issueTypeId) => ({
+              projectId: jiraProjectId,
+              issueTypeId,
+            })),
+            workflowIds: [],
+            workflowNames: [],
+          }),
+        },
+      );
+    } catch {
+      throw new JiraError("transport", "Jira request failed or timed out", 9);
+    }
+    if (response.status >= 300 && response.status < 400)
+      throw new JiraError("transport", "Jira redirect refused", 9);
+    if (!response.ok) throw responseError(response.status);
+    try {
+      return await response.json();
+    } catch {
+      throw new JiraError("provider", "Jira response was not valid JSON", 8);
+    }
+  }
+
   async inspect() {
     const [identity, project, permissions] = await Promise.all([
       this.get("/rest/api/3/myself"),
@@ -213,6 +261,40 @@ export class JiraClient {
         "Jira returned a workflow outside project KAN",
         5,
       );
+    const workflowDetails = await this.readWorkflowDetails(
+      issueTypes.map((type) => String(type.id)),
+    );
+    if (
+      !Array.isArray(workflowDetails?.workflows) ||
+      !Array.isArray(workflowDetails?.statuses)
+    ) {
+      throw new JiraError("provider", "Jira workflow details were invalid", 8);
+    }
+    const detailWorkflows = workflowDetails.workflows.filter(
+      (workflow) =>
+        workflow.scope?.type === "PROJECT" &&
+        String(workflow.scope.project?.id) === jiraProjectId,
+    );
+    if (
+      detailWorkflows.length !== workflowDetails.workflows.length ||
+      detailWorkflows.length !== scopedWorkflows.length ||
+      detailWorkflows.some(
+        (workflow) =>
+          !scopedWorkflows.some((listed) => listed.name === workflow.name),
+      )
+    ) {
+      throw new JiraError(
+        "target",
+        "Jira workflow details did not match project KAN",
+        5,
+      );
+    }
+    const workflowStatuses = new Map(
+      workflowDetails.statuses.map((status) => [
+        String(status.statusReference ?? status.id),
+        status.name,
+      ]),
+    );
     return {
       project: {
         id: String(project.id),
@@ -240,12 +322,23 @@ export class JiraClient {
             ]),
         ).values(),
       ],
-      workflows: scopedWorkflows.map((workflow) => ({
+      workflows: detailWorkflows.map((workflow) => ({
         name: workflow.name,
         scope: "project",
-        transitionDefinitionsReturned: Array.isArray(workflow.transitions)
-          ? workflow.transitions.length
-          : null,
+        transitions: (workflow.transitions ?? []).map((transition) => ({
+          name: transition.name,
+          type: transition.type,
+          fromStatuses:
+            transition.type === "GLOBAL"
+              ? ["*"]
+              : (transition.links ?? []).map(
+                  (link) =>
+                    workflowStatuses.get(String(link.fromStatusReference)) ??
+                    null,
+                ),
+          toStatus:
+            workflowStatuses.get(String(transition.toStatusReference)) ?? null,
+        })),
       })),
     };
   }

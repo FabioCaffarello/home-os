@@ -135,6 +135,37 @@ it("inspects only KAN work types, statuses, and project-scoped workflows", async
     fetchImpl: async (url, options) => {
       const parsed = new URL(url);
       requests.push({ parsed, options });
+      if (options.method === "POST")
+        return response({
+          statuses: [
+            { id: "10000", statusReference: "10000", name: "A fazer" },
+            {
+              id: "10001",
+              statusReference: "10001",
+              name: "Em andamento",
+            },
+          ],
+          workflows: [
+            {
+              name: "KAN workflow",
+              scope: { type: "PROJECT", project: { id: "10000" } },
+              transitions: [
+                {
+                  name: "Start",
+                  type: "DIRECTED",
+                  toStatusReference: "10001",
+                  links: [{ fromStatusReference: "10000" }],
+                },
+                {
+                  name: "Any status to Ready",
+                  type: "GLOBAL",
+                  toStatusReference: "10000",
+                  links: [],
+                },
+              ],
+            },
+          ],
+        });
       if (parsed.pathname.endsWith("/issuetype/project"))
         return response([
           { id: "10001", name: "Epic", subtask: false, hierarchyLevel: 1 },
@@ -191,11 +222,35 @@ it("inspects only KAN work types, statuses, and project-scoped workflows", async
     {
       name: "KAN workflow",
       scope: "project",
-      transitionDefinitionsReturned: 0,
+      transitions: [
+        {
+          name: "Start",
+          type: "DIRECTED",
+          fromStatuses: ["A fazer"],
+          toStatus: "Em andamento",
+        },
+        {
+          name: "Any status to Ready",
+          type: "GLOBAL",
+          fromStatuses: ["*"],
+          toStatus: "A fazer",
+        },
+      ],
     },
   ]);
-  expect(requests).toHaveLength(4);
-  expect(requests.every(({ options }) => options.method === "GET")).toBe(true);
+  expect(requests).toHaveLength(5);
+  const workflowRead = requests.find(
+    ({ options }) => options.method === "POST",
+  );
+  expect(workflowRead.parsed.pathname).toBe("/rest/api/3/workflows");
+  expect(JSON.parse(workflowRead.options.body)).toEqual({
+    projectAndIssueTypes: [
+      { projectId: "10000", issueTypeId: "10001" },
+      { projectId: "10000", issueTypeId: "10002" },
+    ],
+    workflowIds: [],
+    workflowNames: [],
+  });
   expect(
     requests
       .find(({ parsed }) => parsed.pathname.endsWith("/workflows/search"))
