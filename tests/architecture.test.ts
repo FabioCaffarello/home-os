@@ -66,6 +66,15 @@ it("rejects infrastructure imports from kernel", () => {
     }),
   ).toContain("kernel-is-pure");
 });
+it("rejects runtime APIs from kernel", () => {
+  expect(
+    cruise({
+      ...database,
+      "packages/kernel/src/index.ts": 'import "node:crypto";\n',
+      "apps/web/src/client/page.ts": "export {};\n",
+    }),
+  ).toContain("kernel-is-pure");
+});
 it("rejects a browser component importing the database", () => {
   expect(
     cruise({

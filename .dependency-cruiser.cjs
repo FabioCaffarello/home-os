@@ -4,8 +4,11 @@ module.exports = {
     {
       name: "kernel-is-pure",
       severity: "error",
-      from: { path: "^packages/kernel/" },
-      to: { pathNot: "^packages/kernel/" },
+      from: { path: "^packages/kernel/src/" },
+      to: {
+        pathNot:
+          "^(packages/kernel/|node_modules/\\.pnpm/(decimal\\.js-light|eventemitter2|zod)@)",
+      },
     },
     {
       name: "browser-no-server",

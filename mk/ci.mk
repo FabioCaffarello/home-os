@@ -1,4 +1,4 @@
-.PHONY: format-check lint typecheck architecture test test-integration test-e2e build audit check ci commitlint
+.PHONY: format-check lint typecheck architecture test test-integration test-e2e build audit check ci commitlint kernel-snapshot-verify
 format-check: ## Check formatting
 	pnpm format:check
 lint: ## Run lint
@@ -26,3 +26,5 @@ commitlint: ## Check a commit message supplied with MSG_FILE
 commitlint-range: ## Validate commits between BASE_SHA and HEAD_SHA
 	@test -n "$$BASE_SHA" && test -n "$$HEAD_SHA" || { echo 'BASE_SHA and HEAD_SHA are required' >&2; exit 1; }
 	pnpm exec commitlint --from "$$BASE_SHA" --to "$$HEAD_SHA" --verbose
+kernel-snapshot-verify: ## Verify the external inherited snapshot without changing it
+	node tooling/kernel/verify-snapshot.mjs

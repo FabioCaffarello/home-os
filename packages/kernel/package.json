@@ -4,6 +4,13 @@
   "private": true,
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./shared/domain/*": "./src/shared/domain/*.ts",
+    "./shared/application/*": "./src/shared/application/*.ts"
+  },
+  "dependencies": {
+    "decimal.js-light": "^2.5.1",
+    "eventemitter2": "^6.4.9",
+    "zod": "^4.6.6"
   }
 }
