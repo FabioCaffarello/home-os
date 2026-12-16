@@ -1,10 +1,13 @@
-.PHONY: jira-inspect jira-list jira-item secret-scan
+.PHONY: jira-inspect jira-model jira-list jira-item secret-scan
 
 JIRA_JSON_ARG = $(if $(filter yes,$(JSON)),--json)
 export KEY
 
 jira-inspect: ## Inspect Jira identity and the allowlisted KAN project (read-only)
 	node tooling/jira/cli.mjs inspect $(JIRA_JSON_ARG)
+
+jira-model: ## Inspect KAN work types, statuses, and project-scoped workflow (read-only)
+	node tooling/jira/cli.mjs model $(JIRA_JSON_ARG)
 
 jira-list: ## List a bounded projection of KAN issues (read-only)
 	node tooling/jira/cli.mjs list $(JIRA_JSON_ARG)

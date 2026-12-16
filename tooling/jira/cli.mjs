@@ -10,10 +10,10 @@ const json = args.includes("--json");
 const positional = args.filter((arg) => arg !== "--json");
 
 try {
-  if (!command || !["inspect", "list", "item"].includes(command)) {
+  if (!command || !["inspect", "model", "list", "item"].includes(command)) {
     throw new JiraError(
       "usage",
-      "Usage: jira inspect|list|item KAN-<number> [--json]",
+      "Usage: jira inspect|model|list|item KAN-<number> [--json]",
       2,
     );
   }
@@ -23,7 +23,7 @@ try {
   ) {
     throw new JiraError(
       "usage",
-      "Usage: jira inspect|list|item KAN-<number> [--json]",
+      "Usage: jira inspect|model|list|item KAN-<number> [--json]",
       2,
     );
   }
@@ -31,9 +31,11 @@ try {
   const result =
     command === "inspect"
       ? await client.inspect()
-      : command === "list"
-        ? await client.list()
-        : await client.item(positional[0]);
+      : command === "model"
+        ? await client.model()
+        : command === "list"
+          ? await client.list()
+          : await client.item(positional[0]);
   process.stdout.write(renderJiraResult(result, { json }));
 } catch (error) {
   const safeError =

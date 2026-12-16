@@ -129,6 +129,96 @@ it("rejects a mismatched project and missing browse permission", async () => {
   });
 });
 
+it("inspects only KAN work types, statuses, and project-scoped workflows", async () => {
+  const requests = [];
+  const client = new JiraClient(config, {
+    fetchImpl: async (url, options) => {
+      const parsed = new URL(url);
+      requests.push({ parsed, options });
+      if (parsed.pathname.endsWith("/issuetype/project"))
+        return response([
+          { id: "10001", name: "Epic", subtask: false, hierarchyLevel: 1 },
+          { id: "10002", name: "Subtask", subtask: true, hierarchyLevel: -1 },
+        ]);
+      if (parsed.pathname.endsWith("/statuses"))
+        return response([
+          {
+            statuses: [
+              {
+                id: "10000",
+                name: "A fazer",
+                statusCategory: { name: "To Do" },
+              },
+              {
+                id: "10001",
+                name: "Em andamento",
+                statusCategory: { name: "In Progress" },
+              },
+            ],
+          },
+          {
+            statuses: [
+              {
+                id: "10000",
+                name: "A fazer",
+                statusCategory: { name: "To Do" },
+              },
+            ],
+          },
+        ]);
+      if (parsed.pathname.endsWith("/workflows/search"))
+        return response({
+          values: [
+            {
+              name: "KAN workflow",
+              scope: { type: "PROJECT", project: { id: "10000" } },
+              transitions: [],
+            },
+          ],
+        });
+      return response({
+        id: "10000",
+        key: "KAN",
+        name: "Home Ops",
+        simplified: true,
+      });
+    },
+  });
+  const result = await client.model();
+  expect(result.issueTypes).toHaveLength(2);
+  expect(result.statuses).toHaveLength(2);
+  expect(result.workflows).toEqual([
+    {
+      name: "KAN workflow",
+      scope: "project",
+      transitionDefinitionsReturned: 0,
+    },
+  ]);
+  expect(requests).toHaveLength(4);
+  expect(requests.every(({ options }) => options.method === "GET")).toBe(true);
+  expect(
+    requests
+      .find(({ parsed }) => parsed.pathname.endsWith("/workflows/search"))
+      .parsed.searchParams.get("projectId"),
+  ).toBe("10000");
+});
+
+it("rejects a workflow model containing another project's workflow", async () => {
+  const client = new JiraClient(config, {
+    fetchImpl: async (url) => {
+      const parsed = new URL(url);
+      if (parsed.pathname.endsWith("/issuetype/project")) return response([]);
+      if (parsed.pathname.endsWith("/statuses")) return response([]);
+      if (parsed.pathname.endsWith("/workflows/search"))
+        return response({
+          values: [{ scope: { type: "PROJECT", project: { id: "other" } } }],
+        });
+      return response({ id: "10000", key: "KAN", name: "Home Ops" });
+    },
+  });
+  await expect(client.model()).rejects.toMatchObject({ code: "target" });
+});
+
 it("lists a bounded projection across Jira search pages", async () => {
   const pages = [];
   const client = new JiraClient(config, {

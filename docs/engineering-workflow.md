@@ -4,7 +4,7 @@ This document defines the Home OS work and delivery contract. Jira tracks work a
 
 ## Jira work items
 
-Home Ops uses the existing team-managed project `KAN`. Its currently observed statuses are `A fazer`, `Em andamento`, `Em análise` and `Concluído`; a separate Backlog status and the desired transition rules are not yet configured. The target flow is `Backlog → A fazer (Ready) → Em andamento → Em análise → Concluído`, with `Em análise → Em andamento` for requested changes. Keep the existing project and key. Project configuration requires an explicit owner action and a read-back check.
+Home Ops uses the existing team-managed project `KAN` (project ID `10000`). The authenticated identity can administer this project. A read-only API inspection on 2026-12-15 found four work types (Epic, Story, Task, Subtask), four statuses (`A fazer`, `Em andamento`, `Em análise`, `Concluído`) and one project-scoped workflow. Bug is not currently an available work type. The current issue sample includes a Subtask without a parent; reconcile that record before treating the existing items as a valid backlog. The workflow search API did not return transition definitions, so the live transition graph still needs inspection in the project workflow editor. The target flow is `Backlog → A fazer (Ready) → Em andamento → Em análise → Concluído`, with `Em análise → Em andamento` for requested changes. Keep the existing project and key; verify any configuration change by reading it back.
 
 Use native work types:
 

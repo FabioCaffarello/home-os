@@ -3,6 +3,7 @@ import { parseEnv } from "node:util";
 
 export const jiraSite = "https://homeoperation.atlassian.net";
 export const jiraProjectKey = "KAN";
+export const jiraProjectId = "10000";
 const apiRoot = "/rest/api/3/";
 const paginationLimit = 10;
 const pageSize = 50;
@@ -177,6 +178,75 @@ export class JiraClient {
         simplified: project.simplified ?? null,
       },
       permissions: { browseProject: true },
+    };
+  }
+
+  async model() {
+    const [project, issueTypes, statuses, workflows] = await Promise.all([
+      this.get(`/rest/api/3/project/${jiraProjectKey}`),
+      this.get(`/rest/api/3/issuetype/project?projectId=${jiraProjectId}`),
+      this.get(`/rest/api/3/project/${jiraProjectKey}/statuses`),
+      this.get(
+        `/rest/api/3/workflows/search?projectId=${jiraProjectId}&maxResults=20`,
+      ),
+    ]);
+    if (
+      project?.key !== jiraProjectKey ||
+      String(project?.id) !== jiraProjectId
+    )
+      throw new JiraError("target", "Jira project target did not match KAN", 5);
+    if (
+      !Array.isArray(issueTypes) ||
+      !Array.isArray(statuses) ||
+      !Array.isArray(workflows?.values)
+    ) {
+      throw new JiraError("provider", "Jira project model was invalid", 8);
+    }
+    const scopedWorkflows = workflows.values.filter(
+      (workflow) =>
+        workflow.scope?.type === "PROJECT" &&
+        String(workflow.scope.project?.id) === jiraProjectId,
+    );
+    if (scopedWorkflows.length !== workflows.values.length)
+      throw new JiraError(
+        "target",
+        "Jira returned a workflow outside project KAN",
+        5,
+      );
+    return {
+      project: {
+        id: String(project.id),
+        key: project.key,
+        name: project.name,
+        simplified: project.simplified ?? null,
+      },
+      issueTypes: issueTypes.map((type) => ({
+        id: String(type.id),
+        name: type.name,
+        subtask: type.subtask === true,
+        hierarchyLevel: type.hierarchyLevel ?? null,
+      })),
+      statuses: [
+        ...new Map(
+          statuses
+            .flatMap((group) => group.statuses ?? [])
+            .map((status) => [
+              String(status.id),
+              {
+                id: String(status.id),
+                name: status.name,
+                category: status.statusCategory?.name ?? null,
+              },
+            ]),
+        ).values(),
+      ],
+      workflows: scopedWorkflows.map((workflow) => ({
+        name: workflow.name,
+        scope: "project",
+        transitionDefinitionsReturned: Array.isArray(workflow.transitions)
+          ? workflow.transitions.length
+          : null,
+      })),
     };
   }
 
