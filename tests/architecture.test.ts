@@ -66,3 +66,23 @@ it("rejects a browser component importing the database", () => {
     }),
   ).toContain("browser-no-server");
 });
+
+it("rejects a browser component importing domain packages", () => {
+  expect(
+    cruise({
+      "apps/web/src/client/component.ts":
+        'import "../../../../packages/kernel/src/index";\n',
+      "packages/kernel/src/index.ts": "export {};\n",
+    }),
+  ).toContain("browser-no-server");
+});
+
+it("rejects kernel domain imports of infrastructure", () => {
+  expect(
+    cruise({
+      "apps/web/src/app/page.ts": "export {};\n",
+      "packages/kernel/src/domain/entity.ts": 'import "../infra/adapter";\n',
+      "packages/kernel/src/infra/adapter.ts": "export {};\n",
+    }),
+  ).toContain("kernel-inner-layers-no-infrastructure");
+});

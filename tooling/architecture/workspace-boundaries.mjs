@@ -18,6 +18,14 @@ const nodeBuiltins = new Set(
     name.startsWith("node:") ? [name, name.slice(5)] : [name, `node:${name}`],
   ),
 );
+const approvedKernelDependencies = new Map([
+  [
+    "decimal.js-light",
+    (sourceFile) =>
+      /[\\/]src[\\/]domain[\\/]value-objects[\\/]decimal\.ts$/.test(sourceFile),
+  ],
+  ["zod", (sourceFile) => /[\\/]src[\\/]infra[\\/]/.test(sourceFile)],
+]);
 
 function sourceFiles(folder) {
   if (!existsSync(folder)) return [];
@@ -123,12 +131,57 @@ function workspaceAt(file, workspaces) {
   );
 }
 
+function typeScriptOptions(directory) {
+  const configPath = resolve(directory, "tsconfig.json");
+  if (!existsSync(configPath)) return undefined;
+  const loaded = ts.readConfigFile(configPath, ts.sys.readFile);
+  if (loaded.error) return undefined;
+  return ts.parseJsonConfigFileContent(
+    loaded.config,
+    ts.sys,
+    directory,
+    undefined,
+    configPath,
+  ).options;
+}
+
+function isTypeScriptPathAlias(specifier, options) {
+  for (const pattern of Object.keys(options?.paths ?? {})) {
+    const wildcard = pattern.indexOf("*");
+    if (wildcard < 0) {
+      if (specifier === pattern) return true;
+      continue;
+    }
+    const prefix = pattern.slice(0, wildcard);
+    const suffix = pattern.slice(wildcard + 1);
+    if (
+      specifier.startsWith(prefix) &&
+      specifier.endsWith(suffix) &&
+      specifier.length >= prefix.length + suffix.length
+    )
+      return true;
+  }
+  return false;
+}
+
+function resolveTypeScriptAlias(specifier, sourceFile, options) {
+  if (!isTypeScriptPathAlias(specifier, options))
+    return { matched: false, file: undefined };
+  const resolved = ts.resolveModuleName(specifier, sourceFile, options, ts.sys)
+    .resolvedModule?.resolvedFileName;
+  return { matched: true, file: resolved ? resolve(resolved) : undefined };
+}
+
 function runtimeClosureErrors(
   root,
   entries,
   workspaces,
   forbiddenPackages,
   forbiddenFiles,
+  forbiddenImports = [],
+  forbiddenFileMessage = "runtime closure reaches administrative database code",
+  browser = false,
+  resolveLocalImport = () => ({ matched: false, file: undefined }),
 ) {
   const errors = new Set();
   const visited = new Set();
@@ -139,12 +192,20 @@ function runtimeClosureErrors(
     visited.add(file);
     const owner = workspaceAt(file, workspaces);
     if (!owner) continue;
+    if (browser && hasPrivateEnvironmentAccess(file))
+      errors.add(
+        `${relative(root, file)}: browser closure accesses private environment variables`,
+      );
     const imports = ts.preProcessFile(
       readFileSync(file, "utf8"),
       true,
       true,
     ).importedFiles;
     for (const { fileName } of imports) {
+      if (forbiddenImports.some((pattern) => pattern.test(fileName)))
+        errors.add(
+          `${relative(root, file)}: browser closure imports server-only module ${fileName}`,
+        );
       if (owner.name === "@home-os/web" && nodeBuiltins.has(fileName))
         errors.add(
           `${relative(root, file)}: runtime closure imports ${fileName}`,
@@ -157,6 +218,18 @@ function runtimeClosureErrors(
         targetWorkspace = targetFile
           ? workspaceAt(targetFile, workspaces)
           : undefined;
+      } else {
+        const alias = resolveLocalImport(fileName, file);
+        if (alias.matched) {
+          targetFile = alias.file;
+          if (!targetFile)
+            errors.add(
+              `${relative(root, file)}: unresolved TypeScript path alias ${fileName}`,
+            );
+          targetWorkspace = targetFile
+            ? workspaceAt(targetFile, workspaces)
+            : undefined;
+        }
       }
       if (targetWorkspace && forbiddenPackages.has(targetWorkspace.name))
         errors.add(
@@ -166,13 +239,66 @@ function runtimeClosureErrors(
         targetFile &&
         forbiddenFiles.some((pattern) => pattern.test(targetFile))
       )
-        errors.add(
-          `${relative(root, file)}: runtime closure reaches administrative database code`,
-        );
+        errors.add(`${relative(root, file)}: ${forbiddenFileMessage}`);
       if (targetFile && targetWorkspace) queue.push(targetFile);
     }
   }
   return [...errors];
+}
+
+function hasPrivateEnvironmentAccess(file) {
+  const source = ts.createSourceFile(
+    file,
+    readFileSync(file, "utf8"),
+    ts.ScriptTarget.Latest,
+    true,
+  );
+  let invalid = false;
+  function visit(node) {
+    const processEnv =
+      (ts.isPropertyAccessExpression(node) &&
+        ts.isIdentifier(node.expression) &&
+        node.expression.text === "process" &&
+        node.name.text === "env") ||
+      (ts.isElementAccessExpression(node) &&
+        ts.isIdentifier(node.expression) &&
+        node.expression.text === "process" &&
+        ts.isStringLiteral(node.argumentExpression) &&
+        node.argumentExpression.text === "env");
+    if (processEnv) {
+      const parent = node.parent;
+      const key =
+        ts.isPropertyAccessExpression(parent) && parent.expression === node
+          ? parent.name.text
+          : ts.isElementAccessExpression(parent) &&
+              parent.expression === node &&
+              ts.isStringLiteral(parent.argumentExpression)
+            ? parent.argumentExpression.text
+            : undefined;
+      if (!key?.startsWith("NEXT_PUBLIC_")) invalid = true;
+    }
+    ts.forEachChild(node, visit);
+  }
+  visit(source);
+  return invalid;
+}
+
+function isClientComponent(file) {
+  const source = ts.createSourceFile(
+    file,
+    readFileSync(file, "utf8"),
+    ts.ScriptTarget.Latest,
+    true,
+  );
+  for (const statement of source.statements) {
+    if (
+      !ts.isExpressionStatement(statement) ||
+      !ts.isStringLiteral(statement.expression)
+    )
+      break;
+    if (statement.expression.text === "use client") return true;
+  }
+  return false;
 }
 
 export function validateImport(specifier, sourceFile, owner, workspaces) {
@@ -242,10 +368,13 @@ export function validateImport(specifier, sourceFile, owner, workspaces) {
       errors.push(
         `${packageName}: runtime dependency not declared by ${owner.name}`,
       );
-    if (owner.name === "@home-os/kernel")
-      errors.push(
-        `${packageName}: kernel must not depend on external packages`,
-      );
+    if (owner.name === "@home-os/kernel") {
+      const allowedSource = approvedKernelDependencies.get(packageName);
+      if (!allowedSource?.(sourceFile))
+        errors.push(
+          `${packageName}: external dependency is not approved for this kernel layer`,
+        );
+    }
     if (owner.name === "@home-os/core")
       errors.push(`${packageName}: core must not depend on external packages`);
   }
@@ -275,6 +404,13 @@ export function checkWorkspaceBoundaries(root) {
   }
 
   const errors = [];
+  const web = workspaces.get("@home-os/web");
+  const webTypeScriptOptions = web
+    ? typeScriptOptions(web.directory)
+    : undefined;
+  const resolveWebAlias = (specifier, sourceFile) =>
+    resolveTypeScriptAlias(specifier, sourceFile, webTypeScriptOptions);
+
   for (const workspace of workspaces.values()) {
     for (const file of sourceFiles(workspace.source)) {
       const imports = ts.preProcessFile(
@@ -282,30 +418,79 @@ export function checkWorkspaceBoundaries(root) {
         true,
         true,
       ).importedFiles;
-      for (const { fileName } of imports)
+      for (const { fileName } of imports) {
+        if (workspace.name === "@home-os/web") {
+          const alias = resolveWebAlias(fileName, file);
+          if (alias.matched && !alias.file)
+            errors.push(
+              `${relative(root, file)}: unresolved TypeScript path alias ${fileName}`,
+            );
+          else if (alias.matched && alias.file) {
+            const targetWorkspace = workspaceAt(alias.file, workspaces);
+            if (targetWorkspace && targetWorkspace.name !== workspace.name)
+              errors.push(
+                `${relative(root, file)}: ${fileName} bypasses ${targetWorkspace.name} exports`,
+              );
+            else if (!isInside(workspace.directory, alias.file))
+              errors.push(
+                `${relative(root, file)}: ${fileName} escapes ${workspace.name} through a TypeScript path alias`,
+              );
+            continue;
+          }
+          if (alias.matched) continue;
+        }
         errors.push(
           ...validateImport(fileName, file, workspace, workspaces).map(
             (message) => `${relative(root, file)}: ${message}`,
           ),
         );
+      }
     }
   }
-  const web = workspaces.get("@home-os/web");
   if (web) {
+    const webFiles = sourceFiles(web.source);
     errors.push(
       ...runtimeClosureErrors(
         root,
-        sourceFiles(resolve(web.source, "client")),
+        [
+          ...new Set([
+            ...sourceFiles(resolve(web.source, "client")),
+            ...webFiles.filter(isClientComponent),
+          ]),
+        ],
         workspaces,
-        new Set(["@home-os/database", "@home-os/object-storage"]),
-        [],
+        new Set([
+          "@home-os/kernel",
+          "@home-os/core",
+          "@home-os/database",
+          "@home-os/object-storage",
+        ]),
+        [/[\\/]apps[\\/]web[\\/]src[\\/]server[\\/]/],
+        [
+          /^server-only$/,
+          /^@clerk\/nextjs\/server(?:\/|$)/,
+          /^next\/(?:headers|server)(?:\/|$)/,
+        ],
+        "runtime closure reaches server-only source",
+        true,
+        resolveWebAlias,
       ),
     );
     const worker = resolveFile(resolve(web.source, "worker.ts"));
     errors.push(
-      ...runtimeClosureErrors(root, [worker], workspaces, new Set(), [
-        /[\\/]packages[\\/]database[\\/]src[\\/](migrate|status|migration-safety)\.ts$/,
-      ]),
+      ...runtimeClosureErrors(
+        root,
+        [worker, ...webFiles],
+        workspaces,
+        new Set(),
+        [
+          /[\\/]packages[\\/]database[\\/]src[\\/](migrate|status|migration-safety)\.ts$/,
+        ],
+        [],
+        "runtime closure reaches administrative database code",
+        false,
+        resolveWebAlias,
+      ),
     );
   }
   return errors;

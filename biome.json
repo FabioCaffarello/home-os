@@ -15,6 +15,9 @@
       "!.agents/skills/neon-postgres"
     ]
   },
+  "css": {
+    "parser": { "tailwindDirectives": true }
+  },
   "formatter": {
     "indentStyle": "space",
     "indentWidth": 2
@@ -23,6 +26,9 @@
     "formatter": {
       "quoteStyle": "double"
     }
+  },
+  "tailwind": {
+    "stylesheet": "./apps/web/src/app/globals.css"
   },
   "linter": {
     "enabled": true,

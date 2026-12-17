@@ -37,7 +37,7 @@ deploy-preflight: ## Verify whether production deployment configuration is compl
 	node tooling/cloudflare/preflight.mjs
 worker-deploy: ## Deploy only from a verified main CI revision through the protected GitHub environment
 	node tooling/cloudflare/deploy.mjs
-deploy-smoke: ## Run authenticated production smoke checks (requires Access service token)
+deploy-smoke: ## Run public landing and anonymous private-session smoke checks
 	node tooling/cloudflare/smoke.mjs postdeploy
 .PHONY: bootstrap-preflight build-preflight
 bootstrap-preflight: ## Check bootstrap configuration without remote mutations

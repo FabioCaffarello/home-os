@@ -1,15 +1,13 @@
 {
   "$schema": "../../node_modules/wrangler/config-schema.json",
   "name": "home-os-build-validation",
-  "main": "src/worker.ts",
+  "main": ".open-next/worker.js",
   "compatibility_date": "2026-07-01",
   "compatibility_flags": ["nodejs_compat"],
   "workers_dev": false,
   "assets": {
-    "directory": "./dist",
-    "binding": "ASSETS",
-    "not_found_handling": "single-page-application",
-    "run_worker_first": true
+    "directory": ".open-next/assets",
+    "binding": "ASSETS"
   },
   "observability": { "enabled": true }
 }

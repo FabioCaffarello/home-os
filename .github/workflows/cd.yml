@@ -65,7 +65,7 @@ jobs:
       - name: Verify source identity and quality gates
         env:
           EXPECTED_SHA: ${{ steps.revision.outputs.sha }}
-          VITE_CLERK_PUBLISHABLE_KEY: ${{ vars.CLERK_PUBLISHABLE_KEY }}
+          NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: ${{ vars.CLERK_PUBLISHABLE_KEY }}
         run: |
           test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
           make check
@@ -87,7 +87,7 @@ jobs:
           HOME_OS_NEON_ENDPOINT_HOST: ${{ vars.HOME_OS_NEON_ENDPOINT_HOST }}
           CLERK_PUBLISHABLE_KEY: ${{ vars.CLERK_PUBLISHABLE_KEY }}
         run: make cloudflare-infra-verify
-      - name: Verify Access boundary on configured production origins
+      - name: Verify public landing before promotion
         env:
           CLOUDFLARE_INFRA_READ_TOKEN: ${{ secrets.CLOUDFLARE_INFRA_READ_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
@@ -98,8 +98,6 @@ jobs:
           HOME_OS_WORKERS_DEV_URL: ${{ vars.HOME_OS_WORKERS_DEV_URL }}
           HOME_OS_NEON_ENDPOINT_HOST: ${{ vars.HOME_OS_NEON_ENDPOINT_HOST }}
           CLERK_PUBLISHABLE_KEY: ${{ vars.CLERK_PUBLISHABLE_KEY }}
-          CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
-          CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
         run: node tooling/cloudflare/smoke.mjs predeploy
       - name: Deployment preflight
         env:
@@ -114,10 +112,7 @@ jobs:
           HOME_OS_WORKERS_DEV_URL: ${{ vars.HOME_OS_WORKERS_DEV_URL }}
           HOME_OS_NEON_ENDPOINT_HOST: ${{ vars.HOME_OS_NEON_ENDPOINT_HOST }}
           CLERK_PUBLISHABLE_KEY: ${{ vars.CLERK_PUBLISHABLE_KEY }}
-          CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
-          CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
           HOME_OS_CI_VERIFIED_SHA: ${{ steps.revision.outputs.sha }}
-          HOME_OS_ACCESS_PREFLIGHT: verified
           HOME_OS_INFRASTRUCTURE_PREFLIGHT: verified
         run: make deploy-preflight
       - name: Deploy and verify exact revision
@@ -126,7 +121,6 @@ jobs:
           GITHUB_REF: ${{ github.ref }}
           GITHUB_SHA: ${{ steps.revision.outputs.sha }}
           HOME_OS_CI_VERIFIED_SHA: ${{ steps.revision.outputs.sha }}
-          HOME_OS_ACCESS_PREFLIGHT: verified
           HOME_OS_INFRASTRUCTURE_PREFLIGHT: verified
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_INFRA_READ_TOKEN: ${{ secrets.CLOUDFLARE_INFRA_READ_TOKEN }}
@@ -139,8 +133,6 @@ jobs:
           HOME_OS_WORKERS_DEV_URL: ${{ vars.HOME_OS_WORKERS_DEV_URL }}
           HOME_OS_NEON_ENDPOINT_HOST: ${{ vars.HOME_OS_NEON_ENDPOINT_HOST }}
           CLERK_PUBLISHABLE_KEY: ${{ vars.CLERK_PUBLISHABLE_KEY }}
-          CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
-          CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
         run: make worker-deploy
       - name: Record deployment evidence
         if: success()

@@ -7,7 +7,7 @@ typecheck: ## Check TypeScript projects by runtime
 	pnpm typecheck
 architecture: ## Check dependency boundaries
 	pnpm architecture
-test: ## Run unit and Worker runtime tests
+test: ## Run unit and architecture tests
 	pnpm test
 test-integration: ## Run isolated PostgreSQL integration tests against the dedicated local test database
 	@HOME_OS_TEST_DATABASE_URL="$${HOME_OS_TEST_DATABASE_URL:-postgresql://home_os_local:home_os_local_only@127.0.0.1:55432/home_os_f0_test}" pnpm test:integration
