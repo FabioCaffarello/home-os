@@ -83,8 +83,6 @@ export function validateProductionInputs(config, revision, evidence = {}) {
     "CLOUDFLARE_WORKER_NAME",
     "CLOUDFLARE_HYPERDRIVE_ID",
     "CLOUDFLARE_R2_BUCKET_NAME",
-    "CF_ACCESS_CLIENT_ID",
-    "CF_ACCESS_CLIENT_SECRET",
     "CLERK_PUBLISHABLE_KEY",
   ];
   const missing = required.filter((key) => !present(config[key]));
@@ -122,8 +120,6 @@ export function validateProductionInputs(config, revision, evidence = {}) {
     throw new Error(
       "Successful CI evidence for this exact revision is required",
     );
-  if (evidence.accessPreflight !== true)
-    throw new Error("Cloudflare Access boundary preflight is not verified");
   if (evidence.infrastructurePreflight !== true)
     throw new Error("Hyperdrive and private R2 configuration are not verified");
   validateBaselineArtifacts();
@@ -232,14 +228,12 @@ export function renderProductionConfig({
   }),
   revision = process.env.GITHUB_SHA,
   ciSha = process.env.HOME_OS_CI_VERIFIED_SHA,
-  accessPreflight = process.env.HOME_OS_ACCESS_PREFLIGHT === "verified",
   infrastructurePreflight = process.env.HOME_OS_INFRASTRUCTURE_PREFLIGHT ===
     "verified",
   output = productionConfigPath,
 } = {}) {
   const inputs = validateProductionInputs(config, revision, {
     ciSha,
-    accessPreflight,
     infrastructurePreflight,
   });
   const basePath = resolve(repoRoot, "apps/web/wrangler.jsonc");

@@ -160,32 +160,23 @@ it("syncs only selected fields, preserves existing secrets, and never prints val
     expect(result.stdout).not.toContain(token);
     expect(result.stdout).not.toContain(publicUrl);
     expect(readFileSync(calls, "utf8")).not.toContain("CLOUDFLARE_API_TOKEN");
-    expect(readFileSync(calls, "utf8")).not.toContain(
-      "CF_ACCESS_CLIENT_SECRET",
-    );
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
 });
-it("replaces only explicitly selected Access credentials when authorized", () => {
+it("rejects obsolete Access credentials from the production sync allowlist", () => {
   const dir = mkdtempSync(join(tmpdir(), "home-os-gh-replace-access-"));
   try {
     mkdirSync(join(dir, "envs"));
     mkdirSync(join(dir, "bin"));
-    const clientId = "synthetic-access-client-id";
-    const clientSecret = "synthetic-access-client-secret";
-    const received = join(dir, "received");
+    const marker = join(dir, "invoked");
     writeFileSync(
       join(dir, "envs/.env.prod"),
-      [
-        "CLOUDFLARE_API_TOKEN=synthetic-operational-token",
-        `CF_ACCESS_CLIENT_ID=${clientId}`,
-        `CF_ACCESS_CLIENT_SECRET=${clientSecret}`,
-      ].join("\n"),
+      ["CLOUDFLARE_API_TOKEN=synthetic-operational-token"].join("\n"),
     );
     writeFileSync(
       join(dir, "bin/gh"),
-      `#!/bin/sh\nif [ "$1" = api ]; then echo '{}'; exit 0; fi\nif [ "$2" = list ]; then echo '[{"name":"CF_ACCESS_CLIENT_ID"},{"name":"CF_ACCESS_CLIENT_SECRET"}]'; exit 0; fi\nif [ "$1:$2" = secret:set ]; then cat >> '${received}'; printf '\\n' >> '${received}'; exit 0; fi\nexit 1\n`,
+      `#!/bin/sh\ntouch '${marker}'\nexit 1\n`,
       { mode: 0o755 },
     );
     const options = {
@@ -207,14 +198,8 @@ it("replaces only explicitly selected Access credentials when authorized", () =>
       ],
       options,
     );
-    expect(result.status).toBe(0);
-    expect(result.stdout).toContain("secret CF_ACCESS_CLIENT_ID: SET");
-    expect(result.stdout).toContain("secret CF_ACCESS_CLIENT_SECRET: SET");
-    expect(result.stdout).not.toContain(clientId);
-    expect(result.stdout).not.toContain(clientSecret);
-    expect(readFileSync(received, "utf8")).toBe(
-      `${clientId}\n${clientSecret}\n`,
-    );
+    expect(result.status).toBe(2);
+    expect(existsSync(marker)).toBe(false);
     expect(
       spawnSync(
         process.execPath,

@@ -11,7 +11,6 @@ import {
 import { verifyCloudflareResources } from "./verify-infrastructure.mjs";
 import {
   deployedSmokeFailureStage,
-  verifyAccessBoundary,
   verifyDeployedApplication,
 } from "./smoke.mjs";
 
@@ -50,8 +49,6 @@ function wrangler(args, env) {
   const childEnv = { ...env };
   for (const key of [
     "CLOUDFLARE_INFRA_READ_TOKEN",
-    "CF_ACCESS_CLIENT_ID",
-    "CF_ACCESS_CLIENT_SECRET",
     "HOME_OS_ADMIN_DATABASE_URL",
     "HOME_OS_RUNTIME_DATABASE_URL",
     "NEON_API_KEY",
@@ -87,20 +84,13 @@ async function main() {
   const revision = process.env.GITHUB_SHA;
   validateProductionInputs(config, revision, {
     ciSha: process.env.HOME_OS_CI_VERIFIED_SHA,
-    accessPreflight: true,
     infrastructurePreflight: true,
   });
   await verifyAccountAndWorker(config);
-  const infrastructure = await verifyCloudflareResources(config);
-  await verifyAccessBoundary({
-    publicUrl: config.HOME_OS_PUBLIC_URL,
-    workersDevUrl: config.HOME_OS_WORKERS_DEV_URL,
-    clientId: config.CF_ACCESS_CLIENT_ID,
-    clientSecret: config.CF_ACCESS_CLIENT_SECRET,
-    additionalOrigins: infrastructure.accessOrigins,
-  });
+  await verifyCloudflareResources(config);
   const artifacts = [
-    resolve(root, "apps/web/dist/index.html"),
+    resolve(root, "apps/web/.open-next/worker.js"),
+    resolve(root, "apps/web/.open-next/assets"),
     resolve(root, "dist/worker/worker.js"),
   ];
   if (artifacts.some((path) => !existsSync(path)))
@@ -123,7 +113,6 @@ async function main() {
       config,
       revision,
       ciSha: revision,
-      accessPreflight: true,
       infrastructurePreflight: true,
       output: configPath,
     });
@@ -141,9 +130,6 @@ async function main() {
     const smoke = await verifyDeployedApplication({
       publicUrl: config.HOME_OS_PUBLIC_URL,
       workersDevUrl: config.HOME_OS_WORKERS_DEV_URL,
-      clientId: config.CF_ACCESS_CLIENT_ID,
-      clientSecret: config.CF_ACCESS_CLIENT_SECRET,
-      additionalOrigins: infrastructure.accessOrigins,
       revision,
     });
     console.log(

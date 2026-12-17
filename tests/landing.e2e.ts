@@ -1,47 +1,97 @@
 import { expect, test } from "@playwright/test";
-test("renders the configured private auth shell or fails closed without identity", async ({
-  page,
-  request,
-}) => {
-  await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto("/");
-  const setupHeading = page.getByRole("heading", {
-    name: "Configuração necessária",
+
+test("landing pública e rotas inexistentes", async ({ page, request }) => {
+  const browserErrors: string[] = [];
+  page.on("pageerror", (error) => browserErrors.push(error.message));
+  page.on("console", (message) => {
+    if (message.type() === "error") browserErrors.push(message.text());
   });
-  const identityConfigured = !(await setupHeading
-    .isVisible()
-    .catch(() => false));
-  if (identityConfigured) {
-    await expect(
-      page.getByRole("textbox", { name: "Email address or username" }),
-    ).toBeVisible();
-    await expect(page.getByText(/sign up/i)).toHaveCount(0);
-  } else {
-    await expect(setupHeading).toBeVisible();
-  }
-
-  for (const path of ["/sign-in", "/profile"]) {
-    expect((await request.get(path)).ok()).toBe(true);
-  }
-
-  const ready = await request.get("/api/health/ready");
-  expect([200, 503]).toContain(ready.status());
-  const readiness = await ready.json();
-  expect(["healthy", "unavailable", "not configured"]).toContain(
-    readiness.status,
+  await page.setViewportSize({ width: 390, height: 844 });
+  const response = await page.goto("/");
+  expect(response).not.toBeNull();
+  const headers = response?.headers() ?? {};
+  expect(headers["x-content-type-options"]).toBe("nosniff");
+  expect(headers["x-frame-options"]).toBe("DENY");
+  expect(headers["referrer-policy"]).toBe("no-referrer");
+  expect(headers["content-security-policy"]).toContain(
+    "frame-ancestors 'none'",
   );
-  expect(JSON.stringify(readiness)).not.toMatch(
-    /postgres|stack|exception|password/i,
-  );
-  const meta = await request.get("/api/meta");
-  expect(meta.ok()).toBeTruthy();
-  expect((await meta.json()).revision).toBe("local");
+  expect(headers["x-powered-by"]).toBeUndefined();
+  const heroHeading = page.getByRole("heading", {
+    name: "Sua casa merece um lugar para chamar de seu.",
+    level: 1,
+  });
+  await expect(heroHeading).toBeVisible();
+  expect(
+    Number.parseFloat(
+      await heroHeading.evaluate(
+        (heading) => getComputedStyle(heading).fontSize,
+      ),
+    ),
+  ).toBeGreaterThanOrEqual(48);
+  expect(
+    await page
+      .locator("body")
+      .evaluate((body) => getComputedStyle(body).backgroundColor),
+  ).not.toBe("rgba(0, 0, 0, 0)");
+  await expect(
+    page.getByRole("navigation", { name: "Navegação principal" }),
+  ).toBeVisible();
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= window.innerWidth,
+    ),
+  ).toBe(true);
+
+  await page.keyboard.press("Tab");
+  await expect(
+    page.getByRole("link", { name: "Home OS, início" }),
+  ).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(
+    page.getByRole("link", { name: "A proposta", exact: true }),
+  ).toBeFocused();
+  await page.keyboard.press("Tab");
+  const proposalLink = page.getByRole("link", { name: "Conheça a proposta" });
+  await expect(proposalLink).toBeFocused();
+  expect(
+    await proposalLink.evaluate((link) => link.matches(":focus-visible")),
+  ).toBe(true);
+  await proposalLink.click();
+  await expect(page).toHaveURL(/#proposta$/);
+  await expect(
+    page.getByRole("heading", {
+      name: "Um começo mais claro para cuidar do que importa.",
+      level: 2,
+    }),
+  ).toBeVisible();
+
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/");
+  expect(
+    Number.parseFloat(
+      await page
+        .getByRole("heading", { level: 1 })
+        .evaluate((heading) => getComputedStyle(heading).fontSize),
+    ),
+  ).toBeGreaterThanOrEqual(72);
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= window.innerWidth,
+    ),
+  ).toBe(true);
+  expect((await request.get("/rota-inexistente")).status()).toBe(404);
   const session = await request.get("/api/app/session");
-  if (identityConfigured) {
-    expect(session.status()).toBe(401);
-    expect(await session.json()).toEqual({ status: "unauthenticated" });
-  } else {
-    expect(session.status()).toBe(503);
-    expect(await session.json()).toEqual({ status: "identity not configured" });
-  }
+  expect(session.status()).toBe(503);
+  expect(session.headers()["cache-control"]).toContain("no-store");
+  expect(browserErrors).toEqual([]);
+});
+
+test("login permanece indisponível sem configuração Clerk", async ({
+  page,
+}) => {
+  await page.goto("/sign-in");
+  await expect(
+    page.getByRole("heading", { name: "Login indisponível" }),
+  ).toBeVisible();
 });

@@ -148,6 +148,185 @@ it("rejects a browser reaching database through a local helper", () => {
   }
 });
 
+it("rejects server dependencies reached from Next.js client components", () => {
+  const root = mkdtempSync(join(tmpdir(), "home-os-next-boundary-"));
+  const files = {
+    "apps/web/package.json": JSON.stringify({
+      name: "@home-os/web",
+      dependencies: {
+        "@home-os/core": "workspace:*",
+        "@home-os/kernel": "workspace:*",
+        "@clerk/nextjs": "1.0.0",
+      },
+    }),
+    "apps/web/src/app/button.tsx":
+      '/* comment */\n"use client";\nimport "../shared/helper";\nimport "@home-os/kernel";\n',
+    "apps/web/src/shared/helper.ts":
+      'import "../server/authorization";\nvoid process.env.CLERK_SECRET_KEY;\n',
+    "apps/web/src/server/authorization.ts":
+      'import "@home-os/core";\nimport "@clerk/nextjs/server";\n',
+    "packages/core/package.json": JSON.stringify({
+      name: "@home-os/core",
+      exports: { ".": "./src/index.ts" },
+    }),
+    "packages/core/src/index.ts": "export {};\n",
+    "packages/kernel/package.json": JSON.stringify({
+      name: "@home-os/kernel",
+      exports: { ".": "./src/index.ts" },
+    }),
+    "packages/kernel/src/index.ts": "export {};\n",
+  };
+  try {
+    for (const [path, contents] of Object.entries(files)) {
+      const target = join(root, path);
+      mkdirSync(dirname(target), { recursive: true });
+      writeFileSync(target, contents);
+    }
+    const errors = checkWorkspaceBoundaries(root).join("\n");
+    expect(errors).toContain(
+      "runtime closure reaches forbidden workspace @home-os/core",
+    );
+    expect(errors).toContain(
+      "runtime closure reaches forbidden workspace @home-os/kernel",
+    );
+    expect(errors).toContain(
+      "browser closure imports server-only module @clerk/nextjs/server",
+    );
+    expect(errors).toContain("runtime closure reaches server-only source");
+    expect(errors).toContain(
+      "browser closure accesses private environment variables",
+    );
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+it("resolves every TypeScript path alias before enforcing workspace exports", () => {
+  const root = mkdtempSync(join(tmpdir(), "home-os-custom-path-alias-"));
+  const files = {
+    "apps/web/package.json": JSON.stringify({
+      name: "@home-os/web",
+      dependencies: { "@home-os/core": "workspace:*" },
+    }),
+    "apps/web/tsconfig.json": JSON.stringify({
+      compilerOptions: {
+        baseUrl: ".",
+        paths: { "@core/*": ["../../packages/core/src/*"] },
+      },
+    }),
+    "apps/web/src/app/page.tsx": 'import "@core/index";\n',
+    "packages/core/package.json": JSON.stringify({
+      name: "@home-os/core",
+      exports: { ".": "./src/index.ts" },
+    }),
+    "packages/core/src/index.ts": "export {};\n",
+  };
+  try {
+    for (const [path, contents] of Object.entries(files)) {
+      const target = join(root, path);
+      mkdirSync(dirname(target), { recursive: true });
+      writeFileSync(target, contents);
+    }
+    expect(checkWorkspaceBoundaries(root).join("\n")).toContain(
+      "@core/index bypasses @home-os/core exports",
+    );
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+it("rejects TypeScript path aliases that escape their workspace", () => {
+  const root = mkdtempSync(join(tmpdir(), "home-os-alias-workspace-escape-"));
+  const files = {
+    "apps/web/package.json": JSON.stringify({ name: "@home-os/web" }),
+    "apps/web/tsconfig.json": JSON.stringify({
+      compilerOptions: {
+        baseUrl: ".",
+        paths: { "#shared/*": ["../../shared/*"] },
+      },
+    }),
+    "apps/web/src/app/page.tsx": 'import "#shared/secret";\n',
+    "shared/secret.ts": "export {};\n",
+  };
+  try {
+    mkdirSync(join(root, "packages"), { recursive: true });
+    for (const [path, contents] of Object.entries(files)) {
+      const target = join(root, path);
+      mkdirSync(dirname(target), { recursive: true });
+      writeFileSync(target, contents);
+    }
+    expect(checkWorkspaceBoundaries(root).join("\n")).toContain(
+      "#shared/secret escapes @home-os/web through a TypeScript path alias",
+    );
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+it("follows Next.js TypeScript aliases when checking client boundaries", () => {
+  const root = mkdtempSync(join(tmpdir(), "home-os-next-alias-boundary-"));
+  const files = {
+    "apps/web/package.json": JSON.stringify({
+      name: "@home-os/web",
+      dependencies: {
+        "@home-os/core": "workspace:*",
+        "@clerk/nextjs": "1.0.0",
+        "server-only": "1.0.0",
+      },
+    }),
+    "apps/web/tsconfig.json": JSON.stringify({
+      compilerOptions: {
+        baseUrl: ".",
+        paths: { "@/*": ["./src/*"] },
+      },
+    }),
+    "apps/web/src/app/page.tsx": '"use client";\nimport "@/shared/helper";\n',
+    "apps/web/src/shared/helper.ts": 'import "@/server/authorization";\n',
+    "apps/web/src/server/authorization.ts":
+      'import "server-only";\nimport "@home-os/core";\nvoid process.env.CLERK_SECRET_KEY;\n',
+    "packages/core/package.json": JSON.stringify({
+      name: "@home-os/core",
+      exports: { ".": "./src/index.ts" },
+    }),
+    "packages/core/src/index.ts": "export {};\n",
+  };
+  try {
+    for (const [path, contents] of Object.entries(files)) {
+      const target = join(root, path);
+      mkdirSync(dirname(target), { recursive: true });
+      writeFileSync(target, contents);
+    }
+    const errors = checkWorkspaceBoundaries(root).join("\n");
+    expect(errors).toContain(
+      "browser closure imports server-only module server-only",
+    );
+    expect(errors).toContain("runtime closure reaches server-only source");
+    expect(errors).toContain(
+      "browser closure accesses private environment variables",
+    );
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+it("allows explicit public environment variables in client components", () => {
+  const root = mkdtempSync(join(tmpdir(), "home-os-public-env-"));
+  try {
+    const manifest = join(root, "apps/web/package.json");
+    const client = join(root, "apps/web/src/app/page.tsx");
+    mkdirSync(dirname(client), { recursive: true });
+    mkdirSync(join(root, "packages"), { recursive: true });
+    writeFileSync(manifest, JSON.stringify({ name: "@home-os/web" }));
+    writeFileSync(
+      client,
+      '"use client";\nvoid process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY;\n',
+    );
+    expect(checkWorkspaceBoundaries(root)).toEqual([]);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
 it("rejects a Worker reaching database administration through a helper", () => {
   const root = mkdtempSync(join(tmpdir(), "home-os-boundary-"));
   const files = {
@@ -180,6 +359,35 @@ it("rejects a Worker reaching database administration through a helper", () => {
   }
 });
 
+it("rejects Next.js route handlers reaching migration administration", () => {
+  const root = mkdtempSync(join(tmpdir(), "home-os-next-server-"));
+  const files = {
+    "apps/web/package.json": JSON.stringify({ name: "@home-os/web" }),
+    "apps/web/src/app/api/example/route.ts":
+      'import "../../../server/helper";\n',
+    "apps/web/src/server/helper.ts":
+      'import "../../../../packages/database/src/status";\n',
+    "packages/database/package.json": JSON.stringify({
+      name: "@home-os/database",
+      exports: { ".": "./src/index.ts" },
+    }),
+    "packages/database/src/index.ts": "export {};\n",
+    "packages/database/src/status.ts": "export {};\n",
+  };
+  try {
+    for (const [path, contents] of Object.entries(files)) {
+      const target = join(root, path);
+      mkdirSync(dirname(target), { recursive: true });
+      writeFileSync(target, contents);
+    }
+    expect(checkWorkspaceBoundaries(root).join("\n")).toContain(
+      "runtime closure reaches administrative database code",
+    );
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
 it("requires production dependencies in dependencies rather than devDependencies", () => {
   expect(
     validateImport(
@@ -189,6 +397,40 @@ it("requires production dependencies in dependencies rather than devDependencies
       workspaces,
     ),
   ).toContain("zod: runtime dependency not declared by @home-os/web");
+});
+
+it("allows only the approved portable math and infrastructure dependencies in kernel", () => {
+  const kernel = {
+    name: "@home-os/kernel",
+    manifest: {
+      dependencies: { "decimal.js-light": "2.5.1", zod: "4.5.4" },
+    },
+  };
+
+  expect(
+    validateImport(
+      "decimal.js-light",
+      "/repo/packages/kernel/src/domain/value-objects/decimal.ts",
+      kernel,
+      workspaces,
+    ),
+  ).toEqual([]);
+  expect(
+    validateImport(
+      "zod",
+      "/repo/packages/kernel/src/infra/validators/zod-validator-fields.ts",
+      kernel,
+      workspaces,
+    ),
+  ).toEqual([]);
+  expect(
+    validateImport(
+      "zod",
+      "/repo/packages/kernel/src/domain/validators/validator.ts",
+      kernel,
+      workspaces,
+    ),
+  ).toContain("zod: external dependency is not approved for this kernel layer");
 });
 
 it("rejects aliases that are not declared workspace or runtime dependencies", () => {

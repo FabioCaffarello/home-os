@@ -1,9 +1,5 @@
 {
   "extends": "./tsconfig.json",
   "compilerOptions": { "types": ["node"], "lib": ["ES2022"] },
-  "include": [
-    "apps/web/vite.config.ts",
-    "packages/database/src/**/*.ts",
-    "drizzle.config.ts"
-  ]
+  "include": ["packages/database/src/**/*.ts", "drizzle.config.ts"]
 }

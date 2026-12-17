@@ -5,7 +5,6 @@
     "lib": ["ES2022"]
   },
   "include": [
-    "apps/web/src/worker.ts",
     "apps/web/src/server/**/*.ts",
     "packages/object-storage/src/**/*.ts"
   ]

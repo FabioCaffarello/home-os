@@ -4,16 +4,15 @@ Home OS is a modular monolith with one web application and no household business
 
 ## Runtime map
 
-- `apps/web/src/client`: React 19 SPA, Vite 8, React Router library mode, Clerk React SDK and Tailwind CSS 4. It contains no database, provider secret or authorization decision.
-- `apps/web/src/worker.ts`: Hono Worker composition root, Cloudflare bindings, health endpoints and authenticated application API.
-- `apps/web/src/server`: Worker-only identity adapter, security headers and readiness composition.
-- `packages/kernel`: runtime-independent DDD structures shared by application domains; explicit public exports only.
+- `apps/web`: Next.js App Router deployed to Cloudflare Workers through OpenNext. The root route is a public landing page; Clerk sign-in/sign-out and private session routes are separate server-rendered/API routes.
+- `apps/web/src/proxy.ts`: Clerk request middleware. Server-only session and authorization logic stays in server route handlers and adapters.
+- `packages/kernel`: shared domain and application structures plus narrowly scoped infrastructure adapters; public exports are explicit.
 - `packages/core`: Home OS application domains; currently the identity/account domain; depends on the kernel.
 - `packages/database`: PostgreSQL schema, request-scoped `pg`/Drizzle lifecycle and explicit migration administration.
 - `packages/object-storage`: private R2 binding adapter. No public object routes exist.
 - `tooling`: Node administration and CI/provider operations. It is never imported by browser or Worker production code.
 
-The browser bundle is static assets served by the Worker. Cloudflare Access protects the application origin. Clerk is the application session authority. Every application API authenticates the Clerk session and resolves it to an active local `application_user` account before returning private data. A signed-in Clerk account without an active local row is denied. Local authorization remains mandatory if the Access policy is later changed.
+The landing page is public on the internet and does not require Cloudflare Access. Clerk is the application session authority. Every private API authenticates the Clerk session and resolves it to an active local `application_user` account before returning private data. A signed-in Clerk account without an active local row is denied. Browser code never reads the database, provider secrets or authorization state.
 
 The profile name and avatar are read from Clerk. The local database stores a generated Home OS user ID, the external identity subject, active state and creation time. It does not duplicate profile data or define global Household roles. Public account creation is not a product flow; the Clerk application must be configured for operator-created accounts and each permitted identity must also be provisioned in the local allowlist.
 
@@ -29,9 +28,11 @@ database / object-storage → platform libraries
 tooling → provider APIs, CLIs and administration interfaces
 ```
 
-Applications do not import each other. Runtime packages expose explicit public entry points; production code does not deep-import another package's source. Browser transitive imports must not reach database or object storage. Worker transitive imports must not reach migration administration. `make architecture` and the runtime-specific TypeScript projects enforce these boundaries; Worker bundle/runtime checks cover behavior TypeScript cannot prove.
+Applications do not import each other. Runtime packages expose explicit public entry points; production code does not deep-import another package's source. Browser transitive imports must not reach database or object storage. Next.js server entry points must not reach migration administration. `make architecture` and the runtime-specific TypeScript projects enforce these boundaries; build checks do not prove live Cloudflare behavior.
 
-There is no shared domain kernel. Generic identity, money, temporal, provenance, repository and event abstractions remain deferred until a business context has a concrete consumer and semantics. Do not recreate the inherited kernel as a framework.
+The shared kernel is a deliberate foundation for this application. Keep it free of platform APIs and application-specific household models. Decimal arithmetic is the only approved external domain dependency and must remain runtime-portable. Zod is limited to infrastructure adapters; new external dependencies require an explicit architectural decision and a matching boundary test. The imported provenance model, measurement serializer, evidence confidence value object and `InsufficientEvidenceError` were removed because no Home OS domain consumes their reference-specific semantics. Add evidence, measurement or provenance concepts only within a product domain that defines their invariants and consumers.
+
+`ApplicationService` dispatches domain events within the unit of work before commit and rearms them if rollback occurs; handlers must tolerate retries. Integration events dispatch after commit in process memory, so delivery is best effort and does not provide an outbox guarantee.
 
 ## Persistence and lifecycle
 
@@ -41,6 +42,6 @@ Migrations run only through explicit Node administration commands, never at Work
 
 ## Deployment and operations
 
-Cloudflare configuration is generated from validated non-secret inputs. Worker secrets are configured as provider secrets and are not written to generated Wrangler files. CI verifies source and artifacts; protected CD promotes an exact main revision. Access, Clerk, Neon and R2 provider state must be verified at the provider. A local emulator or mocked test does not prove remote behavior.
+Cloudflare configuration is generated from validated non-secret inputs. Worker secrets are configured as provider secrets and are not written to generated Wrangler files. CI verifies source and artifacts; protected CD promotes an exact main revision. Clerk, Neon and R2 provider state must be verified at the provider. A local emulator or mocked test does not prove remote behavior.
 
 See [operations](operations.md) for the supported command boundary, [security](security.md) for trust and privacy controls, and [frontend](frontend.md) for UI conventions.

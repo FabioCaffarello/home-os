@@ -2,7 +2,7 @@
 LOCAL_DATABASE_URL ?= postgresql://home_os_local:home_os_local_only@127.0.0.1:55432/home_os_local
 dev: db-up db-migrate ## Start integrated local PostgreSQL, Worker and R2 development
 	pnpm dev:worker
-dev-ui: ## Start the frontend-only Vite development server
+dev-ui: ## Start the Next.js development server without the local Worker
 	pnpm dev
 dev-worker: db-up db-migrate ## Start the integrated local Worker and R2 emulator
 	pnpm dev:worker

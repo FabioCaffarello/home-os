@@ -6,7 +6,7 @@ This document defines operational procedures, not a live status report. Inspect 
 
 `envs/.env.prod.example` defines the non-secret configuration contract. The filled `envs/.env.prod` is ignored, must remain mode `0600`, and must never be sourced as shell code or copied to Jira. Production scripts validate target identity and report sanitized failures.
 
-Cloudflare Access client credentials are CI secrets used only for protected-origin smoke checks. The Clerk publishable key is public configuration. `CLERK_SECRET_KEY` is a Cloudflare Worker secret and must never be placed in Wrangler vars, generated configuration or browser build inputs. PostgreSQL administrative credentials stay in Node administration; the Worker receives only its Hyperdrive binding. Local and test databases are separate from production.
+The selected public landing page does not require Cloudflare Access. CI checks the landing anonymously, and post-deploy smoke verifies health, revision, readiness and that an anonymous request to the application session endpoint receives `401` with `Cache-Control: no-store`. These checks verify the configured public origin and `workers.dev` origin; they do not modify Cloudflare policy. The Clerk publishable key is public build configuration. `CLERK_SECRET_KEY` is a Cloudflare Worker secret and must never be placed in Wrangler vars, generated configuration or browser build inputs. PostgreSQL administrative credentials stay in Node administration; the Worker receives only its Hyperdrive binding. Local and test databases are separate from production.
 
 Use separate least-privilege Cloudflare deployment and infrastructure-read tokens. GitHub secret synchronization and provider credentials require explicit target authorization. Do not widen token scopes to make a diagnostic easier.
 
@@ -18,7 +18,7 @@ The baseline migration is immutable. New migrations follow Drizzle's ordered jou
 
 After applying a migration that adds runtime-readable tables, apply and verify the narrow runtime grants as the migrator. Runtime receives only required `SELECT` grants; it never owns schema objects, performs DDL or reads migration history. Do not add broad default privileges. Account allowlist changes are operator-only and should be separately auditable.
 
-Deploy only after migration compatibility, runtime grants, exact-revision CI, Cloudflare Access, Clerk configuration and post-deploy smoke acceptance are verified. A green build does not authorize a migration or prove provider state. Cloudflare can serve multiple Worker versions during edge propagation, so revision checks allow bounded convergence and still fail if the expected revision does not appear.
+Deploy only after migration compatibility, runtime grants, exact-revision CI, public-origin behavior, Clerk configuration and post-deploy smoke acceptance are verified. A green build does not authorize a migration or prove provider state. Cloudflare can serve multiple Worker versions during edge propagation, so revision checks allow bounded convergence and still fail if the expected revision does not appear.
 
 ## Identity operations
 
@@ -41,7 +41,7 @@ Review the exact target and affected Clerk user ID before executing either state
 
 ## Cloudflare and R2
 
-Use `make cloudflare-inspect`, `make cloudflare-infra-verify` and authenticated smoke commands for read-only inspection. Generated production Wrangler config is an ephemeral build artifact; do not commit it. Verify the public application origin, `workers.dev`, preview URLs, Access policies and attached Worker independently. Protect every alternate hostname.
+Use `make cloudflare-inspect`, `make cloudflare-infra-verify` and smoke commands for read-only inspection. Generated production Wrangler config is an ephemeral build artifact; do not commit it. Verify the public application origin, `workers.dev`, preview URLs and attached Worker independently. Do not add Cloudflare Access to the public application origin without an explicit product decision.
 
 R2 stays private. Readiness `HEAD` is only a dependency probe; it does not verify upload, download, integrity, lifecycle or deletion. Before implementing document storage, define an isolated test prefix/bucket, prove put/get/head/delete and metadata behavior, verify object cleanup, and use explicit authorization for remote writes. Do not create test objects in production in a generic smoke check.
 

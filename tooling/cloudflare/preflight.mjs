@@ -8,7 +8,8 @@ export function checkPreflight(mode, config, context = {}) {
   const artifactRoot = context.artifactRoot ?? process.cwd();
   if (mode === "build") {
     if (
-      !existsSync(resolve(artifactRoot, "apps/web/dist/index.html")) ||
+      !existsSync(resolve(artifactRoot, "apps/web/.open-next/worker.js")) ||
+      !existsSync(resolve(artifactRoot, "apps/web/.open-next/assets")) ||
       !existsSync(resolve(artifactRoot, "dist/worker/worker.js"))
     )
       throw new Error(
@@ -39,15 +40,13 @@ export function checkPreflight(mode, config, context = {}) {
   const revision = context.revision ?? process.env.GITHUB_SHA;
   const input = validateProductionInputs(config, revision, {
     ciSha: context.ciSha ?? process.env.HOME_OS_CI_VERIFIED_SHA,
-    accessPreflight:
-      context.accessPreflight ??
-      process.env.HOME_OS_ACCESS_PREFLIGHT === "verified",
     infrastructurePreflight:
       context.infrastructurePreflight ??
       process.env.HOME_OS_INFRASTRUCTURE_PREFLIGHT === "verified",
   });
   if (
-    !existsSync(resolve(artifactRoot, "apps/web/dist/index.html")) ||
+    !existsSync(resolve(artifactRoot, "apps/web/.open-next/worker.js")) ||
+    !existsSync(resolve(artifactRoot, "apps/web/.open-next/assets")) ||
     !existsSync(resolve(artifactRoot, "dist/worker/worker.js"))
   )
     throw new Error(
@@ -58,7 +57,6 @@ export function checkPreflight(mode, config, context = {}) {
     target: "home-os/production",
     revision: input.revision,
     bindings: ["ASSETS", "HYPERDRIVE", "OBJECTS"],
-    access: "externally verified",
     infrastructure: "externally verified",
     schemaBaseline: "verified",
   };

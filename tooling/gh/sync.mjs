@@ -6,12 +6,7 @@ import {
 } from "../cloudflare/config.mjs";
 const repo = "FabioCaffarello/home-os";
 const environment = "production";
-const secretNames = [
-  "CLOUDFLARE_API_TOKEN",
-  "CLOUDFLARE_INFRA_READ_TOKEN",
-  "CF_ACCESS_CLIENT_ID",
-  "CF_ACCESS_CLIENT_SECRET",
-];
+const secretNames = ["CLOUDFLARE_API_TOKEN", "CLOUDFLARE_INFRA_READ_TOKEN"];
 const variableNames = [
   "CLOUDFLARE_ACCOUNT_ID",
   "CLOUDFLARE_WORKER_NAME",
@@ -30,10 +25,7 @@ const onlyNames =
     ? null
     : (args[onlyIndex + 1] ?? "").split(",").filter(Boolean);
 const replaceSecrets = args.includes("--replace-secrets");
-const replaceableSecrets = new Set([
-  "CF_ACCESS_CLIENT_ID",
-  "CF_ACCESS_CLIENT_SECRET",
-]);
+const replaceableSecrets = new Set();
 const allowedNames = new Set([...secretNames, ...variableNames]);
 if (
   !["plan", "sync", "status"].includes(mode) ||
@@ -57,7 +49,7 @@ if (
     onlyNames.some((name) => !replaceableSecrets.has(name)))
 ) {
   console.error(
-    "Secret replacement is limited to selected Cloudflare Access credentials",
+    "No production secrets are eligible for replacement through this tool",
   );
   process.exit(2);
 }

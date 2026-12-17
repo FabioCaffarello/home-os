@@ -26,6 +26,11 @@ describe("Home OS identity core", () => {
 
   it("authorizes only an active locally provisioned account", async () => {
     const user = new ApplicationUser(id, subject.value, true);
+    expect(user.entity_id).toBe(user.id);
+    expect(user.equals(new ApplicationUser(id, subject.value, true))).toBe(
+      true,
+    );
+    expect(user.toJSON()).toEqual({ id: id.toString(), active: true });
     const repository: ApplicationUserRepository = {
       async findByIdentitySubject() {
         return user;

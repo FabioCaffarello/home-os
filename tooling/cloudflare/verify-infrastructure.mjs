@@ -26,150 +26,11 @@ function requireHttpsOrigin(value, key) {
 function permissionFor(path) {
   if (path.startsWith("/hyperdrive/")) return "Hyperdrive Read (account scope)";
   if (path.startsWith("/r2/")) return "Workers R2 Storage Read (account scope)";
-  if (path.startsWith("/access/apps"))
-    return "Access: Apps and Policies Read (account scope)";
-  if (path.startsWith("/access/service_tokens"))
-    return "Access: Service Tokens Read (account scope)";
   if (path.startsWith("/workers/domains"))
     return "Workers Routes Read (account scope)";
   if (path === "/workers/scripts")
     return "Workers Scripts Read (account scope)";
   return "Workers Scripts Read (account scope)";
-}
-
-function selectorTypes(rules = []) {
-  return rules.flatMap((rule) =>
-    Object.keys(rule).filter(
-      (key) => !["created_at", "updated_at", "id"].includes(key),
-    ),
-  );
-}
-
-function valuesUnder(value) {
-  if (typeof value === "string") return [value];
-  if (Array.isArray(value)) return value.flatMap(valuesUnder);
-  if (value && typeof value === "object")
-    return Object.values(value).flatMap(valuesUnder);
-  return [];
-}
-
-function verifiedAccessPolicy(applications, origins, workerId) {
-  const allDomains = applications.map((app) => {
-    const raw = [
-      app.domain,
-      ...(app.self_hosted_domains ?? []),
-      ...(app.destinations ?? []).flatMap((destination) =>
-        destination.uri ? [destination.uri] : [],
-      ),
-    ].filter(Boolean);
-    return {
-      app,
-      protectsWorker: (app.destinations ?? []).some(
-        (destination) =>
-          destination.type === "worker" && destination.worker_id === workerId,
-      ),
-      hosts: raw.map((domain) => {
-        try {
-          const parsed = new URL(
-            domain.includes("://") ? domain : `https://${domain}`,
-          );
-          return parsed.pathname === "/" ? parsed.hostname.toLowerCase() : null;
-        } catch {
-          return null;
-        }
-      }),
-    };
-  });
-  const checked = new Set();
-  for (const origin of origins) {
-    const hostname = new URL(origin).hostname.toLowerCase();
-    const covering = allDomains.filter(
-      (entry) => entry.protectsWorker || entry.hosts.includes(hostname),
-    );
-    if (!covering.length)
-      throw new Error(
-        "Cloudflare Access has no exact hostname or Worker-level application for a Worker origin",
-      );
-    for (const { app } of covering) {
-      if (
-        app.allowed_idps?.length !== 1 ||
-        app.auto_redirect_to_identity !== true
-      )
-        throw new Error(
-          "Cloudflare Access application must restrict sign-in to its single configured identity provider",
-        );
-      const policies = app.policies ?? [];
-      if (!policies.length)
-        throw new Error(
-          "Cloudflare Access application has no attached policies",
-        );
-      if (policies.some((policy) => policy.decision === "bypass"))
-        throw new Error(
-          "Cloudflare Access contains a Bypass policy for a Worker origin",
-        );
-      if (
-        policies.some(
-          (policy) =>
-            policy.decision === "allow" &&
-            selectorTypes(policy.include ?? []).includes("everyone"),
-        )
-      )
-        throw new Error("Cloudflare Access Allow policy includes Everyone");
-
-      const humanAllow = policies.filter((policy) => {
-        if (policy.decision !== "allow") return false;
-        const includes = policy.include ?? [];
-        const types = selectorTypes(includes);
-        if (types.length !== 2 || types.some((type) => type !== "email"))
-          return false;
-        const emails = includes
-          .filter((rule) => rule.email)
-          .flatMap((rule) => valuesUnder(rule.email))
-          .filter((value) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value));
-        return (
-          emails.length === 2 &&
-          new Set(emails.map((email) => email.toLowerCase())).size === 2
-        );
-      });
-      if (!humanAllow.length)
-        throw new Error(
-          "Cloudflare Access lacks an Allow policy for exactly two email identities",
-        );
-
-      const servicePolicies = policies.filter(
-        (policy) =>
-          policy.decision === "non_identity" &&
-          policy.name === "home-os-cd-smoke",
-      );
-      if (servicePolicies.length !== 1)
-        throw new Error(
-          "Cloudflare Access requires one Service Auth policy for the CD smoke token",
-        );
-      const servicePolicy = servicePolicies[0];
-      const serviceTypes = selectorTypes(servicePolicy.include ?? []);
-      const serviceIds = (servicePolicy.include ?? [])
-        .filter((rule) => rule.service_token)
-        .flatMap((rule) => valuesUnder(rule.service_token));
-      if (
-        serviceTypes.length !== 1 ||
-        serviceTypes[0] !== "service_token" ||
-        serviceIds.length !== 1 ||
-        typeof serviceIds[0] !== "string" ||
-        !serviceIds[0] ||
-        (servicePolicy.exclude ?? []).length > 0
-      )
-        throw new Error(
-          "Cloudflare Access Service Auth is not exclusive to the home-os-cd-smoke token selector",
-        );
-      checked.add(app.id);
-    }
-  }
-  return {
-    applications: checked.size,
-    identityProvider: "single-provider-restricted",
-    humanAllowIdentities: 2,
-    smokeToken: "policy-associated",
-  };
 }
 
 export async function verifyCloudflareResources(config, fetchImpl = fetch) {
@@ -225,7 +86,6 @@ export async function verifyCloudflareResources(config, fetchImpl = fetch) {
     workerSubdomain,
     workerDomains,
     workerScripts,
-    accessApplications,
   ] = await Promise.all([
     read(`/hyperdrive/configs/${config.CLOUDFLARE_HYPERDRIVE_ID}`),
     read(`/r2/buckets/${config.CLOUDFLARE_R2_BUCKET_NAME}`),
@@ -235,7 +95,6 @@ export async function verifyCloudflareResources(config, fetchImpl = fetch) {
     read("/workers/scripts/home-os/subdomain"),
     listHomeOsWorkerDomains(config, fetchImpl),
     read("/workers/scripts"),
-    read("/access/apps?per_page=1000&page=1"),
   ]);
   const origin = hyperdrive?.origin ?? {};
   const tlsMode = hyperdrive?.mtls?.sslmode ?? "require";
@@ -321,18 +180,6 @@ export async function verifyCloudflareResources(config, fetchImpl = fetch) {
     throw new Error(
       "A Home OS custom domain still allows Worker preview routing",
     );
-  const accessOrigins = [
-    ...new Set([
-      publicUrl.origin,
-      workersDevUrl.origin,
-      ...activeDomains.map((domain) => `https://${domain.hostname}`),
-    ]),
-  ];
-  const access = verifiedAccessPolicy(
-    accessApplications,
-    accessOrigins,
-    homeOsWorkers[0].tag,
-  );
   return {
     hyperdrive: "verified",
     hyperdriveTls: tlsMode,
@@ -342,9 +189,6 @@ export async function verifyCloudflareResources(config, fetchImpl = fetch) {
     r2CustomDomains: 0,
     workersDevUrl: "verified",
     workerCustomDomains: workerDomains.length,
-    accessPolicy: "verified",
-    access,
-    accessOrigins,
   };
 }
 

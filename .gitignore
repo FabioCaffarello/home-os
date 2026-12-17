@@ -1,5 +1,7 @@
 node_modules/
 dist/
+.next/
+.open-next/
 .wrangler/
 apps/web/wrangler.production-*.jsonc
 .dev.vars

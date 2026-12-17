@@ -11,4 +11,8 @@ export class ApplicationUser extends Entity<Uuid> {
     super(id);
     Object.freeze(this);
   }
+
+  toJSON(): unknown {
+    return { id: this.id.toString(), active: this.active };
+  }
 }

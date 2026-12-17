@@ -1,0 +1,167 @@
+import { randomUUID } from "node:crypto";
+import { describe, expect, test, vi } from "vitest";
+
+import { AggregateRoot } from "./aggregate-root";
+import type { IDomainEvent } from "./events/domain-event.interface";
+import { Uuid } from "./value-objects/uuid.vo";
+
+class StubEvent implements IDomainEvent {
+  /* Literal: o bundler renomeia classe. Ver `domain-event.interface.ts`. */
+  readonly event_name = "example.changed";
+  occurred_on: Date;
+  event_version = 1;
+
+  constructor(
+    public aggregate_id: Uuid,
+    public name: string,
+  ) {
+    this.occurred_on = new Date();
+  }
+}
+
+class StubAggregateRoot extends AggregateRoot {
+  aggregate_id: Uuid;
+  name: string;
+  field1 = "";
+
+  constructor(name: string, id: Uuid) {
+    super(id);
+    this.aggregate_id = id;
+    this.name = name;
+    this.registerHandler("example.changed", (event) =>
+      this.onStubEvent(event as StubEvent),
+    );
+  }
+
+  get entity_id(): Uuid {
+    return this.aggregate_id;
+  }
+
+  operation(): void {
+    this.name = this.name.toUpperCase();
+    this.applyEvent(new StubEvent(this.aggregate_id, this.name));
+  }
+
+  onStubEvent(event: StubEvent): void {
+    this.field1 = event.name;
+  }
+
+  toJSON(): unknown {
+    return {
+      aggregate_id: this.aggregate_id,
+      name: this.name,
+      field1: this.field1,
+    };
+  }
+}
+
+describe("AggregateRoot", () => {
+  test("o handler local reage ao próprio evento", () => {
+    const aggregate = new StubAggregateRoot(
+      "test name",
+      Uuid.generate(randomUUID),
+    );
+
+    aggregate.operation();
+
+    expect(aggregate.field1).toBe("TEST NAME");
+  });
+
+  test("despacha handlers locais na ordem de registro", () => {
+    const aggregate = new StubAggregateRoot("name", Uuid.generate(randomUUID));
+    const calls: string[] = [];
+    aggregate.registerHandler("example.changed", () => {
+      calls.push("first");
+    });
+    aggregate.registerHandler("example.changed", () => {
+      calls.push("second");
+    });
+
+    aggregate.operation();
+
+    expect(calls).toEqual(["first", "second"]);
+  });
+
+  test("mantém inscrições repetidas como notificações distintas", () => {
+    const aggregate = new StubAggregateRoot("name", Uuid.generate(randomUUID));
+    const handler = vi.fn();
+    aggregate.registerHandler("example.changed", handler);
+    aggregate.registerHandler("example.changed", handler);
+
+    aggregate.operation();
+
+    expect(handler).toHaveBeenCalledTimes(2);
+  });
+
+  test("preserva o evento pendente quando um handler local falha", () => {
+    const aggregate = new StubAggregateRoot("name", Uuid.generate(randomUUID));
+    aggregate.registerHandler("example.changed", () => {
+      throw new Error("local handler failed");
+    });
+
+    expect(() => aggregate.operation()).toThrow("local handler failed");
+    expect(aggregate.getUncommittedEvents()).toHaveLength(1);
+  });
+
+  test("rejeita um evento sem nome antes de adicioná-lo ao agregado", () => {
+    const aggregate = new StubAggregateRoot("name", Uuid.generate(randomUUID));
+    const invalid = {
+      ...new StubEvent(aggregate.aggregate_id, "name"),
+      event_name: " ",
+    };
+
+    expect(() => aggregate.applyEvent(invalid)).toThrow(
+      "Event name is required",
+    );
+    expect(aggregate.events.size).toBe(0);
+    expect(() => aggregate.registerHandler("", () => {})).toThrow(
+      "Event name is required",
+    );
+  });
+
+  test("eventos não despachados ficam pendentes até serem marcados", () => {
+    const aggregate = new StubAggregateRoot(
+      "test name",
+      Uuid.generate(randomUUID),
+    );
+    aggregate.operation();
+
+    expect(aggregate.getUncommittedEvents()).toHaveLength(1);
+
+    const [event] = aggregate.getUncommittedEvents();
+    if (!event) throw new Error("Expected an uncommitted event");
+    aggregate.markEventAsDispatched(event);
+
+    expect(aggregate.getUncommittedEvents()).toHaveLength(0);
+    expect(aggregate.events.size).toBe(1);
+  });
+
+  test("permite tentar novamente eventos após rollback", () => {
+    const aggregate = new StubAggregateRoot(
+      "test name",
+      Uuid.generate(randomUUID),
+    );
+    aggregate.operation();
+    const [event] = aggregate.getUncommittedEvents();
+    if (!event) throw new Error("Expected an uncommitted event");
+    aggregate.markEventAsDispatched(event);
+
+    aggregate.resetDispatchedEvents();
+
+    expect(aggregate.getUncommittedEvents()).toEqual([event]);
+    expect(aggregate.events.size).toBe(1);
+  });
+
+  test("clearEvents limpa pendentes e despachados", () => {
+    const aggregate = new StubAggregateRoot(
+      "test name",
+      Uuid.generate(randomUUID),
+    );
+    aggregate.operation();
+
+    aggregate.clearEvents();
+
+    expect(aggregate.events.size).toBe(0);
+    expect(aggregate.dispatchedEvents.size).toBe(0);
+  });
+});
