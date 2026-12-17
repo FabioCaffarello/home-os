@@ -11,6 +11,7 @@ overrides:
   esbuild: 0.28.2
   sharp@<0.35.5: 0.35.5
   semver: 7.8.6
+  terser: 5.51.3
   tar@^7.0.0: 8.0.2
   undici@^7.0.0: 7.30.1
   ws@^8.0.0: 8.23.0
@@ -97,13 +98,13 @@ importers:
         version: 5.9.3
       vite:
         specifier: 8.4.3
-        version: 8.4.3(@types/node@24.10.0)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.46.0)(tsx@4.21.0)(yaml@2.9.1)
+        version: 8.4.3(@types/node@24.10.0)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.3)(tsx@4.21.0)(yaml@2.9.1)
       vitest:
         specifier: 5.1.2
-        version: 5.1.2(@types/node@24.10.0)(jsdom@31.3.0)(vite@8.4.3(@types/node@24.10.0)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.46.0)(tsx@4.21.0)(yaml@2.9.1))
+        version: 5.1.2(@types/node@24.10.0)(jsdom@31.3.0)(vite@8.4.3(@types/node@24.10.0)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.3)(tsx@4.21.0)(yaml@2.9.1))
       wrangler:
         specifier: 4.173.1
-        version: 4.173.1(@types/node@24.10.0)(vitest@5.1.2(@types/node@24.10.0)(jsdom@31.3.0)(vite@8.4.3(@types/node@24.10.0)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.46.0)(tsx@4.21.0)(yaml@2.9.1)))
+        version: 4.173.1(@types/node@24.10.0)(vitest@5.1.2(@types/node@24.10.0)(jsdom@31.3.0)(vite@8.4.3(@types/node@24.10.0)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.3)(tsx@4.21.0)(yaml@2.9.1)))
 
   apps/web:
     dependencies:
@@ -121,7 +122,7 @@ importers:
         version: link:../../packages/kernel
       '@opennextjs/cloudflare':
         specifier: 1.21.1
-        version: 1.21.1(next@16.5.2(@playwright/test@1.66.0)(@types/node@24.10.0)(react-dom@19.2.6(react@19.2.6))(react@19.2.6))(wrangler@4.173.1(@types/node@24.10.0)(vitest@5.1.2(@types/node@24.10.0)(jsdom@31.3.0)(vite@8.4.3(@types/node@24.10.0)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.46.0)(tsx@4.21.0)(yaml@2.9.1))))
+        version: 1.21.1(next@16.5.2(@playwright/test@1.66.0)(@types/node@24.10.0)(react-dom@19.2.6(react@19.2.6))(react@19.2.6))(wrangler@4.173.1(@types/node@24.10.0)(vitest@5.1.2(@types/node@24.10.0)(jsdom@31.3.0)(vite@8.4.3(@types/node@24.10.0)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.3)(tsx@4.21.0)(yaml@2.9.1))))
       '@radix-ui/react-slot':
         specifier: ^1.5.3
         version: 1.5.3(@types/react-dom@19.2.3(@types/react@19.2.7))(@types/react@19.2.7)(react-dom@19.2.6(react@19.2.6))(react@19.2.6)
@@ -175,8 +176,8 @@ importers:
         specifier: 2.5.1
         version: 2.5.1
       zod:
-        specifier: 4.5.4
-        version: 4.5.4
+        specifier: 4.6.6
+        version: 4.6.6
 
   packages/object-storage: {}
 
@@ -3755,8 +3756,8 @@ packages:
     resolution: {integrity: sha512-1keL/dBVXwzliTinVjILeV/qZ2K3NNVFpg4JM1h3REOUJFamSLZmzVbCJXS6mF91//NwSaCbQ0gqmNwzE+ExCA==}
     engines: {node: '>=22'}
 
-  terser@5.46.0:
-    resolution: {integrity: sha512-jTwoImyr/QbOWFFso3YoU3ik0jBBDJ6JTOQiy/J2YxVJdZCc+5u7skhNwiOR3FQIygFqVUPHl7qbbxtjW2K3Qg==}
+  terser@5.51.3:
+    resolution: {integrity: sha512-j5jPZZ6Sz0Eg2unusKhdRzUhUlHXJ3Bw2AkIXyJ6AqajWwihUlZOdJS+KSnZzmtVk6mFGdm3hHg0+M2sgyEz5Q==}
     engines: {node: '>=10'}
     hasBin: true
 
@@ -3880,7 +3881,7 @@ packages:
       sass-embedded: ^1.70.0
       stylus: '>=0.54.8'
       sugarss: ^5.0.0
-      terser: ^5.16.0
+      terser: 5.51.3
       tsx: ^4.8.1
       yaml: ^2.4.2
     peerDependenciesMeta:
@@ -4095,9 +4096,6 @@ packages:
 
   youch@4.1.0-beta.10:
     resolution: {integrity: sha512-rLfVLB4FgQneDr0dv1oddCVZmKjcJ6yX6mS4pU82Mq/Dt9a3cLZQ62pDBL4AUO+uVrCvtWz3ZFUL2HFAFJ/BXQ==}
-
-  zod@4.5.4:
-    resolution: {integrity: sha512-sC95tT5iHHH9gtpj6A81kh+NEaRAUFN+qlUPDUbRfOMvNf5QCBqsb3WgvnpVtK5Y+4UfA6KqufotuTvMGiTlsA==}
 
   zod@4.6.6:
     resolution: {integrity: sha512-4UmzQUF5fxvfcYHlbjBmejU+w+hbDnWFx4aS8kBx7nPBHcO2SqPbpAG8snbdg+Xse4pRefR98hgjFgIMCI/UhA==}
@@ -4867,14 +4865,14 @@ snapshots:
 
   '@cloudflare/workers-types@5.20261211.1': {}
 
-  '@cloudflare/workers-utils@0.64.0(vitest@5.1.2(@types/node@24.10.0)(jsdom@31.3.0)(vite@8.4.3(@types/node@24.10.0)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.46.0)(tsx@4.21.0)(yaml@2.9.1)))':
+  '@cloudflare/workers-utils@0.64.0(vitest@5.1.2(@types/node@24.10.0)(jsdom@31.3.0)(vite@8.4.3(@types/node@24.10.0)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.3)(tsx@4.21.0)(yaml@2.9.1)))':
     dependencies:
       '@cspotcode/source-map-support': 0.8.1
       chalk: 5.3.0
       dotenv: 16.3.1
       undici: 8.13.1
     optionalDependencies:
-      vitest: 5.1.2(@types/node@24.10.0)(jsdom@31.3.0)(vite@8.4.3(@types/node@24.10.0)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.46.0)(tsx@4.21.0)(yaml@2.9.1))
+      vitest: 5.1.2(@types/node@24.10.0)(jsdom@31.3.0)(vite@8.4.3(@types/node@24.10.0)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.3)(tsx@4.21.0)(yaml@2.9.1))
 
   '@commitlint/cli@20.5.0(@types/node@24.10.0)(conventional-commits-parser@6.4.0)(typescript@5.9.3)':
     dependencies:
@@ -5564,7 +5562,7 @@ snapshots:
   '@node-minify/terser@10.5.0':
     dependencies:
       '@node-minify/utils': 10.5.0
-      terser: 5.46.0
+      terser: 5.51.3
 
   '@node-minify/utils@10.5.0':
     dependencies:
@@ -5606,7 +5604,7 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  '@opennextjs/cloudflare@1.21.1(next@16.5.2(@playwright/test@1.66.0)(@types/node@24.10.0)(react-dom@19.2.6(react@19.2.6))(react@19.2.6))(wrangler@4.173.1(@types/node@24.10.0)(vitest@5.1.2(@types/node@24.10.0)(jsdom@31.3.0)(vite@8.4.3(@types/node@24.10.0)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.46.0)(tsx@4.21.0)(yaml@2.9.1))))':
+  '@opennextjs/cloudflare@1.21.1(next@16.5.2(@playwright/test@1.66.0)(@types/node@24.10.0)(react-dom@19.2.6(react@19.2.6))(react@19.2.6))(wrangler@4.173.1(@types/node@24.10.0)(vitest@5.1.2(@types/node@24.10.0)(jsdom@31.3.0)(vite@8.4.3(@types/node@24.10.0)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.3)(tsx@4.21.0)(yaml@2.9.1))))':
     dependencies:
       '@ast-grep/napi': 0.45.3
       '@dotenvx/dotenvx': 2.38.2
@@ -5619,7 +5617,7 @@ snapshots:
       next: 16.5.2(@playwright/test@1.66.0)(@types/node@24.10.0)(react-dom@19.2.6(react@19.2.6))(react@19.2.6)
       resolve.exports: 2.0.4
       ts-tqdm: 0.8.6
-      wrangler: 4.173.1(@types/node@24.10.0)(vitest@5.1.2(@types/node@24.10.0)(jsdom@31.3.0)(vite@8.4.3(@types/node@24.10.0)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.46.0)(tsx@4.21.0)(yaml@2.9.1)))
+      wrangler: 4.173.1(@types/node@24.10.0)(vitest@5.1.2(@types/node@24.10.0)(jsdom@31.3.0)(vite@8.4.3(@types/node@24.10.0)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.3)(tsx@4.21.0)(yaml@2.9.1)))
       yargs: 18.2.1
     transitivePeerDependencies:
       - diff
@@ -6116,14 +6114,14 @@ snapshots:
       - rollup
       - supports-color
 
-  '@vitest/mocker@5.1.2(vite@8.4.3(@types/node@24.10.0)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.46.0)(tsx@4.21.0)(yaml@2.9.1))':
+  '@vitest/mocker@5.1.2(vite@8.4.3(@types/node@24.10.0)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.3)(tsx@4.21.0)(yaml@2.9.1))':
     dependencies:
       '@jridgewell/trace-mapping': 0.3.31
       '@vitest/spy': 5.1.2
       estree-walker: 3.0.3
       magic-string: 1.4.5
     optionalDependencies:
-      vite: 8.4.3(@types/node@24.10.0)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.46.0)(tsx@4.21.0)(yaml@2.9.1)
+      vite: 8.4.3(@types/node@24.10.0)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.3)(tsx@4.21.0)(yaml@2.9.1)
 
   '@vitest/spy@5.1.2': {}
 
@@ -7675,7 +7673,7 @@ snapshots:
 
   tar@8.0.2: {}
 
-  terser@5.46.0:
+  terser@5.51.3:
     dependencies:
       '@jridgewell/source-map': 0.3.11
       acorn: 8.15.0
@@ -7769,7 +7767,7 @@ snapshots:
 
   vary@1.1.2: {}
 
-  vite@8.4.3(@types/node@24.10.0)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.46.0)(tsx@4.21.0)(yaml@2.9.1):
+  vite@8.4.3(@types/node@24.10.0)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.3)(tsx@4.21.0)(yaml@2.9.1):
     dependencies:
       lightningcss: 1.33.0
       picomatch: 4.0.4
@@ -7782,14 +7780,14 @@ snapshots:
       fsevents: 2.3.3
       jiti: 2.7.0
       napi-windows-process-start-time: 0.1.0
-      terser: 5.46.0
+      terser: 5.51.3
       tsx: 4.21.0
       yaml: 2.9.1
 
-  vitest@5.1.2(@types/node@24.10.0)(jsdom@31.3.0)(vite@8.4.3(@types/node@24.10.0)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.46.0)(tsx@4.21.0)(yaml@2.9.1)):
+  vitest@5.1.2(@types/node@24.10.0)(jsdom@31.3.0)(vite@8.4.3(@types/node@24.10.0)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.3)(tsx@4.21.0)(yaml@2.9.1)):
     dependencies:
       '@types/chai': 5.2.3
-      '@vitest/mocker': 5.1.2(vite@8.4.3(@types/node@24.10.0)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.46.0)(tsx@4.21.0)(yaml@2.9.1))
+      '@vitest/mocker': 5.1.2(vite@8.4.3(@types/node@24.10.0)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.3)(tsx@4.21.0)(yaml@2.9.1))
       chai: 6.3.0
       es-module-lexer: 2.3.2
       expect-type: 1.4.0
@@ -7800,7 +7798,7 @@ snapshots:
       tinybench: 6.2.5
       tinyexec: 1.5.1
       tinyglobby: 0.2.17
-      vite: 8.4.3(@types/node@24.10.0)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.46.0)(tsx@4.21.0)(yaml@2.9.1)
+      vite: 8.4.3(@types/node@24.10.0)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.3)(tsx@4.21.0)(yaml@2.9.1)
       why-is-node-running: 3.2.1
     optionalDependencies:
       '@types/node': 24.10.0
@@ -7861,12 +7859,12 @@ snapshots:
       '@cloudflare/workerd-linux-arm64': 1.20261208.1
       '@cloudflare/workerd-windows-64': 1.20261208.1
 
-  wrangler@4.173.1(@types/node@24.10.0)(vitest@5.1.2(@types/node@24.10.0)(jsdom@31.3.0)(vite@8.4.3(@types/node@24.10.0)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.46.0)(tsx@4.21.0)(yaml@2.9.1))):
+  wrangler@4.173.1(@types/node@24.10.0)(vitest@5.1.2(@types/node@24.10.0)(jsdom@31.3.0)(vite@8.4.3(@types/node@24.10.0)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.3)(tsx@4.21.0)(yaml@2.9.1))):
     dependencies:
       '@cloudflare/kv-asset-handler': 0.5.1
       '@cloudflare/unenv-preset': 2.16.2(unenv@2.0.0-rc.24)(workerd@1.20261208.1)
       '@cloudflare/workers-types': 5.20261208.1
-      '@cloudflare/workers-utils': 0.64.0(vitest@5.1.2(@types/node@24.10.0)(jsdom@31.3.0)(vite@8.4.3(@types/node@24.10.0)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.46.0)(tsx@4.21.0)(yaml@2.9.1)))
+      '@cloudflare/workers-utils': 0.64.0(vitest@5.1.2(@types/node@24.10.0)(jsdom@31.3.0)(vite@8.4.3(@types/node@24.10.0)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.3)(tsx@4.21.0)(yaml@2.9.1)))
       '@cspotcode/source-map-support': 0.8.1
       '@types/yargs': 17.0.24
       cloudflare: 5.2.0
@@ -7973,7 +7971,5 @@ snapshots:
       '@speed-highlight/core': 1.2.24
       cookie: 1.1.1
       youch-core: 0.3.3
-
-  zod@4.5.4: {}
 
   zod@4.6.6: {}
