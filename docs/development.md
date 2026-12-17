@@ -1,6 +1,6 @@
 # Development
 
-Install with `make install`, then enable commit hooks with `make hooks`. Use Node 24 and pnpm 10. `make check` runs formatting, lint, typecheck, architecture checks, migration snapshot validation, unit tests and Next.js/OpenNext builds. `make ci` adds PostgreSQL integration tests, Playwright and dependency audit.
+Install with `make install`, then enable commit hooks with `make hooks`. Use Node 24 and pnpm 10. `make check` runs formatting, lint, typecheck, architecture checks, migration snapshot validation, unit tests and Next.js/OpenNext builds. `make ci` adds PostgreSQL integration tests, Playwright and dependency audit. GitHub CI runs for pull requests and pushes to `main` and `foundation-refactor`; feature branch pushes use the pull request run instead of starting a duplicate pipeline.
 
 `make db-up` starts local PostgreSQL 18 and ensures separate `home_os_local` and `home_os_f0_test` databases. `pnpm dev` (or `make dev-ui`) runs the Next.js development server on `localhost`. `make dev` and `make dev-worker` build and run the OpenNext Worker against local PostgreSQL and R2 emulation. The local Wrangler configuration uses the Docker database, never production Hyperdrive. Never point automated tests at a database containing valuable data.
 
