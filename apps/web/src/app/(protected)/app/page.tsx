@@ -1,6 +1,7 @@
 import { auth, currentUser } from "@clerk/nextjs/server";
 import Link from "next/link";
 import { redirect } from "next/navigation";
+import { Button } from "@/components/ui/button";
 import { authorizeAppSession } from "@/server/identity/session-handler";
 
 export const dynamic = "force-dynamic";
@@ -19,12 +20,9 @@ function AccessUnavailable() {
         O serviço está temporariamente indisponível. Tente novamente em alguns
         instantes.
       </p>
-      <Link
-        className="mt-6 inline-flex min-h-11 items-center rounded-md bg-primary px-4 font-medium text-primary-foreground hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-        href="/app"
-      >
-        Tentar novamente
-      </Link>
+      <Button asChild className="mt-6 h-auto min-h-11">
+        <Link href="/app">Tentar novamente</Link>
+      </Button>
     </section>
   );
 }

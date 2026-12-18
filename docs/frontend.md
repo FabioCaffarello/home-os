@@ -60,7 +60,7 @@ Current inventory and ownership:
 
 This inventory records existing placement, semantic ownership, and an already planned move. It is not a request to create feature or shared directories before there is code to own.
 
-Treat shadcn/ui as locally owned source code, not as a runtime component package. `components.json` configures where the CLI places source; it is not an instruction to install a catalog. Review generated or updated code for current React/RSC behavior, semantics, accessibility, design tokens, and compatibility with the installed primitive base before adopting it. Prefer an existing shared control such as `components/ui/button.tsx` for a button-like action instead of repeating its styling. Keep navigation as a link and actions as buttons; semantic HTML such as headings, lists, sections, and landmarks remains direct markup.
+Treat shadcn/ui as locally owned source code, not as a runtime component package. `components.json` configures where the CLI places source; it is not an instruction to install a catalog. Review generated or updated code for current React/RSC behavior, semantics, accessibility, design tokens, and compatibility with the installed primitive base before adopting it. Use `components/ui/button.tsx` for actions, including controls wrapped by Clerk. When navigation needs button styling, compose `Button asChild` with `next/link` so the rendered control remains an anchor. Do not repeat button primitive classes at call sites. Semantic HTML such as headings, lists, sections, and landmarks remains direct markup.
 
 ### Hook, state, and provider ownership
 

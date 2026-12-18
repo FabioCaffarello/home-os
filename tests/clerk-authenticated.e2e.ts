@@ -38,7 +38,12 @@ test("an authenticated development user can sign out", async ({ page }) => {
   await expect(
     page.getByRole("navigation", { name: "Navegação da aplicação" }),
   ).toBeVisible();
-  await expect(page.getByRole("button", { name: "Sair" })).toBeVisible();
+  const appShellSignOutButton = page.getByRole("button", { name: "Sair" });
+  await expect(appShellSignOutButton).toBeVisible();
+  await expect(appShellSignOutButton).toHaveAttribute("data-slot", "button");
+  expect(
+    (await appShellSignOutButton.boundingBox())?.height,
+  ).toBeGreaterThanOrEqual(40);
 
   const desktopHorizontalOverflow = await page.evaluate(
     () =>
@@ -64,6 +69,13 @@ test("an authenticated development user can sign out", async ({ page }) => {
   await expect(
     page.getByRole("link", { name: "Visão geral", exact: true }),
   ).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(appShellSignOutButton).toBeFocused();
+  expect(
+    await appShellSignOutButton.evaluate((button) =>
+      button.matches(":focus-visible"),
+    ),
+  ).toBe(true);
 
   const horizontalOverflow = await page.evaluate(
     () =>
