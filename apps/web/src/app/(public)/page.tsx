@@ -9,7 +9,6 @@ export default function HomePage() {
       <div className="mx-auto w-full max-w-7xl px-5 sm:px-8 lg:px-12">
         <header className="flex min-h-20 items-center justify-between border-b border-foreground/10">
           <a
-            aria-label="Home OS, início"
             className="inline-flex items-center gap-3 rounded-sm text-foreground focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring"
             href="#inicio"
           >

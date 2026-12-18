@@ -1,3 +1,4 @@
+import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 
 function scriptNonce(policy: string | undefined): string | undefined {
@@ -39,6 +40,10 @@ test("the public landing is styled and served by the configured runtime", async 
       .locator("body")
       .evaluate((body) => getComputedStyle(body).backgroundColor),
   ).not.toBe("rgba(0, 0, 0, 0)");
+  const landingAccessibility = await new AxeBuilder({ page })
+    .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
+    .analyze();
+  expect(landingAccessibility.violations).toEqual([]);
   expect((await request.get("/rota-inexistente")).status()).toBe(404);
   const authRouteNearMiss = await request.get("/sign-internal");
   expect(authRouteNearMiss.status()).toBe(404);
@@ -117,6 +122,31 @@ test("the configured sign-in page loads and an anonymous session is denied", asy
     "script-src",
   );
   expect(cspViolations).toEqual([]);
+
+  await page.goto("/app", { timeout: 10000 });
+  await expect(page.locator(".cl-signIn-root")).toBeVisible({
+    timeout: 10000,
+  });
+  expect(new URL(page.url()).pathname).toBe("/sign-in");
+  expect(
+    new URL(
+      new URL(page.url()).searchParams.get("redirect_url") ?? "",
+      page.url(),
+    ).pathname,
+  ).toBe("/app");
+  expect(await page.locator("body").innerText()).not.toContain(
+    "Bem-vindo ao Home OS",
+  );
+  const signInAccessibility = await new AxeBuilder({ page })
+    .include(".cl-signIn-root")
+    .exclude("[data-clerk-dev-mode-notice]")
+    .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
+    .analyze();
+  expect(signInAccessibility.violations).toEqual([]);
+  await page.reload();
+  await expect(page.locator(".cl-signIn-root")).toBeVisible({
+    timeout: 10000,
+  });
 
   await page.goto("/sign-out", { timeout: 10000 });
   await expect(

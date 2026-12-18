@@ -22,7 +22,6 @@ export default function ProtectedLayout({
             <Link
               className="text-lg font-semibold tracking-tight text-foreground"
               href="/app"
-              aria-label="Home OS, início"
             >
               Home OS
             </Link>
