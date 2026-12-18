@@ -15,3 +15,14 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 Upgrade reminders emitted by this project's installed Next.js CLI during `next dev` or `next build` are part of the `experimental.agentUpgrade` workflow. Follow these reminders' instructions while respecting user instructions declining upgrades.
 
 <!-- END:nextjs-agent-upgrade -->
+
+## Home OS frontend contract
+
+- Treat `src/app` as the route and layout composition root. Keep route handlers focused on HTTP and call server composition through `src/server`.
+- Put product behavior in a real `src/features/<name>` module. Routes use its explicit `index.ts`/`index.tsx`; features do not import routes or other features. Do not add empty feature scaffolding.
+- Before adding a component or hook, search `src/components/ui`, shared patterns, `src/hooks`, `src/providers`, and feature-local code for an existing owner. Keep shared UI feature-agnostic.
+- Use Server Components by default. Add `"use client"` only for interaction or browser-only behavior, and keep the boundary narrow. Never pass secrets, domain aggregates, infrastructure objects, private metadata, or authorization state into client props.
+- Every private server data access authenticates Clerk and checks the active local account at that entry point. Proxy and client state are navigation/UX aids, not authorization.
+- Read the relevant installed Next.js guide under `node_modules/next/dist/docs/` before changing framework conventions. Verify runtime-sensitive behavior in the local OpenNext Worker preview.
+- When changing imports or module layout, update positive and negative fixtures in `tests/workspace-boundaries.test.js` or `tests/architecture.test.ts`; run `pnpm architecture`, then the applicable `make check` and browser/integration gates.
+- Follow `docs/frontend.md`, `docs/security.md`, and `docs/engineering-workflow.md`; Jira owns scope/status and the configured Atlassian MCP is the Jira interface.

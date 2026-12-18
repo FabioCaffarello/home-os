@@ -16,6 +16,14 @@ test("landing pública e rotas inexistentes", async ({ page, request }) => {
   expect(headers["content-security-policy"]).toContain(
     "frame-ancestors 'none'",
   );
+  const scriptPolicy = headers["content-security-policy"]
+    ?.split(";")
+    .find((directive) => directive.trim().startsWith("script-src"));
+  expect(scriptPolicy).toContain("'unsafe-inline'");
+  expect(scriptPolicy).not.toContain("'unsafe-eval'");
+  expect(headers["content-security-policy"]).toContain(
+    "style-src 'self' 'unsafe-inline'",
+  );
   expect(headers["x-powered-by"]).toBeUndefined();
   const heroHeading = page.getByRole("heading", {
     name: "Sua casa merece um lugar para chamar de seu.",
@@ -42,6 +50,22 @@ test("landing pública e rotas inexistentes", async ({ page, request }) => {
       () => document.documentElement.scrollWidth <= window.innerWidth,
     ),
   ).toBe(true);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  expect(
+    await page.evaluate(
+      () => getComputedStyle(document.documentElement).scrollBehavior,
+    ),
+  ).toBe("auto");
+  expect(
+    await page
+      .getByRole("link", { name: "A proposta", exact: true })
+      .evaluate((link) => getComputedStyle(link).transitionProperty),
+  ).toBe("none");
+  expect(
+    await page
+      .getByRole("link", { name: "Conheça a proposta" })
+      .evaluate((link) => getComputedStyle(link).transitionProperty),
+  ).toBe("none");
 
   await page.keyboard.press("Tab");
   await expect(
@@ -68,6 +92,8 @@ test("landing pública e rotas inexistentes", async ({ page, request }) => {
 
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/");
+  await page.reload();
+  await expect(heroHeading).toBeVisible();
   expect(
     Number.parseFloat(
       await page
@@ -81,6 +107,14 @@ test("landing pública e rotas inexistentes", async ({ page, request }) => {
     ),
   ).toBe(true);
   expect((await request.get("/rota-inexistente")).status()).toBe(404);
+  const liveness = await request.get("/api/health/live");
+  expect(liveness.status()).toBe(200);
+  expect(liveness.headers()["cache-control"]).toBe("no-store");
+  expect(await liveness.json()).toEqual({ status: "healthy" });
+  const metadata = await request.get("/api/meta");
+  expect(metadata.status()).toBe(200);
+  expect(metadata.headers()["cache-control"]).toBe("no-store");
+  expect(await metadata.json()).toEqual({ revision: "local" });
   const session = await request.get("/api/app/session");
   expect(session.status()).toBe(503);
   expect(session.headers()["cache-control"]).toContain("no-store");
@@ -94,4 +128,18 @@ test("login permanece indisponível sem configuração Clerk", async ({
   await expect(
     page.getByRole("heading", { name: "Login indisponível" }),
   ).toBeVisible();
+  await page.reload();
+  await expect(
+    page.getByRole("heading", { name: "Login indisponível" }),
+  ).toBeVisible();
+});
+
+test("logout mantém a URL pública e informa indisponibilidade sem Clerk", async ({
+  page,
+}) => {
+  await page.goto("/sign-out");
+  await expect(
+    page.getByRole("heading", { name: "Saída indisponível" }),
+  ).toBeVisible();
+  expect(page.url()).toMatch(/\/sign-out$/);
 });

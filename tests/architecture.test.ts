@@ -77,6 +77,18 @@ it("rejects a browser component importing domain packages", () => {
   ).toContain("browser-no-server");
 });
 
+it("rejects cycles between frontend feature modules", () => {
+  expect(
+    cruise({
+      "packages/kernel/src/index.ts": "export {};\n",
+      "apps/web/src/features/account/index.ts":
+        'import "../profile/index";\nexport {};\n',
+      "apps/web/src/features/profile/index.ts":
+        'import "../account/index";\nexport {};\n',
+    }),
+  ).toContain("no-cycles");
+});
+
 it("rejects kernel domain imports of infrastructure", () => {
   expect(
     cruise({

@@ -172,6 +172,124 @@ function resolveTypeScriptAlias(specifier, sourceFile, options) {
   return { matched: true, file: resolved ? resolve(resolved) : undefined };
 }
 
+function frontendModule(sourceRoot, file) {
+  if (!isInside(sourceRoot, file)) return undefined;
+  const parts = relative(sourceRoot, file).split(sep);
+  if (parts[0] === "app")
+    return { kind: "app", routeDirectory: parts.slice(1, -1).join(sep) };
+  if (parts[0] === "features" && parts[1])
+    return { kind: "feature", name: parts[1] };
+  if (parts[0] === "components" && parts[1])
+    return { kind: "component", layer: parts[1] };
+  if (parts[0] === "hooks") return { kind: "hooks" };
+  if (parts[0] === "providers") return { kind: "providers" };
+  if (parts[0] === "lib") return { kind: "lib" };
+  if (parts[0] === "server") return { kind: "server" };
+  return undefined;
+}
+
+function isRouteEntryPoint(file) {
+  return /^(?:page|layout|route|loading|error|global-error|not-found|global-not-found|template|default)\.[^.]+$/.test(
+    file.split(sep).at(-1) ?? "",
+  );
+}
+
+function validateFrontendBoundary(sourceRoot, sourceFile, targetFile) {
+  const source = frontendModule(sourceRoot, sourceFile);
+  const target = frontendModule(sourceRoot, targetFile);
+  if (!source || !target) return [];
+  const sourcePath = relative(sourceRoot, sourceFile);
+  const targetPath = relative(sourceRoot, targetFile);
+  const fail = (message) => [`${sourcePath}: ${message} ${targetPath}`];
+
+  if (source.kind === "app") {
+    if (target.kind === "app") {
+      const sameRoute =
+        source.routeDirectory ===
+        relative(sourceRoot, targetFile).split(sep).slice(1, -1).join(sep);
+      if (sameRoute && !isRouteEntryPoint(targetFile)) return [];
+      return fail("route modules cannot import another route entry point:");
+    }
+    if (target.kind === "feature") {
+      const featureEntry =
+        targetPath === `features${sep}${target.name}${sep}index.ts` ||
+        targetPath === `features${sep}${target.name}${sep}index.tsx`;
+      if (!featureEntry)
+        return fail("routes must import a feature through its public index:");
+    }
+    return [];
+  }
+
+  if (source.kind === "feature") {
+    if (target.kind === "app")
+      return fail("features cannot import App Router route modules:");
+    if (target.kind === "feature" && target.name !== source.name)
+      return fail("features cannot import another feature directly:");
+    return [];
+  }
+
+  if (source.kind === "component") {
+    if (["app", "feature", "server"].includes(target.kind))
+      return fail(
+        "shared components cannot depend on app, feature, or server code:",
+      );
+    if (
+      source.layer === "ui" &&
+      target.kind === "component" &&
+      target.layer !== "ui"
+    )
+      return fail("UI primitives cannot depend on higher component layers:");
+    if (
+      source.layer === "patterns" &&
+      target.kind === "component" &&
+      !["ui", "patterns"].includes(target.layer)
+    )
+      return fail("UI patterns may depend only on primitives and patterns:");
+    return [];
+  }
+
+  if (source.kind === "hooks" || source.kind === "providers") {
+    if (["app", "feature", "server", "component"].includes(target.kind))
+      return fail(
+        "shared hooks and providers cannot depend on routes, features, UI, or server code:",
+      );
+    return [];
+  }
+
+  if (source.kind === "lib") {
+    if (target.kind !== "lib")
+      return fail(
+        "shared utilities may depend only on other shared utilities:",
+      );
+    return [];
+  }
+
+  if (source.kind === "server") {
+    if (["app", "component", "hooks", "providers"].includes(target.kind))
+      return fail(
+        "server composition cannot depend on routes or presentation modules:",
+      );
+  }
+  return [];
+}
+
+function validateFrontendWorkspaceBoundary(sourceRoot, sourceFile, specifier) {
+  if (
+    isInside(resolve(sourceRoot, "app"), sourceFile) &&
+    [
+      "@home-os/core",
+      "@home-os/kernel",
+      "@home-os/database",
+      "@home-os/object-storage",
+      "@opennextjs/cloudflare",
+    ].includes(specifier.split("/").slice(0, 2).join("/"))
+  )
+    return [
+      "App Router entry points must use server composition instead of importing domain or infrastructure packages directly",
+    ];
+  return [];
+}
+
 function runtimeClosureErrors(
   root,
   entries,
@@ -420,6 +538,13 @@ export function checkWorkspaceBoundaries(root) {
       ).importedFiles;
       for (const { fileName } of imports) {
         if (workspace.name === "@home-os/web") {
+          errors.push(
+            ...validateFrontendWorkspaceBoundary(
+              web.source,
+              file,
+              fileName,
+            ).map((message) => `${relative(root, file)}: ${message}`),
+          );
           const alias = resolveWebAlias(fileName, file);
           if (alias.matched && !alias.file)
             errors.push(
@@ -435,9 +560,27 @@ export function checkWorkspaceBoundaries(root) {
               errors.push(
                 `${relative(root, file)}: ${fileName} escapes ${workspace.name} through a TypeScript path alias`,
               );
+            errors.push(
+              ...validateFrontendBoundary(web.source, file, alias.file).map(
+                (message) => `${relative(root, file)}: ${message}`,
+              ),
+            );
             continue;
           }
           if (alias.matched) continue;
+        }
+        if (workspace.name === "@home-os/web") {
+          const targetFile = fileName.startsWith(".")
+            ? resolveFile(resolve(dirname(file), fileName))
+            : undefined;
+          if (targetFile)
+            errors.push(
+              ...validateFrontendBoundary(
+                workspace.source,
+                file,
+                targetFile,
+              ).map((message) => `${relative(root, file)}: ${message}`),
+            );
         }
         errors.push(
           ...validateImport(fileName, file, workspace, workspaces).map(

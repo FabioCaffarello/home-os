@@ -1,9 +1,8 @@
 import { expect, it, vi } from "vitest";
-import type { openDatabase } from "../packages/database/src/index";
-
 import { GET as getLiveness } from "../apps/web/src/app/api/health/live/route";
-import { createReadinessResponse } from "../apps/web/src/app/api/health/ready/route";
-import { createMetadataResponse } from "../apps/web/src/app/api/meta/route";
+import { createReadinessResponse } from "../apps/web/src/server/health/readiness";
+import { createMetadataResponse } from "../apps/web/src/server/runtime/metadata-response";
+import type { openDatabase } from "../packages/database/src/index";
 
 it("serves uncached liveness without requiring runtime bindings", async () => {
   const response = getLiveness();
