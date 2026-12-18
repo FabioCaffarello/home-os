@@ -1,3 +1,4 @@
+import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 
 test("landing pública e rotas inexistentes", async ({ page, request }) => {
@@ -153,8 +154,18 @@ test("a entrada protegida informa indisponibilidade sem Clerk", async ({
     }),
   ).toBeVisible();
   await expect(page.getByRole("navigation")).toHaveCount(0);
-  await expect(
-    page.getByRole("link", { name: "Tentar novamente" }),
-  ).toHaveAttribute("href", "/app");
+  const retryLink = page.getByRole("link", { name: "Tentar novamente" });
+  await expect(retryLink).toHaveAttribute("href", "/app");
+  await expect(retryLink).toHaveAttribute("data-slot", "button");
+  expect((await retryLink.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+  await page.keyboard.press("Tab");
+  await expect(retryLink).toBeFocused();
+  expect(
+    await retryLink.evaluate((link) => link.matches(":focus-visible")),
+  ).toBe(true);
+  const accessibility = await new AxeBuilder({ page })
+    .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
+    .analyze();
+  expect(accessibility.violations).toEqual([]);
   expect(response?.headers()["cache-control"]).toContain("no-store");
 });
