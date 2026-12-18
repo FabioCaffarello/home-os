@@ -35,6 +35,23 @@ function fixture() {
   mkdirSync(join(repository, "tooling", "zip"), { recursive: true });
   copyFileSync(exporter, join(repository, "tooling", "zip", "export.sh"));
   writeFileSync(join(repository, "README.md"), "tracked source\n");
+  writeFileSync(join(repository, "package.json"), '{"name":"home-os"}\n');
+  mkdirSync(join(repository, "apps", "web"), { recursive: true });
+  writeFileSync(
+    join(repository, "apps", "web", "next.config.ts"),
+    "export default {};\n",
+  );
+  writeFileSync(
+    join(repository, "apps", "web", "open-next.config.ts"),
+    "export default {};\n",
+  );
+  mkdirSync(join(repository, "apps", "web", "src", "app", "api", "health"), {
+    recursive: true,
+  });
+  writeFileSync(
+    join(repository, "apps", "web", "src", "app", "api", "health", "route.ts"),
+    "export function GET() {}\n",
+  );
   writeFileSync(join(repository, ".env.example"), "SAFE_EXAMPLE=placeholder\n");
   mkdirSync(join(repository, "envs"));
   writeFileSync(
@@ -50,6 +67,11 @@ function fixture() {
   );
   mkdirSync(join(repository, "dist"));
   writeFileSync(join(repository, "dist", "bundle.js"), "generated\n");
+  for (const generatedDirectory of [".next", ".open-next", "out", ".vercel"]) {
+    const generatedPath = join(repository, "apps", "web", generatedDirectory);
+    mkdirSync(generatedPath, { recursive: true });
+    writeFileSync(join(generatedPath, "artifact.js"), "generated\n");
+  }
   mkdirSync(join(repository, "downloads"));
   writeFileSync(
     join(repository, "downloads", "snapshot.zip"),
@@ -123,6 +145,10 @@ it("exports committed source and examples while excluding private and generated 
     .stdout.trim()
     .split("\n");
   expect(list).toContain("README.md");
+  expect(list).toContain("package.json");
+  expect(list).toContain("apps/web/next.config.ts");
+  expect(list).toContain("apps/web/open-next.config.ts");
+  expect(list).toContain("apps/web/src/app/api/health/route.ts");
   expect(list).toContain(".env.example");
   expect(list).toContain("envs/.env.prod.example");
   expect(list).toContain(".husky/pre-commit");
@@ -132,6 +158,10 @@ it("exports committed source and examples while excluding private and generated 
     ".neon",
     "node_modules/",
     "dist/",
+    "apps/web/.next/",
+    "apps/web/.open-next/",
+    "apps/web/out/",
+    "apps/web/.vercel/",
     "zip/",
     ".husky/_/",
     "downloads/snapshot.zip",

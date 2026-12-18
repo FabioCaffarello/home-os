@@ -54,6 +54,7 @@ rm -f "$stage_dir/repository.tar"
 # Keep only source-controlled examples; local dotenv files and Neon context are private.
 find "$stage_dir/repository" -type d \( \
   -name .git -o -name .neon -o -name node_modules -o -name dist -o \
+  -name .next -o -name .open-next -o -name out -o -name .vercel -o \
   -name coverage -o -name .wrangler -o -name .cache -o -name .turbo -o \
   -name test-results -o -name playwright-report -o -path '*/.husky/_' -o \
   -path '*/zip' \
@@ -89,7 +90,7 @@ fi
 archive_list="$stage_dir/archive-list"
 if ! unzip -Z1 "$temporary_zip" > "$archive_list" 2>/dev/null || \
   ! awk '
-    /(^|\/)(\.git|\.neon|node_modules|dist|coverage|\.wrangler|\.cache|\.turbo|test-results|playwright-report|zip)(\/|$)/ { bad=1 }
+    /(^|\/)(\.git|\.neon|node_modules|dist|\.next|\.open-next|out|\.vercel|coverage|\.wrangler|\.cache|\.turbo|test-results|playwright-report|zip)(\/|$)/ { bad=1 }
     /(^|\/)\.husky\/_($|\/)/ { bad=1 }
     /(^|\/)\.env($|\.)/ && $0 !~ /\.example$/ { bad=1 }
     /(^|\/)\.dev\.vars/ { bad=1 }

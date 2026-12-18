@@ -1,6 +1,9 @@
 name: CI
 on:
   push:
+    branches:
+      - main
+      - foundation-refactor
   pull_request:
 permissions:
   contents: read

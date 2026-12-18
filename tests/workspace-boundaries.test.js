@@ -34,6 +34,33 @@ const workspaces = new Map([
   [shared.name, shared],
 ]);
 
+function frontendBoundaryErrors(sources) {
+  const root = mkdtempSync(join(tmpdir(), "home-os-frontend-boundary-"));
+  const files = {
+    "apps/web/package.json": JSON.stringify({ name: "@home-os/web" }),
+    "apps/web/tsconfig.json": JSON.stringify({
+      compilerOptions: {
+        baseUrl: ".",
+        moduleResolution: "bundler",
+        module: "esnext",
+        paths: { "@/*": ["./src/*"] },
+      },
+    }),
+    ...sources,
+  };
+  try {
+    mkdirSync(join(root, "packages"), { recursive: true });
+    for (const [path, contents] of Object.entries(files)) {
+      const target = join(root, path);
+      mkdirSync(dirname(target), { recursive: true });
+      writeFileSync(target, contents);
+    }
+    return checkWorkspaceBoundaries(root).join("\n");
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+}
+
 it("accepts declared workspace imports through exported paths", () => {
   expect(validateImport("@home-os/database", source, web, workspaces)).toEqual(
     [],
@@ -446,4 +473,185 @@ it("rejects aliases that are not declared workspace or runtime dependencies", ()
 
 it("accepts current production workspace imports", () => {
   expect(checkWorkspaceBoundaries(process.cwd())).toEqual([]);
+});
+
+it("allows a route to import a feature public entry and shared UI", () => {
+  expect(
+    frontendBoundaryErrors({
+      "apps/web/src/app/page.tsx":
+        'import { Card } from "@/features/profile";\nimport { Button } from "@/components/ui/button";\n',
+      "apps/web/src/features/profile/index.ts":
+        'export { Card } from "@/components/ui/card";\n',
+      "apps/web/src/components/ui/card.tsx": "export function Card() {}\n",
+      "apps/web/src/components/ui/button.tsx": "export function Button() {}\n",
+    }),
+  ).toBe("");
+});
+
+it("allows features to compose shared primitives, patterns, and feedback", () => {
+  expect(
+    frontendBoundaryErrors({
+      "apps/web/src/features/identity/components/sign-out.tsx":
+        'import { Button } from "@/components/ui/button";\nimport { InlineNotice } from "@/components/feedback/inline-notice";\nimport { ControlGroup } from "@/components/patterns/control-group";\n',
+      "apps/web/src/components/ui/button.tsx": "export function Button() {}\n",
+      "apps/web/src/components/feedback/inline-notice.tsx":
+        "export function InlineNotice() {}\n",
+      "apps/web/src/components/patterns/control-group.tsx":
+        "export function ControlGroup() {}\n",
+    }),
+  ).toBe("");
+});
+
+it("allows route-local composition and feature-local shared utility imports", () => {
+  expect(
+    frontendBoundaryErrors({
+      "apps/web/src/app/sign-out/page.tsx":
+        'import { SignOutControl } from "./sign-out-control";\n',
+      "apps/web/src/app/sign-out/sign-out-control.tsx":
+        'import { cn } from "@/lib/utils";\nexport function SignOutControl() { return cn("a"); }\n',
+      "apps/web/src/features/profile/components/card.tsx":
+        'import { Button } from "@/components/ui/button";\nimport { cn } from "@/lib/utils";\n',
+      "apps/web/src/components/ui/button.tsx": "export function Button() {}\n",
+      "apps/web/src/lib/utils.ts": 'export function cn() { return ""; }\n',
+    }),
+  ).toBe("");
+});
+
+it("rejects routes importing private feature modules through aliases", () => {
+  const errors = frontendBoundaryErrors({
+    "apps/web/src/app/page.tsx":
+      'import { profile } from "@/features/profile/internal";\n',
+    "apps/web/src/features/profile/internal.ts": "export const profile = {};\n",
+  });
+  expect(errors).toContain(
+    "routes must import a feature through its public index",
+  );
+});
+
+it("rejects private feature imports through dynamic imports and re-exports", () => {
+  const errors = frontendBoundaryErrors({
+    "apps/web/src/app/page.tsx":
+      'export type { Profile } from "@/features/profile/contracts/internal";\nvoid import("@/features/profile/client/internal");\n',
+    "apps/web/src/features/profile/contracts/internal.ts":
+      "export type Profile = {};\n",
+    "apps/web/src/features/profile/client/internal.ts": "export {};\n",
+  });
+  expect(errors).toContain(
+    "routes must import a feature through its public index",
+  );
+});
+
+it("rejects cross-feature imports and features importing routes", () => {
+  const errors = frontendBoundaryErrors({
+    "apps/web/src/features/profile/index.ts":
+      'import { account } from "@/features/account/private";\n',
+    "apps/web/src/features/account/private.ts": "export const account = {};\n",
+    "apps/web/src/features/account/routes.ts":
+      'import { Page } from "@/app/account/page";\n',
+    "apps/web/src/app/account/page.tsx": "export function Page() {}\n",
+  });
+  expect(errors).toContain("features cannot import another feature directly");
+  expect(errors).toContain("features cannot import App Router route modules");
+});
+
+it("keeps application-shell components owned by App Router composition", () => {
+  const errors = frontendBoundaryErrors({
+    "apps/web/src/features/identity/components/sign-out.tsx":
+      'import { ProtectedHeader } from "@/components/layout/protected-header";\n',
+    "apps/web/src/components/layout/protected-header.tsx":
+      "export function ProtectedHeader() {}\n",
+  });
+  expect(errors).toContain(
+    "features cannot depend on application-shell components",
+  );
+});
+
+it("keeps shared presentation and shared utilities independent of features and server code", () => {
+  const errors = frontendBoundaryErrors({
+    "apps/web/src/components/ui/button.tsx":
+      'import { secret } from "@/features/account";\n',
+    "apps/web/src/components/patterns/account-card.tsx":
+      'import { loadAccount } from "@/server/account";\n',
+    "apps/web/src/lib/utils.ts":
+      'import { Button } from "@/components/ui/button";\n',
+    "apps/web/src/features/account/index.ts": "export const secret = {};\n",
+    "apps/web/src/server/account.ts": "export function loadAccount() {}\n",
+  });
+  expect(errors).toContain(
+    "shared components cannot depend on app, feature, or server code",
+  );
+  expect(errors).toContain(
+    "shared utilities may depend only on other shared utilities",
+  );
+});
+
+it("enforces the UI primitive and server composition layers", () => {
+  const errors = frontendBoundaryErrors({
+    "apps/web/src/components/ui/button.tsx":
+      'import { Card } from "@/components/patterns/card";\n',
+    "apps/web/src/components/patterns/card.tsx": "export function Card() {}\n",
+    "apps/web/src/server/session.ts":
+      'import { Button } from "@/components/ui/button";\n',
+  });
+  expect(errors).toContain(
+    "UI primitives cannot depend on higher component layers",
+  );
+  expect(errors).toContain(
+    "server composition cannot depend on routes or presentation modules",
+  );
+});
+
+it("rejects shared hooks and providers importing application features", () => {
+  const errors = frontendBoundaryErrors({
+    "apps/web/src/hooks/use-account.ts":
+      'import { account } from "@/features/account";\n',
+    "apps/web/src/providers/app-provider.tsx":
+      'import { account } from "@/features/account";\n',
+    "apps/web/src/features/account/index.ts": "export const account = {};\n",
+  });
+  expect(errors).toContain(
+    "shared hooks and providers cannot depend on routes, features, UI, or server code",
+  );
+});
+
+it("requires App Router handlers to go through server composition for runtime services", () => {
+  const root = mkdtempSync(join(tmpdir(), "home-os-route-server-boundary-"));
+  const files = {
+    "apps/web/package.json": JSON.stringify({
+      name: "@home-os/web",
+      dependencies: {
+        "@home-os/core": "workspace:*",
+        "@opennextjs/cloudflare": "1",
+      },
+    }),
+    "apps/web/src/app/api/session/route.ts":
+      'import { authorize } from "@home-os/core";\n',
+    "apps/web/src/app/api/meta/route.ts":
+      'import { getCloudflareContext } from "@opennextjs/cloudflare";\n',
+    "apps/web/src/server/session.ts":
+      'import { authorize } from "@home-os/core";\n',
+    "packages/core/package.json": JSON.stringify({
+      name: "@home-os/core",
+      exports: { ".": "./src/index.ts" },
+    }),
+    "packages/core/src/index.ts": "export const authorize = () => true;\n",
+  };
+  try {
+    mkdirSync(join(root, "packages"), { recursive: true });
+    for (const [path, contents] of Object.entries(files)) {
+      const target = join(root, path);
+      mkdirSync(dirname(target), { recursive: true });
+      writeFileSync(target, contents);
+    }
+    const errors = checkWorkspaceBoundaries(root).join("\n");
+    expect(errors).toContain(
+      "App Router entry points must use server composition instead of importing domain or infrastructure packages directly",
+    );
+    expect(errors).toContain(
+      "apps/web/src/app/api/meta/route.ts: App Router entry points must use server composition instead of importing domain or infrastructure packages directly",
+    );
+    expect(errors).not.toContain("apps/web/src/server/session.ts");
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });

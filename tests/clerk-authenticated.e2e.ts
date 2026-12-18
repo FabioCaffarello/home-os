@@ -1,3 +1,4 @@
+import AxeBuilder from "@axe-core/playwright";
 import { setupClerkTestingToken } from "@clerk/testing/playwright";
 import { expect, test } from "@playwright/test";
 
@@ -25,6 +26,72 @@ test("an authenticated development user can sign out", async ({ page }) => {
       "Use a disposable development identity with bypass_client_trust enabled for this E2E; keep instance-wide Device Trust enabled.",
     );
   }
+
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/app", { timeout: 10000 });
+  const appHeading = page.getByRole("heading", { level: 1 });
+  await expect(appHeading).toHaveText(
+    /^(Bem-vindo ao Home OS|Acesso não autorizado|Não foi possível carregar sua conta|Não foi possível verificar seu acesso)$/,
+    { timeout: 15000 },
+  );
+  const initialHeading = await appHeading.innerText();
+  await expect(
+    page.getByRole("navigation", { name: "Navegação da aplicação" }),
+  ).toBeVisible();
+  const appShellSignOutButton = page.getByRole("button", { name: "Sair" });
+  await expect(appShellSignOutButton).toBeVisible();
+  await expect(appShellSignOutButton).toHaveAttribute("data-slot", "button");
+  expect(
+    (await appShellSignOutButton.boundingBox())?.height,
+  ).toBeGreaterThanOrEqual(40);
+
+  const desktopHorizontalOverflow = await page.evaluate(
+    () =>
+      document.documentElement.scrollWidth >
+      document.documentElement.clientWidth,
+  );
+  expect(desktopHorizontalOverflow).toBe(false);
+
+  await page.setViewportSize({ width: 375, height: 812 });
+
+  await page.keyboard.press("Tab");
+  const homeLink = page.getByRole("link", { name: "Home OS" });
+  await expect(homeLink).toBeFocused();
+  expect(
+    await homeLink.evaluate((link) => getComputedStyle(link).outlineStyle),
+  ).toBe("solid");
+  expect(
+    Number.parseFloat(
+      await homeLink.evaluate((link) => getComputedStyle(link).outlineWidth),
+    ),
+  ).toBeGreaterThan(0);
+  await page.keyboard.press("Tab");
+  await expect(
+    page.getByRole("link", { name: "Visão geral", exact: true }),
+  ).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(appShellSignOutButton).toBeFocused();
+  expect(
+    await appShellSignOutButton.evaluate((button) =>
+      button.matches(":focus-visible"),
+    ),
+  ).toBe(true);
+
+  const horizontalOverflow = await page.evaluate(
+    () =>
+      document.documentElement.scrollWidth >
+      document.documentElement.clientWidth,
+  );
+  expect(horizontalOverflow).toBe(false);
+
+  const protectedAccessibility = await new AxeBuilder({ page })
+    .exclude("[data-clerk-dev-mode-notice]")
+    .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
+    .analyze();
+  expect(protectedAccessibility.violations).toEqual([]);
+
+  await page.reload();
+  await expect(appHeading).toHaveText(initialHeading, { timeout: 15000 });
 
   await page.goto("/sign-out", { timeout: 10000 });
   const signOutButton = page.getByRole("button", { name: "Sair" });
