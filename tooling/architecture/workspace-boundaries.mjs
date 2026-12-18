@@ -225,6 +225,8 @@ function validateFrontendBoundary(sourceRoot, sourceFile, targetFile) {
       return fail("features cannot import App Router route modules:");
     if (target.kind === "feature" && target.name !== source.name)
       return fail("features cannot import another feature directly:");
+    if (target.kind === "component" && target.layer === "layout")
+      return fail("features cannot depend on application-shell components:");
     return [];
   }
 

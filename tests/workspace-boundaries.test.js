@@ -488,6 +488,20 @@ it("allows a route to import a feature public entry and shared UI", () => {
   ).toBe("");
 });
 
+it("allows features to compose shared primitives, patterns, and feedback", () => {
+  expect(
+    frontendBoundaryErrors({
+      "apps/web/src/features/identity/components/sign-out.tsx":
+        'import { Button } from "@/components/ui/button";\nimport { InlineNotice } from "@/components/feedback/inline-notice";\nimport { ControlGroup } from "@/components/patterns/control-group";\n',
+      "apps/web/src/components/ui/button.tsx": "export function Button() {}\n",
+      "apps/web/src/components/feedback/inline-notice.tsx":
+        "export function InlineNotice() {}\n",
+      "apps/web/src/components/patterns/control-group.tsx":
+        "export function ControlGroup() {}\n",
+    }),
+  ).toBe("");
+});
+
 it("allows route-local composition and feature-local shared utility imports", () => {
   expect(
     frontendBoundaryErrors({
@@ -538,6 +552,18 @@ it("rejects cross-feature imports and features importing routes", () => {
   });
   expect(errors).toContain("features cannot import another feature directly");
   expect(errors).toContain("features cannot import App Router route modules");
+});
+
+it("keeps application-shell components owned by App Router composition", () => {
+  const errors = frontendBoundaryErrors({
+    "apps/web/src/features/identity/components/sign-out.tsx":
+      'import { ProtectedHeader } from "@/components/layout/protected-header";\n',
+    "apps/web/src/components/layout/protected-header.tsx":
+      "export function ProtectedHeader() {}\n",
+  });
+  expect(errors).toContain(
+    "features cannot depend on application-shell components",
+  );
 });
 
 it("keeps shared presentation and shared utilities independent of features and server code", () => {
