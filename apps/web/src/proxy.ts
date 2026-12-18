@@ -1,7 +1,26 @@
 import { clerkMiddleware } from "@clerk/nextjs/server";
 import { NextResponse } from "next/server";
 
-const clerk = clerkMiddleware();
+const clerk = clerkMiddleware(
+  () => NextResponse.next(),
+  (request) => {
+    const pathname = request.nextUrl.pathname;
+    const isAuthenticationPage =
+      pathname === "/sign-in" ||
+      pathname.startsWith("/sign-in/") ||
+      pathname === "/sign-out" ||
+      pathname.startsWith("/sign-out/");
+
+    return isAuthenticationPage
+      ? {
+          contentSecurityPolicy: {
+            strict: true,
+            directives: { "img-src": ["data:"] },
+          },
+        }
+      : {};
+  },
+);
 
 export default function proxy(...args: Parameters<typeof clerk>) {
   if (args[0].nextUrl.pathname === "/") return NextResponse.next();

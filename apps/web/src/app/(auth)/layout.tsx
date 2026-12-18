@@ -6,7 +6,7 @@ export default function AuthLayout({
   children: React.ReactNode;
 }) {
   return process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY ? (
-    <ClerkProvider>{children}</ClerkProvider>
+    <ClerkProvider dynamic>{children}</ClerkProvider>
   ) : (
     children
   );
