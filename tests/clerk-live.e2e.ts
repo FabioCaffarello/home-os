@@ -89,6 +89,33 @@ test("the configured sign-in page loads and an anonymous session is denied", asy
   const session = await request.get("/api/app/session", { timeout: 10000 });
   expect(session.status()).toBe(401);
   expect(session.headers()["cache-control"]).toContain("no-store");
+
+  const protectedRedirect = await request.get("/app", {
+    maxRedirects: 0,
+    timeout: 10000,
+  });
+  const protectedHtml = await protectedRedirect.text();
+  if ([302, 307].includes(protectedRedirect.status())) {
+    expect(protectedRedirect.headers().location).toContain("/sign-in");
+    expect(protectedRedirect.headers().location).toContain("%2Fapp");
+  } else {
+    expect(protectedRedirect.status()).toBe(200);
+    expect(protectedHtml).toMatch(/sign-in/i);
+  }
+  expect(protectedHtml).not.toContain("Bem-vindo ao Home OS");
+  expect(protectedRedirect.headers()["cache-control"]).toContain("no-store");
+  const protectedPolicy =
+    protectedRedirect.headers()["content-security-policy"];
+  expect(scriptNonce(protectedPolicy)).toBeTruthy();
+  expect(protectedPolicy).toContain("strict-dynamic");
+  expect(protectedPolicy).not.toContain("unsafe-eval");
+  expect(protectedPolicy).not.toContain("img-src 'self' data:");
+
+  const protectedNearMiss = await request.get("/appX", { timeout: 10000 });
+  expect(protectedNearMiss.status()).toBe(404);
+  expect(protectedNearMiss.headers()["content-security-policy"]).toContain(
+    "script-src",
+  );
   expect(cspViolations).toEqual([]);
 
   await page.goto("/sign-out", { timeout: 10000 });
