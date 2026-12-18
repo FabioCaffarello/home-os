@@ -68,9 +68,7 @@ test("landing pública e rotas inexistentes", async ({ page, request }) => {
   ).toBe("none");
 
   await page.keyboard.press("Tab");
-  await expect(
-    page.getByRole("link", { name: "Home OS, início" }),
-  ).toBeFocused();
+  await expect(page.getByRole("link", { name: "Home OS" })).toBeFocused();
   await page.keyboard.press("Tab");
   await expect(
     page.getByRole("link", { name: "A proposta", exact: true }),
