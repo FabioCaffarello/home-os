@@ -28,7 +28,7 @@ const config: NextConfig = {
         ],
       },
       {
-        source: "/((?!sign-in(?:/|$)|sign-out(?:/|$)).*)",
+        source: "/((?!sign-in(?:/|$)|sign-out(?:/|$)|app(?:/|$)).*)",
         headers: [
           {
             key: "Content-Security-Policy",

@@ -143,3 +143,20 @@ test("logout mantém a URL pública e informa indisponibilidade sem Clerk", asyn
   ).toBeVisible();
   expect(page.url()).toMatch(/\/sign-out$/);
 });
+
+test("a entrada protegida informa indisponibilidade sem Clerk", async ({
+  page,
+}) => {
+  const response = await page.goto("/app");
+  expect(response?.status()).toBe(200);
+  await expect(
+    page.getByRole("heading", {
+      name: "Não foi possível carregar sua conta",
+    }),
+  ).toBeVisible();
+  await expect(page.getByRole("navigation")).toHaveCount(0);
+  await expect(
+    page.getByRole("link", { name: "Tentar novamente" }),
+  ).toHaveAttribute("href", "/app");
+  expect(response?.headers()["cache-control"]).toContain("no-store");
+});

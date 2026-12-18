@@ -10,12 +10,15 @@ const clerk = clerkMiddleware(
       pathname.startsWith("/sign-in/") ||
       pathname === "/sign-out" ||
       pathname.startsWith("/sign-out/");
+    const isProtectedPage = pathname === "/app" || pathname.startsWith("/app/");
 
-    return isAuthenticationPage
+    return isAuthenticationPage || isProtectedPage
       ? {
           contentSecurityPolicy: {
             strict: true,
-            directives: { "img-src": ["data:"] },
+            ...(isAuthenticationPage
+              ? { directives: { "img-src": ["data:"] } }
+              : {}),
           },
         }
       : {};

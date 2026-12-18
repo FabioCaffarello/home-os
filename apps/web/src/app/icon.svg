@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Home OS</title>
+  <rect width="64" height="64" rx="16" fill="#315f49" />
+  <path
+    d="M13 30 32 14l19 16v20H13V30Z"
+    fill="none"
+    stroke="#fffdf6"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+    stroke-width="4"
+  />
+  <path d="M26 50V36h12v14" fill="none" stroke="#fffdf6" stroke-width="4" />
+</svg>
