@@ -1,6 +1,6 @@
 import { ClerkProvider } from "@clerk/nextjs";
 import Link from "next/link";
-import { SignOutControl } from "@/components/layout/sign-out-control";
+import { SignOutControl } from "@/features/identity";
 
 export default function ProtectedLayout({
   children,

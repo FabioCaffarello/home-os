@@ -211,11 +211,17 @@ function validateFrontendBoundary(sourceRoot, sourceFile, targetFile) {
       return fail("route modules cannot import another route entry point:");
     }
     if (target.kind === "feature") {
-      const featureEntry =
-        targetPath === `features${sep}${target.name}${sep}index.ts` ||
-        targetPath === `features${sep}${target.name}${sep}index.tsx`;
+      const featureEntries = [
+        "index.ts",
+        "index.tsx",
+        "server.ts",
+        "server.tsx",
+      ];
+      const featureEntry = featureEntries.some(
+        (entry) => targetPath === `features${sep}${target.name}${sep}${entry}`,
+      );
       if (!featureEntry)
-        return fail("routes must import a feature through its public index:");
+        return fail("routes must import a feature through a public entry:");
     }
     return [];
   }
@@ -594,6 +600,19 @@ export function checkWorkspaceBoundaries(root) {
   }
   if (web) {
     const webFiles = sourceFiles(web.source);
+    for (const file of webFiles) {
+      if (!/[\\/]features[\\/][^\\/]+[\\/]server\.(?:ts|tsx)$/.test(file))
+        continue;
+      const imports = ts.preProcessFile(
+        readFileSync(file, "utf8"),
+        true,
+        true,
+      ).importedFiles;
+      if (!imports.some(({ fileName }) => fileName === "server-only"))
+        errors.push(
+          `${relative(root, file)}: server feature public entry must import server-only`,
+        );
+    }
     errors.push(
       ...runtimeClosureErrors(
         root,

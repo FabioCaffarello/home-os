@@ -1,0 +1,62 @@
+import { describe, expect, it, vi } from "vitest";
+import { protectedAccountResult } from "../apps/web/src/server/identity/protected-account-result";
+
+describe("protected account result mapping", () => {
+  it.each(["unauthenticated", "forbidden", "unavailable"] as const)(
+    "preserves %s and does not request provider data",
+    async (status) => {
+      const currentUser = vi.fn();
+
+      await expect(
+        protectedAccountResult({ status }, currentUser),
+      ).resolves.toEqual({ status });
+      expect(currentUser).not.toHaveBeenCalled();
+    },
+  );
+
+  it("maps only name and primary email after authorization", async () => {
+    const currentUser = vi.fn().mockResolvedValue({
+      id: "provider-private-id",
+      fullName: "Ana Example",
+      primaryEmailAddress: { emailAddress: "ana@example.test" },
+    });
+
+    const result = await protectedAccountResult(
+      { status: "authorized" },
+      currentUser,
+    );
+
+    expect(currentUser).toHaveBeenCalledOnce();
+    expect(result).toEqual({
+      status: "authorized",
+      profile: {
+        displayName: "Ana Example",
+        emailAddress: "ana@example.test",
+      },
+    });
+    expect(JSON.stringify(result)).not.toContain("provider-private-id");
+  });
+
+  it("uses the safe fallback name and omits a missing email", async () => {
+    const currentUser = vi.fn().mockResolvedValue({ fullName: null });
+
+    await expect(
+      protectedAccountResult({ status: "authorized" }, currentUser),
+    ).resolves.toEqual({
+      status: "authorized",
+      profile: { displayName: "Sua conta" },
+    });
+  });
+
+  it.each([
+    ["missing provider profile", async () => null],
+    [
+      "provider rejection",
+      async () => Promise.reject(new Error("private detail")),
+    ],
+  ])("normalizes %s to an unavailable result", async (_case, currentUser) => {
+    await expect(
+      protectedAccountResult({ status: "authorized" }, currentUser),
+    ).resolves.toEqual({ status: "unavailable" });
+  });
+});

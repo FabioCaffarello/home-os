@@ -35,6 +35,12 @@ test("an authenticated development user can sign out", async ({ page }) => {
     { timeout: 15000 },
   );
   const initialHeading = await appHeading.innerText();
+  if (initialHeading === "Bem-vindo ao Home OS") {
+    await expect(page.getByRole("region", { name: "Sua conta" })).toBeVisible();
+    await expect(
+      page.getByRole("heading", { name: "Sua conta", level: 2 }),
+    ).toBeVisible();
+  }
   await expect(
     page.getByRole("navigation", { name: "Navegação da aplicação" }),
   ).toBeVisible();
