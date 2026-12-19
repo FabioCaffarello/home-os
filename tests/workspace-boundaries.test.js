@@ -5,6 +5,7 @@ import { expect, it } from "vitest";
 
 import {
   checkWorkspaceBoundaries,
+  validateFrontendExternalBoundary,
   validateImport,
 } from "../tooling/architecture/workspace-boundaries.mjs";
 
@@ -33,6 +34,50 @@ const workspaces = new Map([
   [database.name, database],
   [shared.name, shared],
 ]);
+
+const frontendSource = "/repo/apps/web/src";
+
+it("allows the selected primitive base inside the canonical UI layer", () => {
+  expect(
+    validateFrontendExternalBoundary(
+      frontendSource,
+      "/repo/apps/web/src/components/ui/button.tsx",
+      "@radix-ui/react-slot",
+    ),
+  ).toEqual([]);
+});
+
+it("rejects a second primitive base inside the canonical UI layer", () => {
+  expect(
+    validateFrontendExternalBoundary(
+      frontendSource,
+      "/repo/apps/web/src/components/ui/dialog.tsx",
+      "@base-ui/react/dialog",
+    ).join("\n"),
+  ).toContain("must use the selected Radix base inside components/ui");
+});
+
+it.each([
+  ["features/identity/sign-out.tsx", "@radix-ui/react-slot"],
+  ["app/(protected)/app/page.tsx", "@radix-ui/react-slot"],
+  ["components/patterns/confirm-dialog.tsx", "@base-ui/react/dialog"],
+  ["components/layout/navigation.tsx", "@headlessui/react"],
+  ["features/account/account-menu.tsx", "@ariakit/react/menu"],
+  ["components/patterns/field.tsx", "react-aria-components"],
+])(
+  "rejects primitive UI dependency %s outside components/ui",
+  (file, specifier) => {
+    expect(
+      validateFrontendExternalBoundary(
+        frontendSource,
+        `${frontendSource}/${file}`,
+        specifier,
+      ).join("\n"),
+    ).toContain(
+      `primitive UI dependency ${specifier} must use the selected Radix base inside components/ui`,
+    );
+  },
+);
 
 function frontendBoundaryErrors(sources) {
   const root = mkdtempSync(join(tmpdir(), "home-os-frontend-boundary-"));
@@ -63,6 +108,285 @@ function frontendBoundaryErrors(sources) {
     rmSync(root, { recursive: true, force: true });
   }
 }
+
+it("enforces primitive ownership in the workspace architecture graph", () => {
+  const manifest = JSON.stringify({
+    name: "@home-os/web",
+    dependencies: { "@radix-ui/react-slot": "1.0.0" },
+  });
+  const accepted = frontendBoundaryErrors({
+    "apps/web/package.json": manifest,
+    "apps/web/src/components/ui/button.tsx":
+      'import { Slot } from "@radix-ui/react-slot";\nexport { Slot };\n',
+  });
+  expect(accepted).toBe("");
+
+  const rejected = frontendBoundaryErrors({
+    "apps/web/package.json": manifest,
+    "apps/web/src/features/identity/control.tsx":
+      'import { Slot } from "@radix-ui/react-slot";\nexport { Slot };\n',
+  });
+  expect(rejected).toContain(
+    "primitive UI dependency @radix-ui/react-slot must use the selected Radix base inside components/ui",
+  );
+});
+
+it("accepts a server-passed action reference through the feature public entry", () => {
+  expect(
+    frontendBoundaryErrors({
+      "apps/web/src/app/page.tsx":
+        'import { updateAction } from "@/features/profile";\nimport { UpdateForm } from "./update-form";\nexport function Page() { return <UpdateForm action={updateAction} />; }\n',
+      "apps/web/src/app/update-form.tsx":
+        '"use client";\nexport function UpdateForm({ action }: { action: Function }) { return <form action={action as never} />; }\n',
+      "apps/web/src/features/profile/index.ts":
+        'export { updateAction } from "./actions/update.action";\n',
+      "apps/web/src/features/profile/contracts.ts":
+        "export type Result = { ok: boolean };\n",
+      "apps/web/src/features/profile/actions/update.action.ts":
+        '"use server";\nexport async function updateAction() { return { ok: true }; }\n',
+    }),
+  ).toBe("");
+});
+
+it("rejects client imports of Server Actions through public or aliased barrels", () => {
+  const errors = frontendBoundaryErrors({
+    "apps/web/src/app/client-form.tsx":
+      '"use client";\nimport { updateAction } from "@/features/profile";\nexport function ClientForm() { return updateAction(); }\n',
+    "apps/web/src/features/profile/index.ts":
+      'export { updateAction } from "./actions/update.action";\n',
+    "apps/web/src/features/profile/actions/update.action.ts":
+      '"use server";\nexport async function updateAction() { return { ok: true }; }\n',
+  });
+  expect(errors).toContain(
+    "client dependency closure must receive Server Action references through Server Component composition",
+  );
+});
+
+it("separates type-only contract ownership from browser runtime closure", () => {
+  const valid = frontendBoundaryErrors({
+    "apps/web/src/features/profile/components/form.tsx":
+      '"use client";\nimport type { ProfileFormState } from "../contracts";\nexport function Form(_: ProfileFormState) { return null; }\n',
+    "apps/web/src/features/profile/contracts.ts":
+      "export type ProfileFormState = { ok: boolean };\n",
+  });
+  expect(valid).toBe("");
+
+  const invalid = frontendBoundaryErrors({
+    "apps/web/src/features/profile/components/form.tsx":
+      '"use client";\nimport type { ProfileData } from "@/server/profile/composition";\nexport function Form(_: ProfileData) { return null; }\n',
+    "apps/web/src/server/profile/composition.ts":
+      "export type ProfileData = { name: string };\n",
+  });
+  expect(invalid).toContain(
+    "Client Component type import reaches a server-only or private runtime module",
+  );
+  expect(invalid).not.toContain("browser closure reaches server-only source");
+});
+
+it("rejects invalid Server Action module exports", () => {
+  expect(
+    frontendBoundaryErrors({
+      "apps/web/src/features/profile/actions/update.action.ts":
+        '"use server";\nexport const label = "invalid";\nexport async function updateAction() {}\n',
+    }),
+  ).toContain(
+    "Server Action modules may export only named async functions and type-only declarations",
+  );
+});
+
+it("rejects runtime re-exports from Server Action modules", () => {
+  expect(
+    frontendBoundaryErrors({
+      "apps/web/src/features/profile/actions/update.action.ts":
+        '"use server";\nexport { updateAction } from "./implementation";\n',
+      "apps/web/src/features/profile/actions/implementation.ts":
+        "export async function updateAction() {}\n",
+    }),
+  ).toContain(
+    "Server Action modules may export only named async functions and type-only declarations",
+  );
+});
+
+it("allows type-only contract re-exports from Server Action modules", () => {
+  expect(
+    frontendBoundaryErrors({
+      "apps/web/src/features/profile/actions/update.action.ts":
+        '"use server";\nexport type { Result } from "../contracts";\nexport async function updateAction() {}\n',
+      "apps/web/src/features/profile/contracts.ts":
+        "export type Result = { ok: boolean };\n",
+    }),
+  ).toBe("");
+});
+
+it("rejects a Server Action directive placed after imports", () => {
+  expect(
+    frontendBoundaryErrors({
+      "apps/web/src/features/profile/actions/update.action.ts":
+        'import { save } from "../../server";\n"use server";\nexport async function updateAction() { return save(); }\n',
+      "apps/web/src/features/server.ts": "export function save() {}\n",
+    }),
+  ).toContain(
+    'dedicated Server Action modules must begin with the exact top-level "use server" directive',
+  );
+});
+
+it("accepts named async function and async const Server Action exports", () => {
+  expect(
+    frontendBoundaryErrors({
+      "apps/web/src/features/profile/actions/update.action.ts":
+        '"use server";\nexport async function updateAction() {}\nexport const removeAction = async () => {};\n',
+    }),
+  ).toBe("");
+});
+
+it("rejects a mixed client and server action module", () => {
+  expect(
+    frontendBoundaryErrors({
+      "apps/web/src/features/profile/actions/update.action.ts":
+        '"use server";\n"use client";\nexport async function updateAction() {}\n',
+    }),
+  ).toContain(
+    'Server Action modules cannot also declare the "use client" directive',
+  );
+});
+
+it("keeps Server Action dependency closures away from migration administration", () => {
+  const errors = frontendBoundaryErrors({
+    "apps/web/package.json": JSON.stringify({
+      name: "@home-os/web",
+      dependencies: { "@home-os/database": "workspace:*" },
+    }),
+    "apps/web/src/features/profile/actions/update.action.ts":
+      '"use server";\nimport { migrate } from "@home-os/database";\nexport async function updateAction() { return migrate(); }\n',
+    "packages/database/package.json": JSON.stringify({
+      name: "@home-os/database",
+      exports: { ".": "./src/index.ts" },
+    }),
+    "packages/database/src/index.ts": 'export { migrate } from "./migrate";\n',
+    "packages/database/src/migrate.ts": "export function migrate() {}\n",
+  });
+  expect(errors).toContain(
+    "runtime closure reaches administrative database code",
+  );
+});
+
+it("allows global and feedback components to compose shared patterns", () => {
+  expect(
+    frontendBoundaryErrors({
+      "apps/web/src/components/layout/shell.tsx":
+        'import "../patterns/empty-state";\nexport {};\n',
+      "apps/web/src/components/patterns/empty-state.tsx":
+        'import "../ui/button";\nexport {};\n',
+      "apps/web/src/components/ui/button.tsx": "export {};\n",
+    }),
+  ).toBe("");
+});
+
+it.each([
+  ["ui/button.tsx", "../../hooks/use-density", "hooks/use-density.ts"],
+  [
+    "patterns/empty-state.tsx",
+    "../../providers/feedback",
+    "providers/feedback.ts",
+  ],
+])(
+  "rejects shared behavior dependencies from %s",
+  (source, target, targetFile) => {
+    expect(
+      frontendBoundaryErrors({
+        [`apps/web/src/components/${source}`]: `import "${target}";\nexport {}`,
+        [`apps/web/src/${targetFile}`]: "export {}",
+      }),
+    ).toContain(
+      "UI primitives and patterns cannot depend on shared hooks or providers",
+    );
+  },
+);
+
+it("allows global shell composition to consume shared hooks and providers", () => {
+  expect(
+    frontendBoundaryErrors({
+      "apps/web/src/components/layout/navigation.tsx":
+        'import "../../hooks/use-route-state";\nimport "../../providers/clerk";\nexport {}',
+      "apps/web/src/hooks/use-route-state.ts": "export {}",
+      "apps/web/src/providers/clerk.ts": "export {}",
+    }),
+  ).toBe("");
+});
+
+it("rejects overlapping global component namespaces", () => {
+  expect(
+    frontendBoundaryErrors({
+      "apps/web/src/app/(public)/page.tsx":
+        'import { Header } from "@/components/global/header";\nexport function Page() { return <Header />; }\n',
+      "apps/web/src/components/global/header.tsx":
+        'import { Button } from "../ui/button";\nexport function Header() { return <Button />; }\n',
+      "apps/web/src/components/ui/button.tsx": "export function Button() {}\n",
+    }),
+  ).toContain(
+    "shared components must use the canonical ui, patterns, layout, or feedback layer",
+  );
+});
+
+it.each([
+  ["layout/shell.tsx", "../feedback/error-state", "feedback/error-state.tsx"],
+  ["feedback/error-state.tsx", "../layout/shell", "layout/shell.tsx"],
+])(
+  "rejects dependencies between global and feedback layers (%s)",
+  (source, target, targetFile) => {
+    expect(
+      frontendBoundaryErrors({
+        [`apps/web/src/components/${source}`]: `import "${target}";\nexport {};\n`,
+        [`apps/web/src/components/${targetFile}`]: "export {};\n",
+      }),
+    ).toContain(
+      "global components and feedback may depend only on primitives and patterns",
+    );
+  },
+);
+
+it("rejects server composition importing feature modules", () => {
+  expect(
+    frontendBoundaryErrors({
+      "apps/web/src/server/identity/profile.ts":
+        'import "../../features/identity/index";\nexport {};\n',
+      "apps/web/src/features/identity/index.ts": "export {};\n",
+    }),
+  ).toContain(
+    "server composition cannot depend on routes, features, or presentation modules",
+  );
+});
+
+it("rejects features importing domain packages directly", () => {
+  expect(
+    frontendBoundaryErrors({
+      "apps/web/package.json": JSON.stringify({
+        name: "@home-os/web",
+        dependencies: { "@home-os/core": "workspace:*" },
+      }),
+      "apps/web/src/features/identity/actions/update.action.ts":
+        '"use server";\nimport type { ApplicationUser } from "@home-os/core";\nexport async function updateAction() { return null as ApplicationUser | null; }\n',
+      "packages/core/package.json": JSON.stringify({
+        name: "@home-os/core",
+        exports: { ".": "./src/index.ts" },
+      }),
+      "packages/core/src/index.ts": "export interface ApplicationUser {}\n",
+    }),
+  ).toContain(
+    "feature modules must use authorized server composition instead of importing domain or infrastructure packages directly",
+  );
+});
+
+it("allows feature-owned Server Actions to use server composition", () => {
+  expect(
+    frontendBoundaryErrors({
+      "apps/web/src/features/identity/actions/update.action.ts":
+        '"use server";\nimport { save } from "@/server/identity/update";\nexport async function updateAction() { return save(); }\n',
+      "apps/web/src/server/identity/update.ts":
+        "export async function save() { return { ok: true }; }\n",
+    }),
+  ).toBe("");
+});
 
 it("accepts declared workspace imports through exported paths", () => {
   expect(validateImport("@home-os/database", source, web, workspaces)).toEqual(
@@ -649,7 +973,7 @@ it("enforces the UI primitive and server composition layers", () => {
     "UI primitives cannot depend on higher component layers",
   );
   expect(errors).toContain(
-    "server composition cannot depend on routes or presentation modules",
+    "server composition cannot depend on routes, features, or presentation modules",
   );
 });
 

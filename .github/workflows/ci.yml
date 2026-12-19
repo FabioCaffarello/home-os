@@ -53,9 +53,9 @@ jobs:
           GITLEAKS_BIN: ${{ runner.temp }}/gitleaks
         run: node tooling/security/gitleaks.mjs
       - uses: ./.github/actions/setup-project
+      - run: pnpm exec playwright install --with-deps chromium
       - run: make check
       - run: make audit
-      - run: pnpm exec playwright install --with-deps chromium
       - run: make test-e2e
       - run: make db-migrate && make db-migrate && make db-status
         env:
