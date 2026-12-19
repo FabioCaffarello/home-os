@@ -1,8 +1,8 @@
-import { auth, currentUser } from "@clerk/nextjs/server";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Button } from "@/components/ui/button";
-import { authorizeAppSession } from "@/server/identity/session-handler";
+import { AccountCard } from "@/features/identity/server";
+import { loadProtectedAccount } from "@/server/identity/protected-account";
 
 export const dynamic = "force-dynamic";
 
@@ -46,32 +46,12 @@ function AccessDenied() {
 }
 
 export default async function ProtectedHomePage() {
-  if (
-    !process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY ||
-    !process.env.CLERK_SECRET_KEY
-  ) {
-    return <AccessUnavailable />;
-  }
-
-  const session = await auth.protect();
-
-  const authorization = await authorizeAppSession(session);
-  if (authorization.status === "unauthenticated") {
+  const result = await loadProtectedAccount();
+  if (result.status === "unauthenticated") {
     redirect("/sign-in?redirect_url=%2Fapp");
   }
-  if (authorization.status === "forbidden") return <AccessDenied />;
-  if (authorization.status === "unavailable") return <AccessUnavailable />;
-
-  let user: Awaited<ReturnType<typeof currentUser>>;
-  try {
-    user = await currentUser();
-  } catch {
-    return <AccessUnavailable />;
-  }
-  if (!user) return <AccessUnavailable />;
-
-  const name = user.fullName || "Sua conta";
-  const email = user.primaryEmailAddress?.emailAddress;
+  if (result.status === "forbidden") return <AccessDenied />;
+  if (result.status === "unavailable") return <AccessUnavailable />;
 
   return (
     <section aria-labelledby="welcome-title" className="max-w-3xl">
@@ -85,14 +65,7 @@ export default async function ProtectedHomePage() {
       <p className="mt-3 max-w-2xl text-muted-foreground">
         Seu espaço privado está pronto para evoluir com cuidado.
       </p>
-      <div className="mt-8 rounded-xl border border-border bg-card p-6 shadow-sm sm:p-8">
-        <h2 className="text-lg font-semibold">Sua conta</h2>
-        <p className="mt-4 text-xl font-medium">{name}</p>
-        {email ? <p className="mt-1 text-muted-foreground">{email}</p> : null}
-        <p className="mt-5 text-sm text-muted-foreground">
-          Perfil gerenciado pela sua conta de identidade.
-        </p>
-      </div>
+      <AccountCard {...result.profile} />
     </section>
   );
 }

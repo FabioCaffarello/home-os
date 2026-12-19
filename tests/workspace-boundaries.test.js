@@ -37,7 +37,10 @@ const workspaces = new Map([
 function frontendBoundaryErrors(sources) {
   const root = mkdtempSync(join(tmpdir(), "home-os-frontend-boundary-"));
   const files = {
-    "apps/web/package.json": JSON.stringify({ name: "@home-os/web" }),
+    "apps/web/package.json": JSON.stringify({
+      name: "@home-os/web",
+      dependencies: { "server-only": "0.0.1" },
+    }),
     "apps/web/tsconfig.json": JSON.stringify({
       compilerOptions: {
         baseUrl: ".",
@@ -488,6 +491,55 @@ it("allows a route to import a feature public entry and shared UI", () => {
   ).toBe("");
 });
 
+it("allows separate server-only feature presentation and client entries", () => {
+  expect(
+    frontendBoundaryErrors({
+      "apps/web/src/app/(protected)/app/page.tsx":
+        'import { AccountCard } from "@/features/identity/server";\n',
+      "apps/web/src/app/(protected)/app/layout.tsx":
+        'import { SignOutControl } from "@/features/identity";\n',
+      "apps/web/src/features/identity/index.ts":
+        '"use client";\nexport { SignOutControl } from "./components/sign-out-control";\n',
+      "apps/web/src/features/identity/server.ts":
+        'import "server-only";\nexport { AccountCard } from "./components/account-card";\n',
+      "apps/web/src/features/identity/components/sign-out-control.tsx":
+        '"use client";\nexport function SignOutControl() {}\n',
+      "apps/web/src/features/identity/components/account-card.tsx":
+        "export function AccountCard() {}\n",
+    }),
+  ).toBe("");
+});
+
+it("rejects client feature entries importing server-only feature entries", () => {
+  const errors = frontendBoundaryErrors({
+    "apps/web/src/app/page.tsx":
+      'import { SignOutControl } from "@/features/identity";\n',
+    "apps/web/src/features/identity/index.ts":
+      '"use client";\nexport { SignOutControl } from "./components/sign-out-control";\nimport "./server";\n',
+    "apps/web/src/features/identity/server.ts":
+      'import "server-only";\nexport const secret = true;\n',
+    "apps/web/src/features/identity/components/sign-out-control.tsx":
+      '"use client";\nexport function SignOutControl() {}\n',
+  });
+
+  expect(errors).toContain(
+    "browser closure imports server-only module server-only",
+  );
+});
+
+it("requires server feature public entries to declare the server-only marker", () => {
+  const errors = frontendBoundaryErrors({
+    "apps/web/src/app/page.tsx":
+      'import { AccountCard } from "@/features/identity/server";\n',
+    "apps/web/src/features/identity/server.ts":
+      "export function AccountCard() {}\n",
+  });
+
+  expect(errors).toContain(
+    "apps/web/src/features/identity/server.ts: server feature public entry must import server-only",
+  );
+});
+
 it("allows features to compose shared primitives, patterns, and feedback", () => {
   expect(
     frontendBoundaryErrors({
@@ -524,7 +576,7 @@ it("rejects routes importing private feature modules through aliases", () => {
     "apps/web/src/features/profile/internal.ts": "export const profile = {};\n",
   });
   expect(errors).toContain(
-    "routes must import a feature through its public index",
+    "routes must import a feature through a public entry",
   );
 });
 
@@ -537,7 +589,7 @@ it("rejects private feature imports through dynamic imports and re-exports", () 
     "apps/web/src/features/profile/client/internal.ts": "export {};\n",
   });
   expect(errors).toContain(
-    "routes must import a feature through its public index",
+    "routes must import a feature through a public entry",
   );
 });
 

@@ -1,5 +1,5 @@
 import { Suspense } from "react";
-import { SignOutControl } from "@/components/layout/sign-out-control";
+import { SignOutControl } from "@/features/identity";
 
 export const dynamic = "force-dynamic";
 
