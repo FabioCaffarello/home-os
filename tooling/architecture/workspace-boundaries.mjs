@@ -26,6 +26,20 @@ const approvedKernelDependencies = new Map([
   ],
   ["zod", (sourceFile) => /[\\/]src[\\/]infra[\\/]/.test(sourceFile)],
 ]);
+const primitiveUiPackages = [
+  /^@radix-ui\//,
+  /^@base-ui\//,
+  /^@headlessui\//,
+  /^@ariakit\/react(?:\/|$)/,
+  /^@react-aria\//,
+  /^react-aria-components$/,
+];
+const frontendComponentLayers = new Set([
+  "ui",
+  "patterns",
+  "layout",
+  "feedback",
+]);
 
 function sourceFiles(folder) {
   if (!existsSync(folder)) return [];
@@ -202,6 +216,15 @@ function validateFrontendBoundary(sourceRoot, sourceFile, targetFile) {
   const targetPath = relative(sourceRoot, targetFile);
   const fail = (message) => [`${sourcePath}: ${message} ${targetPath}`];
 
+  if (
+    (source.kind === "component" &&
+      !frontendComponentLayers.has(source.layer)) ||
+    (target.kind === "component" && !frontendComponentLayers.has(target.layer))
+  )
+    return fail(
+      "shared components must use the canonical ui, patterns, layout, or feedback layer:",
+    );
+
   if (source.kind === "app") {
     if (target.kind === "app") {
       const sameRoute =
@@ -248,11 +271,26 @@ function validateFrontendBoundary(sourceRoot, sourceFile, targetFile) {
     )
       return fail("UI primitives cannot depend on higher component layers:");
     if (
+      ["ui", "patterns"].includes(source.layer) &&
+      ["hooks", "providers"].includes(target.kind)
+    )
+      return fail(
+        "UI primitives and patterns cannot depend on shared hooks or providers:",
+      );
+    if (
       source.layer === "patterns" &&
       target.kind === "component" &&
       !["ui", "patterns"].includes(target.layer)
     )
       return fail("UI patterns may depend only on primitives and patterns:");
+    if (
+      ["layout", "feedback"].includes(source.layer) &&
+      target.kind === "component" &&
+      !["ui", "patterns"].includes(target.layer)
+    )
+      return fail(
+        "global components and feedback may depend only on primitives and patterns:",
+      );
     return [];
   }
 
@@ -273,15 +311,46 @@ function validateFrontendBoundary(sourceRoot, sourceFile, targetFile) {
   }
 
   if (source.kind === "server") {
-    if (["app", "component", "hooks", "providers"].includes(target.kind))
+    if (
+      ["app", "feature", "component", "hooks", "providers"].includes(
+        target.kind,
+      )
+    )
       return fail(
-        "server composition cannot depend on routes or presentation modules:",
+        "server composition cannot depend on routes, features, or presentation modules:",
       );
   }
   return [];
 }
 
+export function validateFrontendExternalBoundary(
+  sourceRoot,
+  sourceFile,
+  specifier,
+) {
+  const source = frontendModule(sourceRoot, sourceFile);
+  if (!primitiveUiPackages.some((pattern) => pattern.test(specifier)))
+    return [];
+  if (
+    source?.kind === "component" &&
+    source.layer === "ui" &&
+    specifier.startsWith("@radix-ui/")
+  )
+    return [];
+  return [
+    `${relative(sourceRoot, sourceFile)}: primitive UI dependency ${specifier} must use the selected Radix base inside components/ui`,
+  ];
+}
+
 function validateFrontendWorkspaceBoundary(sourceRoot, sourceFile, specifier) {
+  const source = frontendModule(sourceRoot, sourceFile);
+  if (
+    source?.kind === "feature" &&
+    /^@home-os\/(?:core|kernel|database|object-storage)(?:\/|$)/.test(specifier)
+  )
+    return [
+      "feature modules must use authorized server composition instead of importing domain or infrastructure packages directly",
+    ];
   if (
     isInside(resolve(sourceRoot, "app"), sourceFile) &&
     [
@@ -318,15 +387,18 @@ function runtimeClosureErrors(
     visited.add(file);
     const owner = workspaceAt(file, workspaces);
     if (!owner) continue;
+    if (browser && hasTopLevelDirective(file, "use server"))
+      errors.add(
+        `${relative(root, file)}: client dependency closure must receive Server Action references through Server Component composition`,
+      );
     if (browser && hasPrivateEnvironmentAccess(file))
       errors.add(
         `${relative(root, file)}: browser closure accesses private environment variables`,
       );
-    const imports = ts.preProcessFile(
-      readFileSync(file, "utf8"),
-      true,
-      true,
-    ).importedFiles;
+    const typeOnlyImports = typeOnlyImportSpecifiers(file);
+    const imports = ts
+      .preProcessFile(readFileSync(file, "utf8"), true, true)
+      .importedFiles.filter(({ fileName }) => !typeOnlyImports.get(fileName));
     for (const { fileName } of imports) {
       if (forbiddenImports.some((pattern) => pattern.test(fileName)))
         errors.add(
@@ -407,6 +479,239 @@ function hasPrivateEnvironmentAccess(file) {
   }
   visit(source);
   return invalid;
+}
+
+function hasTopLevelDirective(file, directive) {
+  const source = ts.createSourceFile(
+    file,
+    readFileSync(file, "utf8"),
+    ts.ScriptTarget.Latest,
+    true,
+  );
+  for (const statement of source.statements) {
+    if (
+      !ts.isExpressionStatement(statement) ||
+      !ts.isStringLiteral(statement.expression)
+    )
+      break;
+    if (statement.expression.text === directive) return true;
+  }
+  return false;
+}
+
+function validateServerActionModule(sourceRoot, file) {
+  const source = ts.createSourceFile(
+    file,
+    readFileSync(file, "utf8"),
+    ts.ScriptTarget.Latest,
+    true,
+  );
+  const path = relative(sourceRoot, file).split(sep);
+  const errors = [];
+  const location = relative(sourceRoot, file);
+  const hasActionPath =
+    path.length === 4 &&
+    path[0] === "features" &&
+    path[2] === "actions" &&
+    /^[a-z0-9-]+\.action\.ts$/.test(path[3]);
+  const hasDirective = hasTopLevelDirective(file, "use server");
+  if (!hasActionPath && !hasDirective) return [];
+
+  if (!hasActionPath)
+    errors.push(
+      `${location}: Server Action modules must be feature-owned actions/<operation>.action.ts files`,
+    );
+  if (hasActionPath && !hasDirective)
+    errors.push(
+      `${location}: dedicated Server Action modules must begin with the exact top-level "use server" directive`,
+    );
+  if (hasActionPath && hasTopLevelDirective(file, "use client"))
+    errors.push(
+      `${location}: Server Action modules cannot also declare the "use client" directive`,
+    );
+
+  for (const statement of source.statements) {
+    if (
+      ts.isFunctionDeclaration(statement) &&
+      statement.modifiers?.some(
+        (modifier) => modifier.kind === ts.SyntaxKind.ExportKeyword,
+      )
+    ) {
+      const isAsync = statement.modifiers.some(
+        (modifier) => modifier.kind === ts.SyntaxKind.AsyncKeyword,
+      );
+      const isDefault = statement.modifiers.some(
+        (modifier) => modifier.kind === ts.SyntaxKind.DefaultKeyword,
+      );
+      if (!isAsync || isDefault)
+        errors.push(
+          `${location}: Server Action modules may export only named async functions and type-only declarations`,
+        );
+      continue;
+    }
+    if (
+      ts.isVariableStatement(statement) &&
+      statement.modifiers?.some(
+        (modifier) => modifier.kind === ts.SyntaxKind.ExportKeyword,
+      )
+    ) {
+      const isConst =
+        (statement.declarationList.flags & ts.NodeFlags.Const) !== 0;
+      const exportsAsyncFunctions =
+        statement.declarationList.declarations.length > 0 &&
+        statement.declarationList.declarations.every((declaration) => {
+          const initializer = declaration.initializer;
+          return (
+            ts.isIdentifier(declaration.name) &&
+            initializer &&
+            (ts.isArrowFunction(initializer) ||
+              ts.isFunctionExpression(initializer)) &&
+            initializer.modifiers?.some(
+              (modifier) => modifier.kind === ts.SyntaxKind.AsyncKeyword,
+            )
+          );
+        });
+      if (!isConst || !exportsAsyncFunctions)
+        errors.push(
+          `${location}: Server Action modules may export only named async functions and type-only declarations`,
+        );
+      continue;
+    }
+    if (ts.isExportDeclaration(statement)) {
+      if (statement.isTypeOnly) continue;
+      errors.push(
+        `${location}: Server Action modules may export only named async functions and type-only declarations`,
+      );
+      continue;
+    }
+    if (
+      ts.isInterfaceDeclaration(statement) &&
+      statement.modifiers?.some(
+        (modifier) => modifier.kind === ts.SyntaxKind.ExportKeyword,
+      )
+    )
+      continue;
+    if (
+      ts.isTypeAliasDeclaration(statement) &&
+      statement.modifiers?.some(
+        (modifier) => modifier.kind === ts.SyntaxKind.ExportKeyword,
+      )
+    )
+      continue;
+    if (
+      ts.isImportDeclaration(statement) ||
+      ts.isImportEqualsDeclaration(statement) ||
+      ts.isExpressionStatement(statement) ||
+      ts.isFunctionDeclaration(statement) ||
+      ts.isInterfaceDeclaration(statement) ||
+      ts.isTypeAliasDeclaration(statement)
+    )
+      continue;
+    if (
+      ts.isExportAssignment(statement) ||
+      (ts.canHaveModifiers(statement) &&
+        ts
+          .getModifiers(statement)
+          ?.some((modifier) => modifier.kind === ts.SyntaxKind.ExportKeyword))
+    )
+      errors.push(
+        `${location}: Server Action modules may export only named async functions and type-only declarations`,
+      );
+  }
+  return errors;
+}
+
+function typeOnlyImportSpecifiers(file) {
+  const source = ts.createSourceFile(
+    file,
+    readFileSync(file, "utf8"),
+    ts.ScriptTarget.Latest,
+    true,
+  );
+  const imports = new Map();
+  const record = (specifier, typeOnly) => {
+    if (typeof specifier !== "string") return;
+    imports.set(specifier, (imports.get(specifier) ?? true) && typeOnly);
+  };
+
+  for (const statement of source.statements) {
+    if (ts.isImportDeclaration(statement)) {
+      const clause = statement.importClause;
+      const typeOnly = clause
+        ? clause.isTypeOnly ||
+          (!clause.name &&
+            clause.namedBindings &&
+            ts.isNamedImports(clause.namedBindings) &&
+            clause.namedBindings.elements.length > 0 &&
+            clause.namedBindings.elements.every(
+              (element) => element.isTypeOnly,
+            ))
+        : false;
+      record(
+        ts.isStringLiteral(statement.moduleSpecifier)
+          ? statement.moduleSpecifier.text
+          : undefined,
+        typeOnly,
+      );
+    } else if (ts.isExportDeclaration(statement)) {
+      const typeOnly =
+        statement.isTypeOnly ||
+        (statement.exportClause &&
+          ts.isNamedExports(statement.exportClause) &&
+          statement.exportClause.elements.length > 0 &&
+          statement.exportClause.elements.every(
+            (element) => element.isTypeOnly,
+          ));
+      record(
+        statement.moduleSpecifier &&
+          ts.isStringLiteral(statement.moduleSpecifier)
+          ? statement.moduleSpecifier.text
+          : undefined,
+        Boolean(typeOnly),
+      );
+    } else if (ts.isImportEqualsDeclaration(statement)) {
+      const reference = statement.moduleReference;
+      record(
+        ts.isExternalModuleReference(reference) &&
+          reference.expression &&
+          ts.isStringLiteral(reference.expression)
+          ? reference.expression.text
+          : undefined,
+        statement.isTypeOnly,
+      );
+    }
+  }
+  return imports;
+}
+
+function validateFrontendTypeBoundary(
+  sourceRoot,
+  sourceFile,
+  specifier,
+  targetFile,
+) {
+  if (!isClientComponent(sourceFile)) return [];
+  const target = targetFile
+    ? frontendModule(sourceRoot, targetFile)
+    : undefined;
+  const privateWorkspace =
+    /^@home-os\/(?:core|kernel|database|object-storage)(?:\/|$)/.test(
+      specifier,
+    );
+  const privateServerPackage =
+    specifier === "server-only" ||
+    /^@clerk\/nextjs\/server(?:\/|$)/.test(specifier) ||
+    /^next\/(?:headers|server)(?:\/|$)/.test(specifier);
+  if (
+    target?.kind === "server" ||
+    (targetFile && hasTopLevelDirective(targetFile, "use server")) ||
+    privateWorkspace ||
+    privateServerPackage
+  )
+    return [
+      `${relative(sourceRoot, sourceFile)}: Client Component type import reaches a server-only or private runtime module: ${specifier}`,
+    ];
+  return [];
 }
 
 function isClientComponent(file) {
@@ -539,6 +844,9 @@ export function checkWorkspaceBoundaries(root) {
 
   for (const workspace of workspaces.values()) {
     for (const file of sourceFiles(workspace.source)) {
+      if (workspace.name === "@home-os/web")
+        errors.push(...validateServerActionModule(workspace.source, file));
+      const typeOnlyImports = typeOnlyImportSpecifiers(file);
       const imports = ts.preProcessFile(
         readFileSync(file, "utf8"),
         true,
@@ -546,6 +854,26 @@ export function checkWorkspaceBoundaries(root) {
       ).importedFiles;
       for (const { fileName } of imports) {
         if (workspace.name === "@home-os/web") {
+          if (typeOnlyImports.get(fileName)) {
+            const alias = resolveWebAlias(fileName, file);
+            const packageTarget = workspaceImport(fileName, workspaces);
+            const targetFile = fileName.startsWith(".")
+              ? resolveFile(resolve(dirname(file), fileName))
+              : alias.matched
+                ? alias.file
+                : packageTarget?.file;
+            errors.push(
+              ...validateFrontendTypeBoundary(
+                web.source,
+                file,
+                fileName,
+                targetFile,
+              ).map((message) => `${relative(root, file)}: ${message}`),
+            );
+          }
+          errors.push(
+            ...validateFrontendExternalBoundary(web.source, file, fileName),
+          );
           errors.push(
             ...validateFrontendWorkspaceBoundary(
               web.source,

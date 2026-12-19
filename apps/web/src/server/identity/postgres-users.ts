@@ -3,7 +3,7 @@ import {
   IdentitySubject,
   type ApplicationUserRepository,
 } from "@home-os/core";
-import { openDatabase } from "@home-os/database";
+import type { openDatabase } from "@home-os/database";
 import { Uuid } from "@home-os/kernel";
 import { sql } from "drizzle-orm";
 
