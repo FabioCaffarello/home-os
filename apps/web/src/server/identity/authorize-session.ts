@@ -1,12 +1,13 @@
 import {
+  type ApplicationUserRepository,
+  type AuthenticatedPrincipal,
   authorizeApplicationUser,
   IdentitySubject,
-  type ApplicationUserRepository,
 } from "@home-os/core";
 
 type Store = { users: ApplicationUserRepository; close(): Promise<void> };
 export type SessionResult =
-  | { status: "authorized" }
+  | { status: "authorized"; principal: AuthenticatedPrincipal }
   | { status: "unauthenticated" }
   | { status: "forbidden" }
   | { status: "unavailable" };
@@ -39,7 +40,9 @@ export async function authorizeSession(
         parsed.value,
         store.users,
       );
-      return { status: authorization.ok ? "authorized" : "forbidden" };
+      return authorization.ok
+        ? { status: "authorized", principal: authorization.value }
+        : { status: "forbidden" };
     } finally {
       await store.close();
     }

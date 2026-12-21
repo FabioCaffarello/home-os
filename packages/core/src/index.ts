@@ -1,10 +1,25 @@
+export type {
+  CreateHouseholdError,
+  HouseholdAccess,
+  HouseholdResolution,
+  HouseholdRepository,
+  HouseholdRole,
+  InvalidHouseholdName,
+} from "./household";
 export {
-  ApplicationUser,
-  IdentitySubject,
-  authorizeApplicationUser,
-} from "./identity";
+  CreateHousehold,
+  GetMyHousehold,
+  Household,
+  HouseholdMembership,
+  HouseholdName,
+} from "./household";
 export type {
   ApplicationUserRepository,
-  AuthorizationDenied,
   AuthenticatedPrincipal,
+  AuthorizationDenied,
+} from "./identity";
+export {
+  ApplicationUser,
+  authorizeApplicationUser,
+  IdentitySubject,
 } from "./identity";

@@ -16,7 +16,31 @@ Use `make db-status TARGET=local` for read-only local state and `make db-migrate
 
 The baseline migration is immutable. New migrations follow Drizzle's ordered journal and snapshots. The runner checks the complete artifact set and hashes, holds a PostgreSQL advisory lock through application and verifies history afterward. It does not automatically retry, reverse DDL or recover a partial non-transactional change. After a lost connection or failure, inspect status and effective schema before retrying. Keep migrations backward-compatible with the Worker version that may still be serving during deployment propagation.
 
-After applying a migration that adds runtime-readable tables, apply and verify the narrow runtime grants as the migrator. Runtime receives only required `SELECT` grants; it never owns schema objects, performs DDL or reads migration history. Do not add broad default privileges. Account allowlist changes are operator-only and should be separately auditable.
+After applying a migration that adds runtime-accessible tables, apply and verify narrow table and operation grants as the migrator. The runtime role never owns schema objects, performs DDL or reads migration history. Do not add broad default privileges. Account allowlist changes are operator-only and should be separately auditable.
+
+### Household deployment acceptance
+
+The local Household migration is a versioned artifact and is not applied remotely by repository work. Before any deployment that stores household data:
+
+1. Review the exact migration journal, ownership, foreign keys, role checks, request-key uniqueness, and atomic retry behavior against an isolated PostgreSQL database.
+2. Accept backup scope, retention, recovery point objective, recovery time objective, and a successful restore into an isolated target.
+3. Apply the reviewed migration explicitly with the migrator under the existing target-verification procedure.
+4. Provision runtime access through the approved role script and verify `SELECT, INSERT` only on `household`, `household_membership` and `household_onboarding`; `application_user` remains `SELECT` only. Verify runtime has no update/delete, DDL, or migration-history access.
+5. Use the operator account workflow to create/verify Clerk identities and active local `application_user` rows. Attach a second account only through the controlled administrative provisioning procedure after confirming its local user ID and intended household. Do not match email addresses or grant the Worker role broad membership administration.
+6. Verify schema status, exact effective privileges, private/no-store responses, account and household isolation, atomic creation, replay behavior, failure recovery, and the local Worker route before considering provider acceptance.
+
+These steps are a future operational acceptance plan. They do not authorize production migration, production grants, provider changes, or deployment.
+
+The repository includes `pnpm household:provision-local`, a bounded operator tool that only accepts an isolated local PostgreSQL 18 test database and the local administrative role. It reads one JSON line from standard input containing a stable Clerk subject already present as an active local account, a household UUID, and an explicit membership role. The operation is advisory-lock serialized, idempotent for an existing same-role membership, preserves the selected household, and emits no account or household identifiers. Use synthetic identities only. There is no production provisioning command; a future production workflow must be explicitly reviewed and separately authorized. Household selection changes, membership removal, role changes and ownership transfer are separate administrative use cases and require a deliberate authorization model and narrowly scoped permissions; they are not included in this tool or the Worker runtime grants.
+
+### Household release and recovery checklist
+
+- Accept and record retention, recovery point objective, and recovery time objective before real Household data is stored. Current provider backup policy and retention have not been independently verified here.
+- Produce a backup from an approved source and restore it into a newly created isolated target. Verify migration history, ownership, role grants, row counts and synthetic household/membership integrity without restoring over the source.
+- Confirm the migration is compatible with the Worker version that may still serve during propagation. Apply versioned migrations first, verify the exact schema, then apply and verify narrow runtime grants, then deploy the compatible Worker.
+- Verify application revision, direct protected navigation, authorized account and household isolation, creation/replay behavior, and service failure state after deployment.
+- Application rollback does not reverse a migration. If the new Worker must be rolled back, keep the additive schema and compatible grants unless an independently reviewed recovery plan says otherwise. Use a forward fix for schema/data issues; restore only into an isolated target for diagnosis or under an explicitly authorized recovery operation.
+- Keep sanitized command status, migration checksum, effective privileges and restore evidence. Do not place IDs, personal data, connection details or raw database output in Jira or Git.
 
 Deploy only after migration compatibility, runtime grants, exact-revision CI, public-origin behavior, Clerk configuration and post-deploy smoke acceptance are verified. A green build does not authorize a migration or prove provider state. Cloudflare can serve multiple Worker versions during edge propagation, so revision checks allow bounded convergence and still fail if the expected revision does not appear.
 

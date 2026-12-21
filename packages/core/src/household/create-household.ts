@@ -1,0 +1,50 @@
+import type { Result } from "@home-os/kernel";
+import { Uuid as UuidValue } from "@home-os/kernel";
+import type { AuthenticatedPrincipal } from "../identity/application-user.repository";
+import { Household } from "./household";
+import type { HouseholdRepository } from "./household.repository";
+import { HouseholdName } from "./household-name";
+
+export type CreateHouseholdError =
+  | "empty"
+  | "too-long"
+  | "invalid-request-key"
+  | "idempotency-conflict"
+  | "account-inactive"
+  | "onboarding-complete";
+
+/** Creates a household and its administrator membership in one repository operation. */
+export class CreateHousehold {
+  constructor(
+    private readonly households: HouseholdRepository,
+    private readonly createId: () => string,
+  ) {}
+
+  async execute(input: {
+    principal: AuthenticatedPrincipal;
+    name: string;
+    requestKey: string;
+  }): Promise<Result<Household, CreateHouseholdError>> {
+    if (
+      input.requestKey.length === 0 ||
+      input.requestKey.length > 128 ||
+      input.requestKey.trim() !== input.requestKey
+    )
+      return { ok: false, error: "invalid-request-key" };
+
+    const name = HouseholdName.parse(input.name);
+    if (!name.ok) return name;
+
+    const household = new Household(
+      UuidValue.generate(this.createId),
+      name.value,
+    );
+    const created = await this.households.createWithInitialAdministrator({
+      household,
+      applicationUserId: input.principal.userId,
+      requestKey: input.requestKey,
+    });
+    if (!created.ok) return created;
+    return { ok: true, value: created.value };
+  }
+}

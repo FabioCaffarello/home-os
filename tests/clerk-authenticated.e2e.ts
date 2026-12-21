@@ -44,6 +44,21 @@ test("an authenticated development user can sign out", async ({ page }) => {
   await expect(
     page.getByRole("navigation", { name: "Navegação da aplicação" }),
   ).toBeVisible();
+  const householdLink = page.getByRole("link", { name: "Casa", exact: true });
+  await expect(householdLink).toBeVisible();
+  await page.goto("/app/household", { timeout: 10000 });
+  const householdHeading = page.getByRole("heading", { level: 1 });
+  await expect(householdHeading).toHaveText(
+    /^(Sua casa|Acesso não autorizado|Não foi possível carregar sua casa|Não foi possível verificar seu acesso)$/,
+    { timeout: 15000 },
+  );
+  await expect(householdLink).toHaveAttribute("aria-current", "page");
+  const householdAccessibility = await new AxeBuilder({ page })
+    .exclude("[data-clerk-dev-mode-notice]")
+    .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
+    .analyze();
+  expect(householdAccessibility.violations).toEqual([]);
+  await page.goto("/app", { timeout: 10000 });
   const appShellSignOutButton = page.getByRole("button", { name: "Sair" });
   await expect(appShellSignOutButton).toBeVisible();
   await expect(appShellSignOutButton).toHaveAttribute("data-slot", "button");
@@ -75,6 +90,8 @@ test("an authenticated development user can sign out", async ({ page }) => {
   await expect(
     page.getByRole("link", { name: "Visão geral", exact: true }),
   ).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(householdLink).toBeFocused();
   await page.keyboard.press("Tab");
   await expect(appShellSignOutButton).toBeFocused();
   expect(

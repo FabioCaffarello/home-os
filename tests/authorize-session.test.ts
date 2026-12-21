@@ -1,10 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
-import { ApplicationUser, IdentitySubject } from "../packages/core/src/index";
-import { Uuid } from "../packages/kernel/src/index";
 import {
   activeSessionSubject,
   authorizeSession,
 } from "../apps/web/src/server/identity/authorize-session";
+import { ApplicationUser, IdentitySubject } from "../packages/core/src/index";
+import { Uuid } from "../packages/kernel/src/index";
 
 const subject = IdentitySubject.parse("user_123");
 if (!subject.ok) throw new Error("Invalid test subject");
@@ -97,9 +97,10 @@ describe("server session authorization", () => {
         users: { findByIdentitySubject: async () => account },
         close,
       });
-      expect(await authorizeSession(async () => "user_123", open)).toEqual({
-        status,
-      });
+      const result = await authorizeSession(async () => "user_123", open);
+      expect(result.status).toBe(status);
+      if (status === "authorized")
+        expect(result).toEqual({ status, principal: { userId: id } });
       expect(close).toHaveBeenCalledOnce();
     },
   );

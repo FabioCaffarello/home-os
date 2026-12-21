@@ -396,7 +396,7 @@ export async function applyMigrations(
       const before = await client.query<{ present: boolean }>(
         "select to_regclass('public.application_metadata') is not null as present",
       );
-      if (before.rows[0]?.present)
+      if (appliedBefore === 0 && before.rows[0]?.present)
         throw new Error("Baseline object exists without migration history");
       await migrate(drizzle(client), {
         migrationsFolder: frozen,
