@@ -114,6 +114,11 @@ export function validateProductionInputs(config, revision, evidence = {}) {
     "HOME_OS_WORKERS_DEV_URL",
     true,
   );
+  if (
+    publicUrl === workersDevUrl ||
+    new URL(publicUrl).hostname.endsWith(".workers.dev")
+  )
+    throw new Error("A canonical custom domain is required for production");
   if (!/^[a-f0-9]{40}$/i.test(revision ?? ""))
     throw new Error("Deployment revision must be a full Git SHA");
   if (evidence.ciSha !== revision)
@@ -209,7 +214,7 @@ export function createProductionConfig(base, inputs) {
     ...base,
     name: "home-os",
     account_id: inputs.accountId,
-    workers_dev: true,
+    workers_dev: false,
     preview_urls: false,
     vars: {
       ...base.vars,

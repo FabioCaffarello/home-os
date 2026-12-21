@@ -18,6 +18,7 @@ export function deployedSmokeFailureStage(error) {
     ],
     ["Application readiness smoke check failed", "readiness"],
     ["Application identity smoke check failed", "application-identity"],
+    ["workers.dev ingress smoke check failed", "workers-dev-ingress"],
   ]);
   if (failures.has(message)) return failures.get(message);
   if (
@@ -93,9 +94,8 @@ export async function verifyDeployedApplication({
   fetchImpl = fetch,
   revisionPoll = {},
 }) {
-  const origins = [
-    ...new Set([originUrl(publicUrl), originUrl(workersDevUrl)]),
-  ];
+  const origin = originUrl(publicUrl);
+  const workersDevOrigin = originUrl(workersDevUrl);
   const poll = { ...revisionPollDefaults, ...revisionPoll };
   if (
     !Number.isInteger(poll.attempts) ||
@@ -109,43 +109,43 @@ export async function verifyDeployedApplication({
   const sleepImpl = poll.sleepImpl ?? wait;
   if (typeof sleepImpl !== "function")
     throw new Error("Revision smoke retry policy is invalid");
-  for (const origin of origins) {
-    const landing = await request(new URL("/", origin), fetchImpl);
-    if (
-      !landing.ok ||
-      !landing.headers.get("content-type")?.includes("text/html")
-    )
-      throw new Error("Landing page smoke check failed");
+  const landing = await request(new URL("/", origin), fetchImpl);
+  if (
+    !landing.ok ||
+    !landing.headers.get("content-type")?.includes("text/html")
+  )
+    throw new Error("Landing page smoke check failed");
 
-    const live = await request(new URL("/api/health/live", origin), fetchImpl);
-    if (!live.ok || (await live.json()).status !== "healthy")
-      throw new Error("Liveness smoke check failed");
+  const live = await request(new URL("/api/health/live", origin), fetchImpl);
+  if (!live.ok || (await live.json()).status !== "healthy")
+    throw new Error("Liveness smoke check failed");
 
-    await verifyRevision({ origin, revision, fetchImpl, ...poll, sleepImpl });
+  await verifyRevision({ origin, revision, fetchImpl, ...poll, sleepImpl });
 
-    const ready = await request(
-      new URL("/api/health/ready", origin),
-      fetchImpl,
-    );
-    if (!ready.ok || (await ready.json()).status !== "healthy")
-      throw new Error("Application readiness smoke check failed");
+  const ready = await request(new URL("/api/health/ready", origin), fetchImpl);
+  if (!ready.ok || (await ready.json()).status !== "healthy")
+    throw new Error("Application readiness smoke check failed");
 
-    const session = await request(
-      new URL("/api/app/session", origin),
-      fetchImpl,
-    );
-    if (
-      session.status !== 401 ||
-      session.headers.get("cache-control") !== "no-store"
-    )
-      throw new Error("Application identity smoke check failed");
-  }
+  const session = await request(new URL("/api/app/session", origin), fetchImpl);
+  if (
+    session.status !== 401 ||
+    session.headers.get("cache-control") !== "no-store"
+  )
+    throw new Error("Application identity smoke check failed");
+
+  const workersDev = await request(
+    new URL("/api/meta", workersDevOrigin),
+    fetchImpl,
+  );
+  if (workersDev.status !== 404)
+    throw new Error("workers.dev ingress smoke check failed");
   return {
     revision,
     liveness: "healthy",
     readiness: "healthy",
     applicationIdentity: "anonymous-denied",
     publicLanding: "verified",
+    workersDevIngress: "disabled",
   };
 }
 

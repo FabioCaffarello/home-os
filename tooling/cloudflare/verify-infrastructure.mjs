@@ -124,6 +124,13 @@ export async function verifyCloudflareResources(config, fetchImpl = fetch) {
   if (homeOsWorkers.length !== 1 || !homeOsWorkers[0].tag)
     throw new Error("Could not verify the exact Home OS Worker identity");
   if (
+    workerSubdomain?.enabled !== false ||
+    workerSubdomain?.previews_enabled !== false
+  )
+    throw new Error(
+      "Home OS workers.dev ingress or preview URLs are still enabled",
+    );
+  if (
     hyperdrive?.id !== config.CLOUDFLARE_HYPERDRIVE_ID ||
     hyperdrive?.name !== "home-os-prod" ||
     !["postgres", "postgresql"].includes(origin.scheme) ||
@@ -134,8 +141,7 @@ export async function verifyCloudflareResources(config, fetchImpl = fetch) {
     origin.user !== "home_os_runtime" ||
     !["require", "verify-ca", "verify-full"].includes(tlsMode) ||
     !cacheDisabled ||
-    !present(subdomain?.subdomain) ||
-    workerSubdomain?.enabled !== true
+    !present(subdomain?.subdomain)
   )
     throw new Error(
       "Hyperdrive does not match the approved direct Neon runtime contract",
@@ -165,14 +171,14 @@ export async function verifyCloudflareResources(config, fetchImpl = fetch) {
       "Configured workers.dev URL does not match the account and Worker identity",
     );
   const publicHost = publicUrl.hostname;
-  const workersDevHost = workersDevUrl.hostname;
+  if (publicHost.endsWith(".workers.dev"))
+    throw new Error(
+      "Production public URL must use the canonical custom domain",
+    );
   const activeDomains = workerDomains.filter(
     (domain) => domain.enabled === true,
   );
-  if (
-    publicHost !== workersDevHost &&
-    !activeDomains.some((domain) => domain.hostname === publicHost)
-  )
+  if (!activeDomains.some((domain) => domain.hostname === publicHost))
     throw new Error(
       "Configured public URL is not attached to the Home OS Worker",
     );
@@ -187,7 +193,7 @@ export async function verifyCloudflareResources(config, fetchImpl = fetch) {
     r2Bucket: "verified",
     r2PublicDevelopmentUrl: "disabled",
     r2CustomDomains: 0,
-    workersDevUrl: "verified",
+    workersDevUrl: "configured-for-disabled-ingress-check",
     workerCustomDomains: workerDomains.length,
   };
 }

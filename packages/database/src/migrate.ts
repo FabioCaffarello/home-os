@@ -53,7 +53,7 @@ function parseProductionConfig(): Record<string, string> {
 function neonJson(config: Record<string, string>, args: string[]): unknown {
   const result = spawnSync(
     "pnpm",
-    ["exec", "neon", ...args, "--output", "json", "--no-analytics"],
+    ["--silent", "exec", "neon", ...args, "--output", "json", "--no-analytics"],
     {
       encoding: "utf8",
       timeout: 30000,

@@ -111,6 +111,16 @@ it("validates production inputs against exact CI and infrastructure evidence", (
   ).toThrow("HTTPS");
   expect(() =>
     validateProductionInputs(
+      {
+        ...config,
+        HOME_OS_PUBLIC_URL: config.HOME_OS_WORKERS_DEV_URL,
+      },
+      revision,
+      { ciSha: revision, infrastructurePreflight: true },
+    ),
+  ).toThrow("canonical custom domain");
+  expect(() =>
+    validateProductionInputs(
       { ...config, CLERK_PUBLISHABLE_KEY: "pk_test_" + "invalid" },
       revision,
       {
@@ -143,7 +153,7 @@ it("checks the production baseline and renders only non-secret bindings", () => 
     clerkPublishableKey: config.CLERK_PUBLISHABLE_KEY,
   });
   expect(rendered.name).toBe("home-os");
-  expect(rendered.workers_dev).toBe(true);
+  expect(rendered.workers_dev).toBe(false);
   expect(rendered.preview_urls).toBe(false);
   expect(rendered.vars.CLERK_PUBLISHABLE_KEY).toBe(
     config.CLERK_PUBLISHABLE_KEY,
@@ -249,7 +259,10 @@ it("verifies exact Hyperdrive, private R2 and Worker URL resources read-only", a
     ["/r2/buckets/home-os-documents-prod/domains/managed", { enabled: false }],
     ["/r2/buckets/home-os-documents-prod/domains/custom", []],
     ["/workers/subdomain", { subdomain: "test-account" }],
-    ["/workers/scripts/home-os/subdomain", { enabled: true }],
+    [
+      "/workers/scripts/home-os/subdomain",
+      { enabled: false, previews_enabled: false },
+    ],
     ["/workers/scripts", [{ id: "home-os", tag: "home-os-worker-uuid" }]],
     [
       "/workers/domains",
@@ -284,7 +297,7 @@ it("verifies exact Hyperdrive, private R2 and Worker URL resources read-only", a
     hyperdriveCache: "disabled",
     r2Bucket: "verified",
     r2PublicDevelopmentUrl: "disabled",
-    workersDevUrl: "verified",
+    workersDevUrl: "configured-for-disabled-ingress-check",
     hyperdriveTls: "require",
     workerCustomDomains: 1,
   });
@@ -301,6 +314,13 @@ it("verifies exact Hyperdrive, private R2 and Worker URL resources read-only", a
       fetchImpl,
     ),
   ).rejects.toThrow("missing");
+  fixtures.set("/workers/scripts/home-os/subdomain", {
+    enabled: true,
+    previews_enabled: false,
+  });
+  await expect(verifyCloudflareResources(config, fetchImpl)).rejects.toThrow(
+    "workers.dev ingress or preview URLs are still enabled",
+  );
 });
 
 it("checks the landing page anonymously without adding Access credentials", async () => {
@@ -336,6 +356,8 @@ it("checks public health, exact deployed revision and anonymous application deni
   const fetchImpl = async (url, options) => {
     calls.push({ url: String(url), options });
     const path = new URL(url).pathname;
+    if (new URL(url).origin === config.HOME_OS_WORKERS_DEV_URL)
+      return new Response(null, { status: 404 });
     if (path === "/")
       return new Response("<html></html>", {
         headers: { "content-type": "text/html" },
@@ -360,7 +382,7 @@ it("checks public health, exact deployed revision and anonymous application deni
     readiness: "healthy",
     applicationIdentity: "anonymous-denied",
   });
-  expect(calls).toHaveLength(10);
+  expect(calls).toHaveLength(6);
   expect(calls.every(({ options }) => options.headers === undefined)).toBe(
     true,
   );
@@ -393,6 +415,15 @@ it("checks public health, exact deployed revision and anonymous application deni
           : fetchImpl(url, {}),
     }),
   ).rejects.toThrow("identity");
+  await expect(
+    verifyDeployedApplication({
+      ...args,
+      fetchImpl: async (url) =>
+        new URL(url).origin === config.HOME_OS_WORKERS_DEV_URL
+          ? new Response(null, { status: 302 })
+          : fetchImpl(url, {}),
+    }),
+  ).rejects.toThrow("workers.dev ingress");
   await expect(
     verifyDeployedApplication({ ...args, revisionPoll: { attempts: 61 } }),
   ).rejects.toThrow("retry policy");
