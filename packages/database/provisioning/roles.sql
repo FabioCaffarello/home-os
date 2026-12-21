@@ -27,7 +27,8 @@ BEGIN
   END IF;
   IF (expected_database <> 'neondb'
       AND expected_database <> 'home_os_f0_roles_test'
-      AND expected_database !~ '^home_os_roles_[a-f0-9]+$')
+      AND expected_database !~ '^home_os_roles_[a-f0-9]+$'
+      AND expected_database !~ '^home_os_migration_[a-f0-9]{32}$')
      OR (expected_admin <> 'neondb_owner' AND expected_admin <> 'home_os_local') THEN
     RAISE EXCEPTION 'Database or administrative role is outside the provisioning allowlist';
   END IF;

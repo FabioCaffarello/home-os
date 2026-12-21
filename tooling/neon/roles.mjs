@@ -91,6 +91,7 @@ export async function enableProvisionedRoleLogins(client, target) {
       target.database === "neondb" ||
       target.database === "home_os_f0_roles_test" ||
       /^home_os_roles_[a-f0-9]+$/.test(target.database) ||
+      /^home_os_migration_[a-f0-9]{32}$/.test(target.database) ||
       target.database === "home_os_local"
     ) ||
     !["neondb_owner", "home_os_local"].includes(target.admin)

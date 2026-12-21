@@ -18,8 +18,11 @@ test("an authenticated development session expires at its session boundary", asy
   const email = process.env.CLERK_E2E_EMAIL;
   const password = process.env.CLERK_E2E_PASSWORD;
   const secretKey = process.env.CLERK_SECRET_KEY;
-  if (!email || !password || !secretKey) {
-    test.skip(true, "An approved Clerk development test identity is required");
+  if (!email || !password || !secretKey || !process.env.CLERK_PUBLISHABLE_KEY) {
+    test.skip(
+      true,
+      "Approved Clerk development test configuration is required",
+    );
     return;
   }
 

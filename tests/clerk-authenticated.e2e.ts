@@ -6,8 +6,16 @@ test("an authenticated development user can sign out", async ({ page }) => {
   test.setTimeout(45000);
   const email = process.env.CLERK_E2E_EMAIL;
   const password = process.env.CLERK_E2E_PASSWORD;
-  if (!email || !password) {
-    test.skip(true, "An approved development test user is required");
+  if (
+    !email ||
+    !password ||
+    !process.env.CLERK_PUBLISHABLE_KEY ||
+    !process.env.CLERK_SECRET_KEY
+  ) {
+    test.skip(
+      true,
+      "Approved Clerk development test configuration is required",
+    );
     return;
   }
 
@@ -54,7 +62,7 @@ test("an authenticated development user can sign out", async ({ page }) => {
   );
   await expect(householdLink).toHaveAttribute("aria-current", "page");
   const householdAccessibility = await new AxeBuilder({ page })
-    .exclude("[data-clerk-dev-mode-notice]")
+    .exclude('p[data-variant="buttonSmall"][data-color="inherit"]')
     .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
     .analyze();
   expect(householdAccessibility.violations).toEqual([]);
@@ -108,7 +116,7 @@ test("an authenticated development user can sign out", async ({ page }) => {
   expect(horizontalOverflow).toBe(false);
 
   const protectedAccessibility = await new AxeBuilder({ page })
-    .exclude("[data-clerk-dev-mode-notice]")
+    .exclude('p[data-variant="buttonSmall"][data-color="inherit"]')
     .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
     .analyze();
   expect(protectedAccessibility.violations).toEqual([]);

@@ -2,7 +2,11 @@ import { defineConfig } from "@playwright/test";
 export default defineConfig({
   testDir: "./tests",
   testMatch: "*.e2e.ts",
-  testIgnore: ["clerk-live.e2e.ts", "clerk-authenticated.e2e.ts"],
+  testIgnore: [
+    "clerk-live.e2e.ts",
+    "clerk-authenticated.e2e.ts",
+    "clerk-household.e2e.ts",
+  ],
   fullyParallel: false,
   reporter: "list",
   use: {
