@@ -68,6 +68,7 @@ jobs:
           NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: ${{ vars.CLERK_PUBLISHABLE_KEY }}
         run: |
           test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
+          pnpm exec playwright install --with-deps chromium
           make check
           make worker-build
       - name: Cloudflare authentication and Worker preflight
