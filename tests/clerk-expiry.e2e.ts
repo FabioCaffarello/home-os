@@ -32,7 +32,7 @@ test("an authenticated development session expires at its session boundary", asy
   await page.getByRole("button", { name: "Continue", exact: true }).click();
   await page.locator('input[name="password"]').fill(password);
   await page.getByRole("button", { name: "Continue", exact: true }).click();
-  await page.waitForURL((url) => url.pathname === "/", { timeout: 15000 });
+  await page.waitForURL((url) => url.pathname === "/app", { timeout: 15000 });
 
   const sessionId = await page.evaluate(
     () => window.Clerk?.session?.id ?? null,

@@ -18,7 +18,13 @@ export default function SignInPage() {
   return (
     <main>
       <Suspense fallback={<p>Carregando login...</p>}>
-        <SignIn routing="path" path="/sign-in" />
+        <SignIn
+          routing="path"
+          path="/sign-in"
+          fallbackRedirectUrl="/app"
+          withSignUp={false}
+          transferable={false}
+        />
       </Suspense>
     </main>
   );

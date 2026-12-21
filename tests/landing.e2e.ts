@@ -46,6 +46,9 @@ test("landing pública e rotas inexistentes", async ({ page, request }) => {
   await expect(
     page.getByRole("navigation", { name: "Navegação principal" }),
   ).toBeVisible();
+  const signInLink = page.getByRole("link", { name: "Entrar", exact: true });
+  await expect(signInLink).toHaveAttribute("href", "/app");
+  expect((await signInLink.boundingBox())?.height).toBeGreaterThanOrEqual(44);
   expect(
     await page.evaluate(
       () => document.documentElement.scrollWidth <= window.innerWidth,
@@ -74,6 +77,8 @@ test("landing pública e rotas inexistentes", async ({ page, request }) => {
   await expect(
     page.getByRole("link", { name: "A proposta", exact: true }),
   ).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(signInLink).toBeFocused();
   await page.keyboard.press("Tab");
   const proposalLink = page.getByRole("link", { name: "Conheça a proposta" });
   await expect(proposalLink).toBeFocused();

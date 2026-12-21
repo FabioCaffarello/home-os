@@ -2,6 +2,8 @@ import {
   LandingHeroSection,
   LandingPrinciplesSection,
 } from "./landing-sections";
+import Link from "next/link";
+import { Button } from "@/components/ui/button";
 
 export default function HomePage() {
   return (
@@ -29,6 +31,14 @@ export default function HomePage() {
             >
               A proposta
             </a>
+            <Button
+              asChild
+              className="ml-2 min-h-11 px-4"
+              size="sm"
+              variant="outline"
+            >
+              <Link href="/app">Entrar</Link>
+            </Button>
           </nav>
         </header>
 
