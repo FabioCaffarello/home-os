@@ -15,7 +15,6 @@ if (
 it("isolates migrations, identities and runtime grants and drops only its marked database", async () => {
   const runId = randomUUID().replaceAll("-", "");
   const adminUrl = new URL(testAdminUrl);
-  adminUrl.pathname = "/home_os_local";
   const subject = `user_clerk_worker_lifecycle_${runId}`;
   const disposable = new HouseholdWorkerE2eDatabase(
     runId,
@@ -116,7 +115,6 @@ it("isolates migrations, identities and runtime grants and drops only its marked
 it("refuses a pre-existing database name and leaves it untouched", async () => {
   const runId = randomUUID().replaceAll("-", "");
   const adminUrl = new URL(testAdminUrl);
-  adminUrl.pathname = "/home_os_local";
   const databaseName = `home_os_migration_${runId}`;
   const disposable = new HouseholdWorkerE2eDatabase(
     runId,

@@ -43,10 +43,10 @@ export class HouseholdWorkerE2eDatabase {
     validateRunId(runId);
     if (
       !isAllowedLocalMigrationTarget(administrativeUrl) ||
-      new URL(administrativeUrl).pathname !== "/home_os_local"
+      new URL(administrativeUrl).pathname !== "/home_os_f0_test"
     )
       throw new Error(
-        "E2E administration requires the local home_os_local target",
+        "E2E administration requires the isolated local test database",
       );
     if (
       subjects.some(
@@ -86,7 +86,7 @@ export class HouseholdWorkerE2eDatabase {
         "select current_database() as database, current_user as role, current_setting('server_version') as version",
       );
       if (
-        identity.rows[0]?.database !== "home_os_local" ||
+        identity.rows[0]?.database !== "home_os_f0_test" ||
         identity.rows[0]?.role !== "home_os_local" ||
         Number(identity.rows[0]?.version.split(".")[0]) !== 18
       )
@@ -368,7 +368,9 @@ async function main(): Promise<void> {
   const runId = validateRunId(process.env.HOME_OS_CLERK_E2E_RUN_ID ?? "");
   const adminUrl = process.env.HOME_OS_E2E_ADMIN_DATABASE_URL;
   if (!adminUrl)
-    throw new Error("Set HOME_OS_E2E_ADMIN_DATABASE_URL for isolated E2E");
+    throw new Error(
+      "Set HOME_OS_E2E_ADMIN_DATABASE_URL to local home_os_f0_test",
+    );
   const subjects = [
     process.env.CLERK_E2E_SUBJECT_A,
     process.env.CLERK_E2E_SUBJECT_B,
