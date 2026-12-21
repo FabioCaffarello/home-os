@@ -67,6 +67,9 @@ it("applies ordered migrations once, reports status, and rejects schema drift", 
       },
     );
     expect(status.stdout).toContain('"state":"UP_TO_DATE"');
+    const statusReport = JSON.parse(status.stdout) as Record<string, unknown>;
+    expect(statusReport.migrationArtifactsSha256).toMatch(/^[a-f0-9]{64}$/);
+    expect(statusReport.sha256).toBeUndefined();
 
     const targetClient = new pg.Client({ connectionString: target.toString() });
     await targetClient.connect();

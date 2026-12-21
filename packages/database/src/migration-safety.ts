@@ -38,6 +38,8 @@ export interface BaselineArtifacts {
   readonly hash: string;
   readonly journalHash: string;
   readonly snapshotHash: string;
+  /** Digest of ordered journal, migration SQL and snapshot artifact checksums. */
+  readonly artifactSetHash: string;
   readonly snapshot: string;
   readonly journal: string;
   readonly when: number;
@@ -186,12 +188,25 @@ export function readBaselineArtifacts(folder: string): BaselineArtifacts {
       "Migration snapshot does not describe the authorized baseline",
     );
   }
+  const artifactSetHash = sha256(
+    JSON.stringify({
+      journalHash: sha256(journalRaw),
+      migrations: entries.map((entry) => ({
+        tag: entry.tag,
+        when: entry.when,
+        sqlHash: entry.hash,
+        snapshotName: entry.snapshotName,
+        snapshotHash: entry.snapshotHash,
+      })),
+    }),
+  );
   return {
     entries,
     sql: baseline.sql,
     hash: baseline.hash,
     journalHash: sha256(journalRaw),
     snapshotHash: baseline.snapshotHash,
+    artifactSetHash,
     snapshot: baseline.snapshot,
     journal: journalRaw.toString("utf8"),
     when: baseline.when,

@@ -22,6 +22,7 @@ it("pins the authorized baseline, journal and snapshot identities", () => {
     "0003_household_selection_and_onboarding",
   ]);
   expect(artifacts.hash).toMatch(/^[a-f0-9]{64}$/);
+  expect(artifacts.artifactSetHash).toMatch(/^[a-f0-9]{64}$/);
   expect(artifacts.journalHash).toMatch(/^[a-f0-9]{64}$/);
   expect(artifacts.snapshotHash).toMatch(/^[a-f0-9]{64}$/);
   expect(artifacts.when).toBe(1797303484106);
@@ -33,6 +34,17 @@ it("rejects modified SQL, missing snapshots and extra migrations", () => {
     cpSync(source, folder, { recursive: true });
     writeFileSync(join(folder, "0000_last_wonder_man.sql"), "SELECT 1;\n");
     expect(() => readBaselineArtifacts(folder)).toThrow(/SQL changed/);
+
+    cpSync(source, folder, { recursive: true });
+    const originalArtifactSetHash =
+      readBaselineArtifacts(folder).artifactSetHash;
+    writeFileSync(
+      join(folder, "0002_household_membership.sql"),
+      `${readFileSync(join(folder, "0002_household_membership.sql"), "utf8")}\n-- changed migration artifact\n`,
+    );
+    expect(readBaselineArtifacts(folder).artifactSetHash).not.toBe(
+      originalArtifactSetHash,
+    );
 
     cpSync(source, folder, { recursive: true });
     writeFileSync(join(folder, "0001_unapproved.sql"), "SELECT 1;\n");
