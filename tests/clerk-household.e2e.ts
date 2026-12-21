@@ -52,7 +52,8 @@ async function signIn(page: Page, value: AuthenticatedAccount): Promise<void> {
   await page.locator('input[name="password"]').fill(value.password);
   await page.getByRole("button", { name: "Continue", exact: true }).click();
   await page.waitForURL(
-    (url) => url.pathname === "/" || url.pathname === "/sign-in/client-trust",
+    (url) =>
+      url.pathname === "/app" || url.pathname === "/sign-in/client-trust",
     { timeout: 15000 },
   );
   if (new URL(page.url()).pathname === "/sign-in/client-trust")

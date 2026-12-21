@@ -4,6 +4,10 @@ Install with `make install`, then enable commit hooks with `make hooks`. Use Nod
 
 `make db-up` starts local PostgreSQL 18 and ensures separate `home_os_local` and `home_os_f0_test` databases. `pnpm dev` (or `make dev-ui`) runs the Next.js development server on `localhost`. `make dev` and `make dev-worker` build and run the OpenNext Worker against local PostgreSQL and R2 emulation. The local Wrangler configuration uses the Docker database, never production Hyperdrive. Never point automated tests at a database containing valuable data.
 
+`make dev-ui` is useful for frontend-only work. Private routes such as `/app`, `/app/household` and `/api/app/session` need Cloudflare bindings and are unavailable in this Node.js mode; use `make dev-worker` to walk through authenticated application behavior.
+
+Use `make dev-stop-ui`, `make dev-stop-worker`, or `make dev-stop` to stop Home OS development servers. These targets only stop matching Next.js or Wrangler processes started from the current checkout; another process using the same port is left alone.
+
 `pnpm typecheck` validates the Next.js app, Cloudflare adapters, Node administration and domain projects. `make architecture` checks dependency rules, transitive runtime boundaries, declared workspace dependencies and package exports. `pnpm db:generate` creates a new migration from the Drizzle schema; review its SQL, journal and snapshot before applying it. Migrations are ordered and immutable after application. Never run them at startup, during builds or in requests.
 
 `make test` exercises unit and architecture behavior. `make test-integration` uses only the dedicated test database and creates uniquely named temporary databases or objects that it removes. `make test-e2e` runs Playwright; install Chromium with `pnpm exec playwright install chromium` when needed. Local emulation does not prove remote provider behavior. The persistent `home_os_local` database is separate from the test database; do not remove its volume as a routine step.

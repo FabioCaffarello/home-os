@@ -1,4 +1,4 @@
-.PHONY: dev dev-ui dev-worker format db-generate db-migrate db-migrate-plan db-status db-check db-roles-apply db-roles-verify db-runtime-grants household-provision-local zip-export
+.PHONY: dev dev-ui dev-worker dev-stop dev-stop-ui dev-stop-worker format db-generate db-migrate db-migrate-plan db-status db-check db-roles-apply db-roles-verify db-runtime-grants household-provision-local zip-export
 LOCAL_DATABASE_URL ?= postgresql://home_os_local:home_os_local_only@127.0.0.1:55432/home_os_local
 HOUSEHOLD_PROVISION_DATABASE_URL ?= postgresql://home_os_local:home_os_local_only@127.0.0.1:55432/home_os_f0_test
 dev: db-up db-migrate ## Start integrated local PostgreSQL, Worker and R2 development
@@ -7,6 +7,11 @@ dev-ui: ## Start the Next.js development server without the local Worker
 	pnpm dev
 dev-worker: db-up db-migrate ## Start the integrated local Worker and R2 emulator
 	pnpm dev:worker
+dev-stop: dev-stop-ui dev-stop-worker ## Stop Home OS development servers on ports 3000 and 8787
+dev-stop-ui: ## Stop this repository's Next.js development server on port 3000
+	node tooling/dev/stop.mjs ui
+dev-stop-worker: ## Stop this repository's local Worker on port 8787
+	node tooling/dev/stop.mjs worker
 format: ## Format repository files (modifies files)
 	pnpm format
 db-generate: ## Generate a migration (modifies files)
