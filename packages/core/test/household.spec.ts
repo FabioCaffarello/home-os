@@ -1,0 +1,74 @@
+import { Uuid } from "@home-os/kernel";
+import { describe, expect, it } from "vitest";
+import { Household, HouseholdMembership, HouseholdName } from "../src";
+
+const householdId = new Uuid("123e4567-e89b-42d3-a456-426614174000");
+const otherHouseholdId = new Uuid("123e4567-e89b-42d3-a456-426614174001");
+const applicationUserId = new Uuid("123e4567-e89b-42d3-a456-426614174002");
+
+describe("Household domain", () => {
+  it("normalizes whitespace and Unicode before validating a name", () => {
+    const name = HouseholdName.parse("  Fami\u0301lia   de casa  ");
+
+    expect(name).toEqual({ ok: true, value: expect.any(HouseholdName) });
+    if (name.ok) expect(name.value.value).toBe("Família de casa");
+  });
+
+  it("rejects blank names and names over 80 Unicode code points", () => {
+    expect(HouseholdName.parse(" \n\t ")).toEqual({
+      ok: false,
+      error: "empty",
+    });
+    expect(HouseholdName.parse("🙂".repeat(81))).toEqual({
+      ok: false,
+      error: "too-long",
+    });
+    expect(HouseholdName.parse("🙂".repeat(80)).ok).toBe(true);
+    expect(HouseholdName.parse(" ".repeat(1025))).toEqual({
+      ok: false,
+      error: "too-long",
+    });
+  });
+
+  it("keeps administrator authority within the household membership", () => {
+    const administrator = new HouseholdMembership(
+      householdId,
+      applicationUserId,
+      "administrator",
+    );
+    const member = new HouseholdMembership(
+      householdId,
+      new Uuid("123e4567-e89b-42d3-a456-426614174003"),
+      "member",
+    );
+
+    expect(administrator.canAccessHousehold(householdId)).toBe(true);
+    expect(administrator.canAdministerHousehold(householdId)).toBe(true);
+    expect(member.canAccessHousehold(householdId)).toBe(true);
+    expect(member.canAdministerHousehold(householdId)).toBe(false);
+    expect(administrator.canAccessHousehold(otherHouseholdId)).toBe(false);
+    expect(administrator.canAdministerHousehold(otherHouseholdId)).toBe(false);
+  });
+
+  it("keeps household identity and membership as separate domain concepts", () => {
+    const name = HouseholdName.parse("Casa do Vale");
+    if (!name.ok) throw new Error("Test household name must be valid");
+    const household = new Household(householdId, name.value);
+
+    expect(household.toJSON()).toEqual({
+      id: householdId.toString(),
+      name: "Casa do Vale",
+    });
+    expect(
+      new HouseholdMembership(
+        householdId,
+        applicationUserId,
+        "administrator",
+      ).toJSON(),
+    ).toEqual({
+      householdId: householdId.toString(),
+      applicationUserId: applicationUserId.toString(),
+      role: "administrator",
+    });
+  });
+});

@@ -1,0 +1,19 @@
+import "server-only";
+
+import { type AuthenticatedPrincipal, CreateHousehold } from "@home-os/core";
+import type { openDatabase } from "@home-os/database";
+import { PostgresHouseholdRepository } from "./postgres-households";
+
+type Database = ReturnType<typeof openDatabase>["db"];
+
+/** Composes Household application policy with its PostgreSQL port adapter. */
+export function createHouseholdForPrincipal(
+  principal: AuthenticatedPrincipal,
+  database: Database,
+  name: string,
+  requestKey: string,
+) {
+  return new CreateHousehold(new PostgresHouseholdRepository(database), () =>
+    crypto.randomUUID(),
+  ).execute({ principal, name, requestKey });
+}

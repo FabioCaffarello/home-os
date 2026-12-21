@@ -5,6 +5,7 @@ const repositoryRoot = fileURLToPath(new URL(".", import.meta.url));
 
 export default defineConfig({
   resolve: {
+    dedupe: ["react", "react-dom"],
     alias: [
       {
         find: /^@\//,

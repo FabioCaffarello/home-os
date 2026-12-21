@@ -1,5 +1,6 @@
 import { ClerkProvider } from "@clerk/nextjs";
 import Link from "next/link";
+import { AppNavigation } from "@/components/layout/app-navigation";
 import { SignOutControl } from "@/features/identity";
 
 export default function ProtectedLayout({
@@ -25,18 +26,7 @@ export default function ProtectedLayout({
             >
               Home OS
             </Link>
-            <nav
-              aria-label="Navegação da aplicação"
-              className="order-3 w-full sm:order-none sm:w-auto"
-            >
-              <Link
-                aria-current="page"
-                className="inline-flex min-h-10 items-center rounded-md px-3 text-sm font-medium text-primary hover:bg-secondary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-                href="/app"
-              >
-                Visão geral
-              </Link>
-            </nav>
+            <AppNavigation />
             <SignOutControl />
           </div>
         </header>

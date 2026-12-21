@@ -263,7 +263,7 @@ async function connect(target: "local" | "production"): Promise<pg.Client> {
 
 async function withLockedTarget<T>(
   target: "local" | "production",
-  action: (client: pg.Client, hash: string) => Promise<T>,
+  action: (client: pg.Client, artifactSetHash: string) => Promise<T>,
 ): Promise<T> {
   const artifacts = readBaselineArtifacts(migrationFolder);
   const client = await connect(target);
@@ -274,7 +274,7 @@ async function withLockedTarget<T>(
   try {
     await acquireMigrationLock(client);
     locked = true;
-    outcome = { value: await action(client, artifacts.hash) };
+    outcome = { value: await action(client, artifacts.artifactSetHash) };
   } catch (error) {
     actionFailed = true;
     actionError = error;
@@ -318,7 +318,7 @@ export async function migrationStatus(
           target,
           state,
           migrations: artifacts.entries.map((entry) => entry.tag),
-          sha256: artifacts.hash,
+          migrationArtifactsSha256: artifacts.artifactSetHash,
         }),
       );
       if (
@@ -338,7 +338,7 @@ export async function migrationStatus(
         target,
         state: "UNAVAILABLE",
         migrations: artifacts.entries.map((entry) => entry.tag),
-        sha256: artifacts.hash,
+        migrationArtifactsSha256: artifacts.artifactSetHash,
       }),
     );
     process.exitCode = 1;
@@ -357,7 +357,12 @@ export async function applyMigrations(
     );
     if (state === "UP_TO_DATE") {
       console.log(
-        JSON.stringify({ target, state, applied: 0, sha256: validatedHash }),
+        JSON.stringify({
+          target,
+          state,
+          applied: 0,
+          migrationArtifactsSha256: validatedHash,
+        }),
       );
       return;
     }
@@ -379,6 +384,7 @@ export async function applyMigrations(
       const frozenArtifacts = readBaselineArtifacts(frozen);
       if (
         frozenArtifacts.hash !== artifacts.hash ||
+        frozenArtifacts.artifactSetHash !== artifacts.artifactSetHash ||
         frozenArtifacts.journalHash !== artifacts.journalHash ||
         frozenArtifacts.snapshotHash !== artifacts.snapshotHash ||
         frozenArtifacts.entries.length !== artifacts.entries.length ||
@@ -396,7 +402,7 @@ export async function applyMigrations(
       const before = await client.query<{ present: boolean }>(
         "select to_regclass('public.application_metadata') is not null as present",
       );
-      if (before.rows[0]?.present)
+      if (appliedBefore === 0 && before.rows[0]?.present)
         throw new Error("Baseline object exists without migration history");
       await migrate(drizzle(client), {
         migrationsFolder: frozen,
@@ -417,7 +423,7 @@ export async function applyMigrations(
           migrations: artifacts.entries
             .slice(appliedBefore)
             .map((entry) => entry.tag),
-          sha256: validatedHash,
+          migrationArtifactsSha256: validatedHash,
           lock: "acquired-and-released",
         }),
       );

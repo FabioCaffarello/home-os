@@ -165,6 +165,15 @@ it("provisions isolated least-privilege roles used by the migration runner", asy
                 has_table_privilege($1, 'public.application_metadata', 'INSERT') as runtime_metadata_write,
                 has_table_privilege($1, 'public.application_user', 'SELECT') as runtime_user_read,
                 has_table_privilege($1, 'public.application_user', 'INSERT') as runtime_user_write,
+                has_table_privilege($1, 'public.household', 'SELECT') as runtime_household_read,
+                has_table_privilege($1, 'public.household', 'INSERT') as runtime_household_insert,
+                has_table_privilege($1, 'public.household', 'UPDATE') as runtime_household_update,
+                has_table_privilege($1, 'public.household_membership', 'SELECT') as runtime_membership_read,
+                has_table_privilege($1, 'public.household_membership', 'INSERT') as runtime_membership_insert,
+                has_table_privilege($1, 'public.household_membership', 'UPDATE') as runtime_membership_update,
+                has_table_privilege($1, 'public.household_onboarding', 'SELECT') as runtime_onboarding_read,
+                has_table_privilege($1, 'public.household_onboarding', 'INSERT') as runtime_onboarding_insert,
+                has_table_privilege($1, 'public.household_onboarding', 'UPDATE') as runtime_onboarding_update,
                 has_table_privilege($1, 'drizzle.__drizzle_migrations', 'SELECT') as runtime_history_read,
                 has_table_privilege($1, 'drizzle.__drizzle_migrations', 'INSERT') as runtime_history_write`,
         [runtime, migrator, [runtime, migrator]],
@@ -184,6 +193,15 @@ it("provisions isolated least-privilege roles used by the migration runner", asy
         runtime_metadata_write: false,
         runtime_user_read: true,
         runtime_user_write: false,
+        runtime_household_read: true,
+        runtime_household_insert: true,
+        runtime_household_update: false,
+        runtime_membership_read: true,
+        runtime_membership_insert: true,
+        runtime_membership_update: false,
+        runtime_onboarding_read: true,
+        runtime_onboarding_insert: true,
+        runtime_onboarding_update: false,
         runtime_history_read: false,
         runtime_history_write: false,
       });
@@ -223,6 +241,33 @@ it("provisions isolated least-privilege roles used by the migration runner", asy
       });
       await runtimeClient.connect();
       try {
+        await targetAgain.query(
+          "insert into public.application_user (id, identity_subject) values ('123e4567-e89b-42d3-a456-426614174000', 'user_household_role_test')",
+        );
+        await runtimeClient.query(
+          "insert into public.household (id, name) values ('123e4567-e89b-42d3-a456-426614174001', 'Role test household')",
+        );
+        await runtimeClient.query(
+          "insert into public.household_membership (household_id, application_user_id, role, creation_request_key, is_selected) values ('123e4567-e89b-42d3-a456-426614174001', '123e4567-e89b-42d3-a456-426614174000', 'administrator', 'role-test-request', true)",
+        );
+        await runtimeClient.query(
+          "insert into public.household_onboarding (application_user_id, household_id, request_key, household_name) values ('123e4567-e89b-42d3-a456-426614174000', '123e4567-e89b-42d3-a456-426614174001', 'role-test-request', 'Role test household')",
+        );
+        await expect(
+          runtimeClient.query(
+            "update public.household set name = 'Changed' where id = '123e4567-e89b-42d3-a456-426614174001'",
+          ),
+        ).rejects.toMatchObject({ code: "42501" });
+        await expect(
+          runtimeClient.query(
+            "delete from public.household_membership where household_id = '123e4567-e89b-42d3-a456-426614174001'",
+          ),
+        ).rejects.toMatchObject({ code: "42501" });
+        await expect(
+          runtimeClient.query(
+            "update public.household_onboarding set request_key = 'changed' where application_user_id = '123e4567-e89b-42d3-a456-426614174000'",
+          ),
+        ).rejects.toMatchObject({ code: "42501" });
         await expect(
           runtimeClient.query(
             "select count(*) from public.application_metadata",
@@ -230,7 +275,7 @@ it("provisions isolated least-privilege roles used by the migration runner", asy
         ).resolves.toMatchObject({ rows: [{ count: "0" }] });
         await expect(
           runtimeClient.query("select count(*) from public.application_user"),
-        ).resolves.toMatchObject({ rows: [{ count: "0" }] });
+        ).resolves.toMatchObject({ rows: [{ count: "1" }] });
         await expect(
           runtimeClient.query("select * from drizzle.__drizzle_migrations"),
         ).rejects.toMatchObject({ code: "42501" });

@@ -1,5 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
 import { protectedAccountResult } from "../apps/web/src/server/identity/protected-account-result";
+import { Uuid } from "../packages/kernel/src/index";
+
+const authorized = {
+  status: "authorized" as const,
+  principal: { userId: new Uuid("123e4567-e89b-42d3-a456-426614174000") },
+};
 
 describe("protected account result mapping", () => {
   it.each(["unauthenticated", "forbidden", "unavailable"] as const)(
@@ -21,10 +27,7 @@ describe("protected account result mapping", () => {
       primaryEmailAddress: { emailAddress: "ana@example.test" },
     });
 
-    const result = await protectedAccountResult(
-      { status: "authorized" },
-      currentUser,
-    );
+    const result = await protectedAccountResult(authorized, currentUser);
 
     expect(currentUser).toHaveBeenCalledOnce();
     expect(result).toEqual({
@@ -41,7 +44,7 @@ describe("protected account result mapping", () => {
     const currentUser = vi.fn().mockResolvedValue({ fullName: null });
 
     await expect(
-      protectedAccountResult({ status: "authorized" }, currentUser),
+      protectedAccountResult(authorized, currentUser),
     ).resolves.toEqual({
       status: "authorized",
       profile: { displayName: "Sua conta" },
@@ -56,7 +59,7 @@ describe("protected account result mapping", () => {
     ],
   ])("normalizes %s to an unavailable result", async (_case, currentUser) => {
     await expect(
-      protectedAccountResult({ status: "authorized" }, currentUser),
+      protectedAccountResult(authorized, currentUser),
     ).resolves.toEqual({ status: "unavailable" });
   });
 });

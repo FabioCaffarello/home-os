@@ -15,6 +15,7 @@ DECLARE
   migrator_temp_password text := nullif(current_setting('home_os.migrator_temp_password', true), '');
   runtime_temp_password text := nullif(current_setting('home_os.runtime_temp_password', true), '');
   item record;
+  household_table text;
   found_role record;
   temporary_password text;
 BEGIN
@@ -26,7 +27,8 @@ BEGIN
   END IF;
   IF (expected_database <> 'neondb'
       AND expected_database <> 'home_os_f0_roles_test'
-      AND expected_database !~ '^home_os_roles_[a-f0-9]+$')
+      AND expected_database !~ '^home_os_roles_[a-f0-9]+$'
+      AND expected_database !~ '^home_os_migration_[a-f0-9]{32}$')
      OR (expected_admin <> 'neondb_owner' AND expected_admin <> 'home_os_local') THEN
     RAISE EXCEPTION 'Database or administrative role is outside the provisioning allowlist';
   END IF;
@@ -220,6 +222,44 @@ BEGIN
       RAISE EXCEPTION 'Runtime SELECT grant on application_user did not become effective';
     END IF;
   END IF;
+
+  FOREACH household_table IN ARRAY ARRAY[
+    'household',
+    'household_membership',
+    'household_onboarding'
+  ] LOOP
+    IF to_regclass(format('public.%I', household_table)) IS NOT NULL THEN
+      IF pg_get_userbyid((
+        SELECT relowner FROM pg_class WHERE oid = to_regclass(format('public.%I', household_table))
+      )) <> migrator THEN
+        RAISE EXCEPTION 'Household tables must be owned by the migration role';
+      END IF;
+      IF EXISTS (
+        SELECT 1
+          FROM pg_class c
+          CROSS JOIN LATERAL aclexplode(coalesce(c.relacl, acldefault('r', c.relowner))) acl
+         WHERE c.oid = to_regclass(format('public.%I', household_table))
+           AND acl.grantee = 0
+      ) THEN
+        RAISE EXCEPTION 'PUBLIC has unexpected privileges on Household tables';
+      END IF;
+      IF EXISTS (
+        SELECT 1
+          FROM pg_class c
+          CROSS JOIN LATERAL aclexplode(coalesce(c.relacl, acldefault('r', c.relowner))) acl
+          JOIN pg_roles grantee ON grantee.oid = acl.grantee
+         WHERE c.oid = to_regclass(format('public.%I', household_table))
+           AND grantee.rolname = runtime
+           AND acl.privilege_type NOT IN ('SELECT', 'INSERT')
+      ) THEN
+        RAISE EXCEPTION 'Runtime has unexpected write privileges on Household tables';
+      END IF;
+      EXECUTE format('GRANT SELECT, INSERT ON TABLE public.%I TO %I', household_table, runtime);
+      IF NOT has_table_privilege(runtime, format('public.%I', household_table), 'SELECT, INSERT') THEN
+        RAISE EXCEPTION 'Household runtime grants did not become effective';
+      END IF;
+    END IF;
+  END LOOP;
 END
 $home_os_roles$;
 

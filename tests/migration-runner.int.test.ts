@@ -1,5 +1,10 @@
-import { randomUUID } from "node:crypto";
 import { execFile } from "node:child_process";
+import { randomUUID } from "node:crypto";
+import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { drizzle } from "drizzle-orm/node-postgres";
+import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { promisify } from "node:util";
 import pg from "pg";
 import { expect, it } from "vitest";
@@ -45,7 +50,7 @@ it("applies ordered migrations once, reports status, and rejects schema drift", 
     );
     const first = simultaneous.find((result) => result.status === "fulfilled");
     expect(first?.status === "fulfilled" ? first.value.stdout : "").toMatch(
-      /"applied":(0|2)/,
+      /"applied":(0|4)/,
     );
     const second = await run(
       "pnpm",
@@ -62,6 +67,9 @@ it("applies ordered migrations once, reports status, and rejects schema drift", 
       },
     );
     expect(status.stdout).toContain('"state":"UP_TO_DATE"');
+    const statusReport = JSON.parse(status.stdout) as Record<string, unknown>;
+    expect(statusReport.migrationArtifactsSha256).toMatch(/^[a-f0-9]{64}$/);
+    expect(statusReport.sha256).toBeUndefined();
 
     const targetClient = new pg.Client({ connectionString: target.toString() });
     await targetClient.connect();
@@ -69,7 +77,7 @@ it("applies ordered migrations once, reports status, and rejects schema drift", 
       const history = await targetClient.query(
         "select hash,created_at::text from drizzle.__drizzle_migrations order by created_at,id",
       );
-      expect(history.rows).toHaveLength(2);
+      expect(history.rows).toHaveLength(4);
       await targetClient.query(
         "update drizzle.__drizzle_migrations set hash=$1",
         ["0".repeat(64)],
@@ -187,5 +195,78 @@ it("rejects application objects that exist without migration history", async () 
       await admin.query(`drop database ${pg.escapeIdentifier(database)}`);
     }
     await admin.end();
+  }
+}, 30000);
+
+it("continues from the verified baseline migration without rewriting it", async () => {
+  const database = `home_os_migration_${randomUUID().replaceAll("-", "")}`;
+  const folder = await mkdtemp(join(tmpdir(), "home-os-baseline-prefix-"));
+  const admin = new pg.Client({ connectionString: adminUrl });
+  let created = false;
+  await admin.connect();
+  try {
+    await admin.query(`create database ${pg.escapeIdentifier(database)}`);
+    created = true;
+    const target = new URL(adminUrl);
+    target.pathname = `/${database}`;
+    await mkdir(join(folder, "meta"));
+    await writeFile(
+      join(folder, "0000_last_wonder_man.sql"),
+      await readFile("packages/database/migrations/0000_last_wonder_man.sql"),
+    );
+    await writeFile(
+      join(folder, "meta", "_journal.json"),
+      JSON.stringify({
+        version: "7",
+        dialect: "postgresql",
+        entries: [
+          {
+            idx: 0,
+            version: "7",
+            when: 1797303484106,
+            tag: "0000_last_wonder_man",
+            breakpoints: true,
+          },
+        ],
+      }),
+    );
+    const targetClient = new pg.Client({ connectionString: target.toString() });
+    await targetClient.connect();
+    try {
+      await migrate(drizzle(targetClient), {
+        migrationsFolder: folder,
+        migrationsSchema: "drizzle",
+      });
+    } finally {
+      await targetClient.end();
+    }
+
+    const env = {
+      ...process.env,
+      HOME_OS_ADMIN_DATABASE_URL: target.toString(),
+      TARGET: "local",
+    };
+    const applied = await run(
+      "pnpm",
+      ["exec", "tsx", "packages/database/src/migrate.ts"],
+      { env, timeout: 30000 },
+    );
+    expect(applied.stdout).toContain('"applied":3');
+    const status = await run(
+      "pnpm",
+      ["exec", "tsx", "packages/database/src/migrate.ts"],
+      { env: { ...env, OPERATION: "status" }, timeout: 30000 },
+    );
+    expect(status.stdout).toContain('"state":"UP_TO_DATE"');
+  } finally {
+    if (created) {
+      await admin.query(
+        "select pg_terminate_backend(pid) from pg_stat_activity where datname=$1 and pid<>pg_backend_pid()",
+        [database],
+      );
+      await admin.query(`drop database ${pg.escapeIdentifier(database)}`);
+    }
+    await admin.end();
+    await rm(folder, { recursive: true, force: true });
   }
 }, 30000);

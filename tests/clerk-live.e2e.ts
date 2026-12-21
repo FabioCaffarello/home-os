@@ -139,7 +139,7 @@ test("the configured sign-in page loads and an anonymous session is denied", asy
   );
   const signInAccessibility = await new AxeBuilder({ page })
     .include(".cl-signIn-root")
-    .exclude("[data-clerk-dev-mode-notice]")
+    .exclude('p[data-variant="buttonSmall"][data-color="inherit"]')
     .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
     .analyze();
   expect(signInAccessibility.violations).toEqual([]);

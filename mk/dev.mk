@@ -1,5 +1,6 @@
-.PHONY: dev dev-ui dev-worker format db-generate db-migrate db-migrate-plan db-status db-check db-roles-apply db-roles-verify db-runtime-grants zip-export
+.PHONY: dev dev-ui dev-worker format db-generate db-migrate db-migrate-plan db-status db-check db-roles-apply db-roles-verify db-runtime-grants household-provision-local zip-export
 LOCAL_DATABASE_URL ?= postgresql://home_os_local:home_os_local_only@127.0.0.1:55432/home_os_local
+HOUSEHOLD_PROVISION_DATABASE_URL ?= postgresql://home_os_local:home_os_local_only@127.0.0.1:55432/home_os_f0_test
 dev: db-up db-migrate ## Start integrated local PostgreSQL, Worker and R2 development
 	pnpm dev:worker
 dev-ui: ## Start the Next.js development server without the local Worker
@@ -16,6 +17,8 @@ db-migrate-plan: ## Read-only migration state and baseline identity for an expli
 	@HOME_OS_ADMIN_DATABASE_URL="$(LOCAL_DATABASE_URL)" TARGET="$(if $(TARGET),$(TARGET),local)" OPERATION=status pnpm db:migrate
 db-status: ## Read-only migration state for an explicit target (local by default)
 	@HOME_OS_ADMIN_DATABASE_URL="$(LOCAL_DATABASE_URL)" TARGET="$(if $(TARGET),$(TARGET),local)" OPERATION=status pnpm db:migrate
+household-provision-local: ## Attach a synthetic account in the isolated local test database
+	@HOME_OS_ADMIN_DATABASE_URL="$(HOUSEHOLD_PROVISION_DATABASE_URL)" pnpm household:provision-local
 db-runtime-grants: ## Apply reviewed runtime SELECT grants after TARGET=production migrations (requires APPLY=yes)
 	@test "$(TARGET)" = production || { echo 'Explicit TARGET=production is required' >&2; exit 2; }
 	@test "$(APPLY)" = yes || { echo 'Explicit APPLY=yes is required' >&2; exit 2; }

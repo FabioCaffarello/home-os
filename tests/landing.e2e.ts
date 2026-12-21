@@ -133,6 +133,19 @@ test("login permanece indisponível sem configuração Clerk", async ({
   ).toBeVisible();
 });
 
+test("rota da casa apresenta indisponibilidade sem autenticação Clerk", async ({
+  page,
+}) => {
+  await page.goto("/app/household");
+  await expect(
+    page.getByRole("heading", { name: "Não foi possível carregar sua casa" }),
+  ).toBeVisible();
+  const accessibility = await new AxeBuilder({ page })
+    .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
+    .analyze();
+  expect(accessibility.violations).toEqual([]);
+});
+
 test("logout mantém a URL pública e informa indisponibilidade sem Clerk", async ({
   page,
 }) => {
