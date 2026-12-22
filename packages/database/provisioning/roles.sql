@@ -223,6 +223,43 @@ BEGIN
     END IF;
   END IF;
 
+  IF to_regprocedure('public.lock_active_application_user(uuid)') IS NOT NULL THEN
+    IF pg_get_userbyid((
+      SELECT proowner FROM pg_proc
+       WHERE oid = 'public.lock_active_application_user(uuid)'::regprocedure
+    )) <> migrator THEN
+      RAISE EXCEPTION 'Household account lock function is not owned by the migration role';
+    END IF;
+    IF NOT EXISTS (
+      SELECT 1 FROM pg_proc function
+       WHERE function.oid = 'public.lock_active_application_user(uuid)'::regprocedure
+         AND function.prosecdef
+         AND function.proconfig = ARRAY['search_path=pg_catalog, pg_temp']
+    ) THEN
+      RAISE EXCEPTION 'Household account lock function hardening does not match the approved contract';
+    END IF;
+    IF EXISTS (
+      SELECT 1
+        FROM pg_proc function
+        CROSS JOIN LATERAL aclexplode(coalesce(
+          function.proacl,
+          acldefault('f', function.proowner)
+        )) acl
+       WHERE function.oid = 'public.lock_active_application_user(uuid)'::regprocedure
+         AND acl.grantee = 0
+         AND acl.privilege_type = 'EXECUTE'
+    ) THEN
+      RAISE EXCEPTION 'PUBLIC has unexpected EXECUTE on the Household account lock function';
+    END IF;
+    EXECUTE format(
+      'GRANT EXECUTE ON FUNCTION public.lock_active_application_user(uuid) TO %I',
+      runtime
+    );
+    IF NOT has_function_privilege(runtime, 'public.lock_active_application_user(uuid)', 'EXECUTE') THEN
+      RAISE EXCEPTION 'Household account lock EXECUTE grant did not become effective';
+    END IF;
+  END IF;
+
   FOREACH household_table IN ARRAY ARRAY[
     'household',
     'household_membership',

@@ -69,6 +69,16 @@ describe("PostgreSQL Household repository", () => {
           household_name text not null check (char_length(household_name) between 1 and 80),
           created_at timestamptz not null default now()
         );
+        create function ${pg.escapeIdentifier(schema)}.lock_active_application_user(p_application_user_id uuid)
+        returns boolean language plpgsql security definer
+        set search_path = pg_catalog, pg_temp
+        as $function$
+        begin
+          perform 1 from ${pg.escapeIdentifier(schema)}.application_user
+           where id = p_application_user_id and active for share;
+          return found;
+        end;
+        $function$;
       `);
       const userId = "123e4567-e89b-42d3-a456-426614174000";
       await admin.query(

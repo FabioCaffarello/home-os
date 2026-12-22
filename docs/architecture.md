@@ -50,6 +50,8 @@ PostgreSQL is authoritative. `packages/database/src/schema.ts` and ordered Drizz
 
 Migrations run only through explicit Node administration commands, never at Worker startup, build, request handling or deployment configuration generation. Production application requires an explicit target and `APPLY=yes`, an independently verified target and review of expand/contract compatibility. Apply narrowly scoped runtime grants after migrations; the Worker role gets read access only to the local identity allowlist. Never grant runtime DDL or migration-history access.
 
+Household creation must serialize against account deactivation while the runtime role remains read-only on `application_user`. A migration-owned `SECURITY DEFINER` function locks and checks the active account row; its fixed `pg_catalog, pg_temp` search path and qualified table reference prevent object-shadowing attacks. PUBLIC has no EXECUTE grant. Role provisioning grants EXECUTE only to the runtime role and verifies function ownership, the effective grant and the absence of runtime UPDATE on `application_user`.
+
 ## Deployment and operations
 
 Cloudflare configuration is generated from validated non-secret inputs. Worker secrets are configured as provider secrets and are not written to generated Wrangler files. CI verifies source and artifacts; protected CD promotes an exact main revision. Clerk, Neon and R2 provider state must be verified at the provider. A local emulator or mocked test does not prove remote behavior.

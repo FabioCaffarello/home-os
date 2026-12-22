@@ -26,13 +26,14 @@ export class PostgresHouseholdRepository implements HouseholdRepository {
             hashtextextended(${input.applicationUserId.toString()}, 4815162342)
           )
         `);
-        const activeAccount = await transaction.execute<{ id: string }>(sql`
-          select id::text as id
-          from application_user
-          where id = ${input.applicationUserId.toString()}::uuid and active
-          for share
+        const activeAccount = await transaction.execute<{
+          active: boolean;
+        }>(sql`
+          select lock_active_application_user(
+            ${input.applicationUserId.toString()}::uuid
+          ) as active
         `);
-        if (!activeAccount.rows[0]) throw new AccountInactive();
+        if (!activeAccount.rows[0]?.active) throw new AccountInactive();
 
         const onboarding = await transaction.execute<{
           household_id: string;
