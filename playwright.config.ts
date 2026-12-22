@@ -20,7 +20,7 @@ export default defineConfig({
       CLERK_SECRET_KEY: "",
     },
     command:
-      "pnpm --filter @home-os/web cloudflare:build && pnpm exec wrangler dev --local --ip 127.0.0.1 --port 8791 --config apps/web/wrangler.local.jsonc",
+      "tooling/open-next-local.sh sh -c 'pnpm --filter @home-os/web cloudflare:build && pnpm exec wrangler dev --local --ip 127.0.0.1 --port 8791 --config apps/web/wrangler.local.jsonc'",
     url: "http://127.0.0.1:8791/",
     reuseExistingServer: false,
     timeout: 60000,

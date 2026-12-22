@@ -37,13 +37,11 @@ function CancelButton({ onCancel }: { onCancel: () => void }) {
 
 function EditForm({
   action,
-  householdId,
   currentName,
   onCancel,
   onSuccess,
 }: {
   action: RenameHouseholdAction;
-  householdId: string;
   currentName: string;
   onCancel: () => void;
   onSuccess: (message: string) => void;
@@ -67,7 +65,6 @@ function EditForm({
 
   return (
     <form action={formAction} className="mt-4 max-w-xl space-y-4">
-      <input name="householdId" type="hidden" value={householdId} />
       <input name="expectedName" type="hidden" value={currentName} />
       {state.status === "conflict" ? (
         <Alert role="status">
@@ -107,11 +104,9 @@ function EditForm({
 
 export function HouseholdNameEditor({
   action,
-  householdId,
   currentName,
 }: {
   action: RenameHouseholdAction;
-  householdId: string;
   currentName: string;
 }) {
   const [editing, setEditing] = useState(false);
@@ -141,7 +136,6 @@ export function HouseholdNameEditor({
         <EditForm
           action={action}
           currentName={currentName}
-          householdId={householdId}
           onCancel={() => setEditing(false)}
           onSuccess={(message) => {
             setNotice(message);

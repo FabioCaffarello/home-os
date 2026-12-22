@@ -6,6 +6,13 @@ export type {
   RenameHouseholdResult,
 } from "./rename-household";
 export { RenameHousehold } from "./rename-household";
+export type {
+  HouseholdDirectoryMember,
+  HouseholdDirectoryResolution,
+} from "./household.repository";
+export { HOUSEHOLD_DIRECTORY_PAGE_SIZE } from "./household.repository";
+export type { ListMyHouseholdMembersError } from "./list-my-household-members";
+export { ListMyHouseholdMembers } from "./list-my-household-members";
 export { Household } from "./household";
 export type {
   HouseholdAccess,

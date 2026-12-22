@@ -1,5 +1,55 @@
 import { describe, expect, it } from "vitest";
-import { householdView } from "./presentation";
+import {
+  enrichHouseholdDirectory,
+  householdDirectoryView,
+  householdView,
+} from "./presentation";
+import {
+  Household,
+  HouseholdMembership,
+  HouseholdName,
+  IdentitySubject,
+} from "@home-os/core";
+import { Uuid } from "@home-os/kernel";
+
+function selectedDirectory() {
+  const householdId = new Uuid("123e4567-e89b-42d3-a456-426614174000");
+  const viewerId = new Uuid("123e4567-e89b-42d3-a456-426614174001");
+  const otherId = new Uuid("123e4567-e89b-42d3-a456-426614174002");
+  const name = HouseholdName.parse("Casa Azul");
+  const viewerSubject = IdentitySubject.parse("user_viewer_private_subject");
+  const otherSubject = IdentitySubject.parse("user_other_private_subject");
+  if (!name.ok || !viewerSubject.ok || !otherSubject.ok)
+    throw new Error("Directory fixtures must be valid");
+  const household = new Household(householdId, name.value);
+  return {
+    status: "selected" as const,
+    access: {
+      household,
+      membership: new HouseholdMembership(
+        householdId,
+        viewerId,
+        "administrator",
+      ),
+    },
+    members: [
+      {
+        membership: new HouseholdMembership(
+          householdId,
+          viewerId,
+          "administrator",
+        ),
+        identitySubject: viewerSubject.value,
+      },
+      {
+        membership: new HouseholdMembership(householdId, otherId, "member"),
+        identitySubject: otherSubject.value,
+      },
+    ],
+    page: 1,
+    hasMore: false,
+  };
+}
 
 describe("household presentation mapper", () => {
   it("maps an authorized selection to only its name and relationship role", () => {
@@ -36,4 +86,125 @@ describe("household presentation mapper", () => {
       expect(householdView({ status } as never)).toEqual({ status });
     },
   );
+
+  it("matches requested profiles only and returns a minimal identity-free directory", () => {
+    const view = householdDirectoryView(
+      selectedDirectory(),
+      [
+        {
+          id: "user_viewer_private_subject",
+          fullName: "Ana Beatriz",
+        },
+        {
+          id: "user_other_private_subject",
+          fullName: "João Silva",
+        },
+        { id: "user_unrequested_subject", fullName: "Nome Excedente" },
+      ],
+      true,
+    );
+
+    expect(view).toMatchObject({
+      status: "selected",
+      participants: [
+        {
+          displayName: "Ana Beatriz",
+          initials: "AB",
+          role: "administrator",
+          isCurrentUser: true,
+        },
+        {
+          displayName: "João Silva",
+          initials: "JS",
+          role: "member",
+          isCurrentUser: false,
+        },
+      ],
+      profiles: "available",
+    });
+    expect(JSON.stringify(view)).not.toContain("Nome Excedente");
+    expect(JSON.stringify(view)).not.toContain("user_viewer_private_subject");
+    expect(JSON.stringify(view)).not.toContain(
+      "123e4567-e89b-42d3-a456-426614174001",
+    );
+    expect(JSON.stringify(view)).not.toContain("email");
+  });
+
+  it("keeps authorized roles when some or all Clerk profiles are unavailable", () => {
+    const resolution = selectedDirectory();
+    const partial = householdDirectoryView(
+      resolution,
+      [{ id: "user_viewer_private_subject", fullName: "Ana Beatriz" }],
+      true,
+    );
+    expect(partial).toMatchObject({
+      status: "selected",
+      profiles: "partial",
+      participants: [
+        {
+          role: "administrator",
+          displayName: "Ana Beatriz",
+          isCurrentUser: true,
+        },
+        {
+          role: "member",
+          displayName: "Nome indisponível",
+          isCurrentUser: false,
+        },
+      ],
+    });
+
+    const unavailable = householdDirectoryView(resolution, [], false);
+    expect(unavailable).toMatchObject({
+      status: "selected",
+      profiles: "unavailable",
+      participants: [
+        { role: "administrator", displayName: "Nome indisponível" },
+        { role: "member", displayName: "Nome indisponível" },
+      ],
+    });
+    expect(JSON.stringify(unavailable)).not.toContain(
+      "user_other_private_subject",
+    );
+  });
+
+  it("performs one authorized batch lookup and degrades safely on provider failure", async () => {
+    const resolution = selectedDirectory();
+    let calls = 0;
+    let requested: readonly string[] = [];
+    const enriched = await enrichHouseholdDirectory(
+      resolution,
+      async (subjects) => {
+        calls += 1;
+        requested = subjects;
+        return [
+          { id: subjects[0] ?? "", fullName: "Ana Beatriz" },
+          { id: "user_unrequested_subject", fullName: "Nome Excedente" },
+        ];
+      },
+    );
+    expect(calls).toBe(1);
+    expect(requested).toEqual([
+      "user_viewer_private_subject",
+      "user_other_private_subject",
+    ]);
+    expect(enriched).toMatchObject({
+      status: "selected",
+      profiles: "partial",
+      participants: [
+        { displayName: "Ana Beatriz", role: "administrator" },
+        { displayName: "Nome indisponível", role: "member" },
+      ],
+    });
+    expect(JSON.stringify(enriched)).not.toContain("Nome Excedente");
+
+    const unavailable = await enrichHouseholdDirectory(resolution, async () => {
+      throw new Error("synthetic provider outage");
+    });
+    expect(unavailable).toMatchObject({
+      status: "selected",
+      profiles: "unavailable",
+      participants: [{ role: "administrator" }, { role: "member" }],
+    });
+  });
 });

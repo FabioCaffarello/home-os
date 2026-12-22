@@ -6,6 +6,9 @@ export type {
   HouseholdRole,
   HouseholdRenameError,
   HouseholdRenameResult,
+  HouseholdDirectoryMember,
+  HouseholdDirectoryResolution,
+  ListMyHouseholdMembersError,
   InvalidHouseholdName,
   RenameHouseholdError,
   RenameHouseholdResult,
@@ -17,6 +20,8 @@ export {
   HouseholdMembership,
   HouseholdName,
   RenameHousehold,
+  ListMyHouseholdMembers,
+  HOUSEHOLD_DIRECTORY_PAGE_SIZE,
 } from "./household";
 export type {
   ApplicationUserRepository,

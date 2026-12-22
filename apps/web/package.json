@@ -6,8 +6,8 @@
   "scripts": {
     "dev": "next dev --hostname localhost",
     "build": "next build",
-    "cloudflare:build": "opennextjs-cloudflare build",
-    "cloudflare:preview": "opennextjs-cloudflare preview"
+    "cloudflare:build": "../../tooling/open-next-local.sh opennextjs-cloudflare build",
+    "cloudflare:preview": "../../tooling/open-next-local.sh opennextjs-cloudflare preview"
   },
   "dependencies": {
     "@clerk/nextjs": "7.15.1",

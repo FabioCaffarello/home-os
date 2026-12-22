@@ -14,7 +14,7 @@ import { HouseholdNameEditor } from "./household-name-editor";
 afterEach(cleanup);
 
 describe("Household profile name editor", () => {
-  it("submits the explicit target and expected value and focuses field errors", async () => {
+  it("keeps the explicit target outside form data and focuses field errors", async () => {
     const action = vi.fn(
       async (
         _state: HouseholdRenameFormState,
@@ -25,13 +25,7 @@ describe("Household profile name editor", () => {
         nameValue: String(formData.get("name")),
       }),
     );
-    render(
-      <HouseholdNameEditor
-        action={action}
-        currentName="Casa Azul"
-        householdId="123e4567-e89b-42d3-a456-426614174000"
-      />,
-    );
+    render(<HouseholdNameEditor action={action} currentName="Casa Azul" />);
     fireEvent.click(screen.getByRole("button", { name: "Editar nome" }));
     const input = screen.getByRole("textbox", {
       name: "Novo nome da casa",
@@ -50,9 +44,7 @@ describe("Household profile name editor", () => {
       expect.any(FormData),
     );
     const submitted = action.mock.calls[0]?.[1];
-    expect(submitted?.get("householdId")).toBe(
-      "123e4567-e89b-42d3-a456-426614174000",
-    );
+    expect(submitted?.has("householdId")).toBe(false);
     expect(submitted?.get("expectedName")).toBe("Casa Azul");
   });
 
@@ -64,13 +56,7 @@ describe("Household profile name editor", () => {
           finishAction = resolve;
         }),
     );
-    render(
-      <HouseholdNameEditor
-        action={action}
-        currentName="Casa Azul"
-        householdId="123e4567-e89b-42d3-a456-426614174000"
-      />,
-    );
+    render(<HouseholdNameEditor action={action} currentName="Casa Azul" />);
     fireEvent.click(screen.getByRole("button", { name: "Editar nome" }));
     fireEvent.click(screen.getByRole("button", { name: "Salvar nome" }));
 
@@ -96,13 +82,7 @@ describe("Household profile name editor", () => {
         _state: HouseholdRenameFormState,
       ): Promise<HouseholdRenameFormState> => ({ nameValue: "Casa Azul" }),
     );
-    render(
-      <HouseholdNameEditor
-        action={action}
-        currentName="Casa Azul"
-        householdId="123e4567-e89b-42d3-a456-426614174000"
-      />,
-    );
+    render(<HouseholdNameEditor action={action} currentName="Casa Azul" />);
     fireEvent.click(screen.getByRole("button", { name: "Editar nome" }));
     fireEvent.change(
       screen.getByRole("textbox", { name: "Novo nome da casa" }),
@@ -130,24 +110,14 @@ describe("Household profile name editor", () => {
       }),
     );
     const { rerender } = render(
-      <HouseholdNameEditor
-        action={action}
-        currentName="Casa Azul"
-        householdId="123e4567-e89b-42d3-a456-426614174000"
-      />,
+      <HouseholdNameEditor action={action} currentName="Casa Azul" />,
     );
     fireEvent.click(screen.getByRole("button", { name: "Editar nome" }));
     fireEvent.click(screen.getByRole("button", { name: "Salvar nome" }));
     await screen.findByText(
       "O nome foi alterado por outra pessoa. Confira o nome atual e tente novamente.",
     );
-    rerender(
-      <HouseholdNameEditor
-        action={action}
-        currentName="Casa Verde"
-        householdId="123e4567-e89b-42d3-a456-426614174000"
-      />,
-    );
+    rerender(<HouseholdNameEditor action={action} currentName="Casa Verde" />);
     expect(screen.getByText("Nome atual: Casa Verde")).toBeTruthy();
   });
 });

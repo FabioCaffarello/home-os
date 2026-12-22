@@ -10,6 +10,8 @@ The selected public landing page does not require Cloudflare Access. CI checks t
 
 Use separate least-privilege Cloudflare deployment and infrastructure-read tokens. GitHub secret synchronization and provider credentials require explicit target authorization. Do not widen token scopes to make a diagnostic easier.
 
+Local OpenNext build output is shared by `make dev-worker`, builds and Worker-backed Playwright commands. These repository entry points use `tooling/open-next-local.sh` to hold a native OS lock across both the build and Worker lifetime. A competing command fails before replacing `.open-next`; wait for the active command to exit and rerun it. The lock is released by the operating system when its owner exits, including after interruption. Do not start `opennextjs-cloudflare build` or Wrangler against this output outside the coordinated repository commands while a local Worker is active.
+
 ## Database migrations
 
 Use `make db-status TARGET=local` for read-only local state and `make db-migrate TARGET=local` for explicit local application. `make db-migrate-plan TARGET=production` is read-only. Production migration requires a reviewed change, an explicit production target and `APPLY=yes`; revalidate the Neon project, branch, direct endpoint, database, role, TLS, migration history and current schema immediately before applying.
