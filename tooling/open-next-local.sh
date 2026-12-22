@@ -15,7 +15,11 @@ mkdir -p "$lock_dir"
 
 if command -v flock >/dev/null 2>&1; then
   flock -n -E 75 "$lock_file" env HOME_OS_OPEN_NEXT_LOCK_HELD=1 "$@"
-  exit $?
+  status=$?
+  if [ "$status" -eq 75 ]; then
+    printf '%s\n' "OpenNext output is in use by another local build or Worker." >&2
+  fi
+  exit "$status"
 fi
 
 if command -v lockf >/dev/null 2>&1; then
