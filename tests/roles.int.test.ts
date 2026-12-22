@@ -165,6 +165,13 @@ it("provisions isolated least-privilege roles used by the migration runner", asy
                 has_table_privilege($1, 'public.application_metadata', 'INSERT') as runtime_metadata_write,
                 has_table_privilege($1, 'public.application_user', 'SELECT') as runtime_user_read,
                 has_table_privilege($1, 'public.application_user', 'INSERT') as runtime_user_write,
+                has_function_privilege($1, 'public.lock_active_application_user(uuid)', 'EXECUTE') as runtime_account_lock,
+                exists (
+                  select 1 from pg_proc p
+                  cross join lateral aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) acl
+                  where p.oid = 'public.lock_active_application_user(uuid)'::regprocedure
+                    and acl.grantee = 0 and acl.privilege_type = 'EXECUTE'
+                ) as public_account_lock,
                 has_table_privilege($1, 'public.household', 'SELECT') as runtime_household_read,
                 has_table_privilege($1, 'public.household', 'INSERT') as runtime_household_insert,
                 has_table_privilege($1, 'public.household', 'UPDATE') as runtime_household_update,
@@ -193,6 +200,8 @@ it("provisions isolated least-privilege roles used by the migration runner", asy
         runtime_metadata_write: false,
         runtime_user_read: true,
         runtime_user_write: false,
+        runtime_account_lock: true,
+        public_account_lock: false,
         runtime_household_read: true,
         runtime_household_insert: true,
         runtime_household_update: false,
@@ -212,6 +221,18 @@ it("provisions isolated least-privilege roles used by the migration runner", asy
           where c.oid = 'drizzle.__drizzle_migrations'::regclass`,
       );
       expect(migrationOwner.rows[0]?.owner).toBe(migrator);
+      const lockFunction = await targetAgain.query(
+        `select pg_get_userbyid(p.proowner) as owner,
+                p.prosecdef as security_definer,
+                p.proconfig as settings
+           from pg_proc p
+          where p.oid = 'public.lock_active_application_user(uuid)'::regprocedure`,
+      );
+      expect(lockFunction.rows[0]).toMatchObject({
+        owner: migrator,
+        security_definer: true,
+        settings: ["search_path=pg_catalog, pg_temp"],
+      });
 
       const roleAttrs = await targetAgain.query(
         `select rolname, rolcanlogin, rolinherit, rolsuper, rolcreatedb,
@@ -253,6 +274,18 @@ it("provisions isolated least-privilege roles used by the migration runner", asy
         await runtimeClient.query(
           "insert into public.household_onboarding (application_user_id, household_id, request_key, household_name) values ('123e4567-e89b-42d3-a456-426614174000', '123e4567-e89b-42d3-a456-426614174001', 'role-test-request', 'Role test household')",
         );
+        await expect(
+          runtimeClient.query(
+            "select id from public.application_user where id = '123e4567-e89b-42d3-a456-426614174000' for share",
+          ),
+        ).rejects.toMatchObject({ code: "42501" });
+        await expect(
+          runtimeClient.query(
+            "select public.lock_active_application_user('123e4567-e89b-42d3-a456-426614174000')",
+          ),
+        ).resolves.toMatchObject({
+          rows: [{ lock_active_application_user: true }],
+        });
         await expect(
           runtimeClient.query(
             "update public.household set name = 'Changed' where id = '123e4567-e89b-42d3-a456-426614174001'",

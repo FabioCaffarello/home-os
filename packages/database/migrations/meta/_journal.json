@@ -29,6 +29,13 @@
       "when": 1797862083773,
       "tag": "0003_household_selection_and_onboarding",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1797891427000,
+      "tag": "0004_household_account_lock",
+      "breakpoints": true
     }
   ]
 }

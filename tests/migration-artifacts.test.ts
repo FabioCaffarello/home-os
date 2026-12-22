@@ -14,12 +14,13 @@ const source = "packages/database/migrations";
 
 it("pins the authorized baseline, journal and snapshot identities", () => {
   const artifacts = readBaselineArtifacts(source);
-  expect(artifacts.entries).toHaveLength(4);
+  expect(artifacts.entries).toHaveLength(5);
   expect(artifacts.entries.map((entry) => entry.tag)).toEqual([
     "0000_last_wonder_man",
     "0001_application_identity",
     "0002_household_membership",
     "0003_household_selection_and_onboarding",
+    "0004_household_account_lock",
   ]);
   expect(artifacts.hash).toMatch(/^[a-f0-9]{64}$/);
   expect(artifacts.artifactSetHash).toMatch(/^[a-f0-9]{64}$/);

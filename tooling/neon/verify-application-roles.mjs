@@ -170,6 +170,18 @@ async function main() {
                  (select (has_table_privilege(current_user,c.oid,'INSERT') or has_table_privilege(current_user,c.oid,'UPDATE') or has_table_privilege(current_user,c.oid,'DELETE')) from pg_class c join pg_namespace n on n.oid=c.relnamespace where n.nspname='public' and c.relname='application_metadata') as metadata_write,
                  (select has_table_privilege(current_user,c.oid,'SELECT') from pg_class c join pg_namespace n on n.oid=c.relnamespace where n.nspname='public' and c.relname='application_user') as user_select,
                  (select (has_table_privilege(current_user,c.oid,'INSERT') or has_table_privilege(current_user,c.oid,'UPDATE') or has_table_privilege(current_user,c.oid,'DELETE')) from pg_class c join pg_namespace n on n.oid=c.relnamespace where n.nspname='public' and c.relname='application_user') as user_write,
+                 has_table_privilege(current_user,'public.household','SELECT') as household_select,
+                 has_table_privilege(current_user,'public.household','INSERT') as household_insert,
+                 (has_table_privilege(current_user,'public.household','UPDATE') or has_table_privilege(current_user,'public.household','DELETE') or has_table_privilege(current_user,'public.household','TRUNCATE')) as household_write,
+                 has_table_privilege(current_user,'public.household_membership','SELECT') as membership_select,
+                 has_table_privilege(current_user,'public.household_membership','INSERT') as membership_insert,
+                 (has_table_privilege(current_user,'public.household_membership','UPDATE') or has_table_privilege(current_user,'public.household_membership','DELETE') or has_table_privilege(current_user,'public.household_membership','TRUNCATE')) as membership_write,
+                 has_table_privilege(current_user,'public.household_onboarding','SELECT') as onboarding_select,
+                 has_table_privilege(current_user,'public.household_onboarding','INSERT') as onboarding_insert,
+                 (has_table_privilege(current_user,'public.household_onboarding','UPDATE') or has_table_privilege(current_user,'public.household_onboarding','DELETE') or has_table_privilege(current_user,'public.household_onboarding','TRUNCATE')) as onboarding_write,
+                 has_function_privilege(current_user,'public.lock_active_application_user(uuid)','EXECUTE') as account_lock_execute,
+                 (select pg_get_userbyid(p.proowner)='home_os_migrator' and p.prosecdef and p.proconfig=ARRAY['search_path=pg_catalog, pg_temp'] from pg_proc p where p.oid='public.lock_active_application_user(uuid)'::regprocedure) as account_lock_hardened,
+                 exists (select 1 from pg_proc p cross join lateral aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) acl where p.oid='public.lock_active_application_user(uuid)'::regprocedure and acl.grantee=0 and acl.privilege_type='EXECUTE') as account_lock_public_execute,
                  (select has_table_privilege(current_user,c.oid,'SELECT') from pg_class c join pg_namespace n on n.oid=c.relnamespace where n.nspname='drizzle' and c.relname='__drizzle_migrations') as history_read,
                  has_database_privilege(current_user,current_database(),'CREATE') as database_create
         `);
@@ -179,6 +191,18 @@ async function main() {
           access.rows[0]?.metadata_write !== false ||
           access.rows[0]?.user_select !== true ||
           access.rows[0]?.user_write !== false ||
+          access.rows[0]?.household_select !== true ||
+          access.rows[0]?.household_insert !== true ||
+          access.rows[0]?.household_write !== false ||
+          access.rows[0]?.membership_select !== true ||
+          access.rows[0]?.membership_insert !== true ||
+          access.rows[0]?.membership_write !== false ||
+          access.rows[0]?.onboarding_select !== true ||
+          access.rows[0]?.onboarding_insert !== true ||
+          access.rows[0]?.onboarding_write !== false ||
+          access.rows[0]?.account_lock_execute !== true ||
+          access.rows[0]?.account_lock_hardened !== true ||
+          access.rows[0]?.account_lock_public_execute !== false ||
           access.rows[0]?.history_read !== false ||
           access.rows[0]?.database_create !== false ||
           actual.public_create !== false ||
