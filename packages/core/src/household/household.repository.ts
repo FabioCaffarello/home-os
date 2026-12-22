@@ -12,6 +12,14 @@ export type HouseholdResolution =
   | { status: "onboarding" }
   | { status: "selection-unavailable" };
 
+export type HouseholdRenameResult = {
+  household: Household;
+  changed: boolean;
+};
+
+export type HouseholdRenameError =
+  "account-inactive" | "not-authorized" | "not-selected" | "conflict";
+
 /** Persistence owns the atomic household and initial administrator write. */
 export interface HouseholdRepository {
   createWithInitialAdministrator(input: {
@@ -28,4 +36,10 @@ export interface HouseholdRepository {
   resolveSelectionForMemberId(
     applicationUserId: Uuid,
   ): Promise<HouseholdResolution>;
+
+  renameSelectedForAdministrator(input: {
+    applicationUserId: Uuid;
+    household: Household;
+    expectedName: string;
+  }): Promise<Result<HouseholdRenameResult, HouseholdRenameError>>;
 }

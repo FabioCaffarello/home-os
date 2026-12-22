@@ -239,6 +239,9 @@ export class HouseholdWorkerE2eDatabase {
           await roleClient.query(
             `ALTER FUNCTION public.lock_active_application_user(uuid) OWNER TO ${pg.escapeIdentifier(this.roleTarget.migrator)}`,
           );
+          await roleClient.query(
+            `ALTER FUNCTION public.rename_selected_household(uuid, uuid, text, text) OWNER TO ${pg.escapeIdentifier(this.roleTarget.migrator)}`,
+          );
           await roleClient.query("COMMIT");
         } catch (error) {
           await roleClient.query("ROLLBACK").catch(() => {});

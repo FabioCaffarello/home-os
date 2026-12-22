@@ -8,7 +8,7 @@ import { activeSessionSubject } from "../identity/authorize-session";
 import { PostgresApplicationUserRepository } from "../identity/postgres-users";
 import { withAuthorizedPrincipal } from "../identity/with-authorized-principal";
 import { PostgresHouseholdRepository } from "./postgres-households";
-import { householdView } from "./presentation";
+import { householdProfileView, householdView } from "./presentation";
 
 type Database = ReturnType<typeof openDatabase>["db"];
 
@@ -57,4 +57,13 @@ export async function loadMyHousehold() {
     ),
   );
   return householdView(result);
+}
+
+export async function loadHouseholdProfile() {
+  const result = await withHouseholdOperationPrincipal((principal, database) =>
+    new GetMyHousehold(new PostgresHouseholdRepository(database)).execute(
+      principal,
+    ),
+  );
+  return householdProfileView(result);
 }

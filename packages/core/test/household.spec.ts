@@ -71,4 +71,19 @@ describe("Household domain", () => {
       role: "administrator",
     });
   });
+
+  it("renames without changing the aggregate identity", () => {
+    const initialName = HouseholdName.parse("Casa Azul");
+    const nextName = HouseholdName.parse("Casa Verde");
+    if (!initialName.ok || !nextName.ok)
+      throw new Error("Test household names must be valid");
+    const household = new Household(householdId, initialName.value);
+
+    const renamed = household.rename(nextName.value);
+
+    expect(renamed).not.toBe(household);
+    expect(renamed.id).toBe(household.id);
+    expect(renamed.name.value).toBe("Casa Verde");
+    expect(household.name.value).toBe("Casa Azul");
+  });
 });
