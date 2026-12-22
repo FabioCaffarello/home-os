@@ -86,6 +86,14 @@ test("landing pública e rotas inexistentes", async ({ page, request }) => {
     await page.setViewportSize({ width, height: 900 });
     await page.reload();
     await expect(heroHeading).toBeVisible();
+    const expectedMinimumFontSize = width >= 1024 ? 60 : width >= 640 ? 48 : 36;
+    expect(
+      Number.parseFloat(
+        await heroHeading.evaluate(
+          (heading) => getComputedStyle(heading).fontSize,
+        ),
+      ),
+    ).toBeGreaterThanOrEqual(expectedMinimumFontSize);
     expect(
       await page.evaluate(
         () => document.documentElement.scrollWidth <= window.innerWidth,

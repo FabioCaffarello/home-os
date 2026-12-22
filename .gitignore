@@ -4,6 +4,7 @@ dist/
 .open-next/
 .wrangler/
 apps/web/wrangler.production-*.jsonc
+apps/web/.wrangler-clerk-e2e-*.jsonc
 .dev.vars
 .env
 .env.*

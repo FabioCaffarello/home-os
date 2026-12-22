@@ -1,18 +1,73 @@
-import { spawn, execFile } from "node:child_process";
-import { promisify } from "node:util";
+import { execFile, spawn } from "node:child_process";
 import { chmod, readFile, unlink, writeFile } from "node:fs/promises";
 import { pathToFileURL } from "node:url";
+import { promisify } from "node:util";
+import { createClerkClient } from "@clerk/backend";
 import pg from "pg";
+import { isAllowedLocalMigrationTarget } from "../../packages/database/src/local-target";
 import {
   enableProvisionedRoleLogins,
   provisionRoles,
-  temporaryRolePasswords,
   type RoleProvisioningTarget,
+  temporaryRolePasswords,
 } from "../neon/roles.mjs";
-import { isAllowedLocalMigrationTarget } from "../../packages/database/src/local-target";
+import { environmentFileValue, loadLocalClerkEnvironment } from "./local-env";
 
 const execFileAsync = promisify(execFile);
 const appConfigPath = "apps/web/wrangler.local.jsonc";
+
+async function verifyWorkerClerkKeys(
+  publishableKey: string,
+  secretKey: string,
+): Promise<void> {
+  try {
+    const buildKey =
+      process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY ??
+      environmentFileValue(
+        "apps/web/.env.local",
+        "NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY",
+      );
+    const workerKey = environmentFileValue(
+      "apps/web/.dev.vars",
+      "CLERK_SECRET_KEY",
+    );
+    if (buildKey !== publishableKey || workerKey !== secretKey)
+      throw new Error("Key mismatch");
+  } catch {
+    throw new Error("Runner keys do not match the protected local Worker keys");
+  }
+}
+
+async function buildWorkerWithoutRunnerCredentials(): Promise<void> {
+  const buildEnvironment = { ...process.env };
+  for (const key of [
+    "CLERK_PUBLISHABLE_KEY",
+    "CLERK_SECRET_KEY",
+    "CLERK_TESTING_TOKEN",
+    "CLERK_FAPI",
+    "CLERK_E2E_INSTANCE_ID",
+    "CLERK_E2E_EMAIL",
+    "CLERK_E2E_PASSWORD",
+    "CLERK_E2E_SUBJECT_A",
+    "CLERK_E2E_EMAIL_B",
+    "CLERK_E2E_PASSWORD_B",
+    "CLERK_E2E_SUBJECT_B",
+    "CLERK_E2E_EMAIL_C",
+    "CLERK_E2E_PASSWORD_C",
+    "CLERK_E2E_SUBJECT_C",
+    "HOME_OS_E2E_ADMIN_DATABASE_URL",
+    "HOME_OS_ADMIN_DATABASE_URL",
+    "HOME_OS_RUNTIME_DATABASE_URL",
+    "HOME_OS_CLERK_E2E_RUN_ID",
+  ])
+    delete buildEnvironment[key];
+
+  await execFileAsync(
+    "pnpm",
+    ["--filter", "@home-os/web", "cloudflare:build"],
+    { env: buildEnvironment, maxBuffer: 16 * 1024 * 1024 },
+  );
+}
 
 function validateRunId(value: string): string {
   if (!/^[a-f0-9]{32}$/.test(value))
@@ -91,6 +146,13 @@ export class HouseholdWorkerE2eDatabase {
         Number(identity.rows[0]?.version.split(".")[0]) !== 18
       )
         throw new Error("Local E2E administration target identity mismatch");
+
+      const existingRoles = await admin.query(
+        "select rolname from pg_roles where rolname = any($1::text[])",
+        [[this.roleTarget.migrator, this.roleTarget.runtime]],
+      );
+      if (existingRoles.rows.length > 0)
+        throw new Error("Refusing to reuse pre-existing E2E roles");
 
       const existing = await admin.query(
         "select 1 from pg_database where datname = $1",
@@ -258,6 +320,7 @@ export class HouseholdWorkerE2eDatabase {
       "CLERK_E2E_SUBJECT_A",
       "CLERK_E2E_SUBJECT_B",
       "CLERK_E2E_SUBJECT_C",
+      "CLERK_E2E_INSTANCE_ID",
       "CLERK_E2E_EMAIL",
       "CLERK_E2E_PASSWORD",
       "CLERK_E2E_EMAIL_B",
@@ -270,10 +333,8 @@ export class HouseholdWorkerE2eDatabase {
       delete childEnv[key];
 
     const worker = spawn(
-      "pnpm",
+      "node_modules/.bin/wrangler",
       [
-        "exec",
-        "wrangler",
         "dev",
         "--local",
         "--ip",
@@ -287,7 +348,8 @@ export class HouseholdWorkerE2eDatabase {
     );
 
     let signal: NodeJS.Signals | undefined;
-    const stopWorker = () => worker.kill(signal ?? "SIGTERM");
+    const stopWorker = () =>
+      worker.kill(signal === "SIGTERM" ? "SIGINT" : (signal ?? "SIGTERM"));
     const onInterrupt = () => {
       signal = "SIGINT";
       stopWorker();
@@ -368,7 +430,38 @@ export class HouseholdWorkerE2eDatabase {
 }
 
 async function main(): Promise<void> {
+  loadLocalClerkEnvironment();
   const runId = validateRunId(process.env.HOME_OS_CLERK_E2E_RUN_ID ?? "");
+  const publishableKey = process.env.CLERK_PUBLISHABLE_KEY ?? "";
+  const secretKey = process.env.CLERK_SECRET_KEY ?? "";
+  const expectedInstanceId = process.env.CLERK_E2E_INSTANCE_ID ?? "";
+  const frontendApi = publishableKey.startsWith("pk_test_")
+    ? Buffer.from(publishableKey.slice("pk_test_".length), "base64")
+        .toString("utf8")
+        .replace(/\$$/, "")
+    : "";
+  if (
+    !/^[-a-z0-9]+\.clerk\.accounts\.dev$/i.test(frontendApi) ||
+    !secretKey.startsWith("sk_test_") ||
+    !/^ins_[A-Za-z0-9]+$/.test(expectedInstanceId)
+  )
+    throw new Error("Approved Clerk development instance is required");
+
+  await verifyWorkerClerkKeys(publishableKey, secretKey);
+
+  try {
+    const instance = await createClerkClient({ secretKey }).instance.get();
+    if (
+      instance.environmentType !== "development" ||
+      instance.id !== expectedInstanceId
+    )
+      throw new Error("Instance mismatch");
+  } catch {
+    throw new Error("Clerk development instance verification failed");
+  }
+
+  await buildWorkerWithoutRunnerCredentials();
+
   const adminUrl = process.env.HOME_OS_E2E_ADMIN_DATABASE_URL;
   if (!adminUrl)
     throw new Error(
@@ -380,10 +473,25 @@ async function main(): Promise<void> {
     process.env.CLERK_E2E_SUBJECT_C,
   ].filter((value): value is string => Boolean(value));
   const database = new HouseholdWorkerE2eDatabase(runId, adminUrl, subjects);
+  let requestedSignal: NodeJS.Signals | undefined;
+  const onInterrupt = () => {
+    requestedSignal = "SIGINT";
+  };
+  const onTerminate = () => {
+    requestedSignal = "SIGTERM";
+  };
+  process.on("SIGINT", onInterrupt);
+  process.on("SIGTERM", onTerminate);
   try {
     await database.prepare();
+    if (requestedSignal)
+      throw new Error("Isolated Clerk Worker E2E was interrupted");
     await database.startWorker();
+    if (requestedSignal)
+      throw new Error("Isolated Clerk Worker E2E was interrupted");
   } finally {
+    process.off("SIGINT", onInterrupt);
+    process.off("SIGTERM", onTerminate);
     await database.close();
   }
 }

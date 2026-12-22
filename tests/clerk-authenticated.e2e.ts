@@ -45,7 +45,9 @@ test("an authenticated development user can sign out", async ({ page }) => {
   );
   const initialHeading = await appHeading.innerText();
   if (initialHeading === "Sua casa")
-    await expect(page.getByText("Visão geral", { exact: true })).toBeVisible();
+    await expect(
+      page.getByRole("main").getByText("Visão geral", { exact: true }),
+    ).toBeVisible();
   await expect(
     page.getByRole("navigation", { name: "Navegação da aplicação" }),
   ).toBeVisible();
@@ -82,6 +84,12 @@ test("an authenticated development user can sign out", async ({ page }) => {
 
   await page.setViewportSize({ width: 375, height: 812 });
 
+  await page.keyboard.press("Tab");
+  const skipLink = page.getByRole("link", { name: "Pular para o conteúdo" });
+  await expect(skipLink).toBeFocused();
+  expect(
+    await skipLink.evaluate((link) => getComputedStyle(link).outlineStyle),
+  ).toBe("solid");
   await page.keyboard.press("Tab");
   const homeLink = page.getByRole("link", { name: "Home OS" });
   await expect(homeLink).toBeFocused();
