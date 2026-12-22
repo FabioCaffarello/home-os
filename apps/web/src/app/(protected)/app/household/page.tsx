@@ -12,6 +12,7 @@ import {
 import { CreateHouseholdForm, HouseholdOverview } from "@/features/household";
 import { createHouseholdAction } from "@/features/household/server";
 import { loadMyHousehold } from "@/server/household/access";
+import { PageHeader } from "@/components/patterns/page-header";
 
 export const dynamic = "force-dynamic";
 
@@ -59,31 +60,19 @@ export default async function HouseholdPage() {
   if (result.status === "unavailable") return <Unavailable />;
 
   return (
-    <section aria-labelledby="household-title" className="max-w-3xl">
-      <p className="text-sm font-medium text-primary">Casa</p>
-      <h1
-        className="mt-2 text-3xl font-semibold tracking-tight sm:text-4xl"
-        id="household-title"
-      >
-        Sua casa
-      </h1>
-      {result.value.status === "selected" ? (
+    <section className="max-w-3xl">
+      <PageHeader eyebrow="Casa" title="Sua casa" />
+      {result.status === "selected" ? (
         <div className="mt-7">
-          <HouseholdOverview
-            household={{
-              name: result.value.access.household.name.value,
-              role: result.value.access.membership.role,
-            }}
-          />
+          <HouseholdOverview household={result.household} />
         </div>
-      ) : result.value.status === "onboarding" ? (
+      ) : result.status === "onboarding" ? (
         <div className="mt-7">
           <Card>
             <CardHeader>
-              <CardTitle>Crie o espaço da sua casa</CardTitle>
+              <CardTitle>Crie sua casa</CardTitle>
               <CardDescription>
-                Dê um nome à sua casa. Depois, uma pessoa administradora poderá
-                incluir outras contas autorizadas.
+                Dê à sua casa um nome fácil de reconhecer.
               </CardDescription>
             </CardHeader>
             <CardContent>

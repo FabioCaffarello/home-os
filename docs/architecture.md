@@ -1,6 +1,6 @@
 # Architecture
 
-Home OS is a modular monolith with one web application and no household business modules yet. Keep boundaries executable and proportional: add a package only when there is a real ownership or runtime boundary.
+Home OS is a modular monolith with one web application, the identity/account domain, and the Household business context. Keep boundaries executable and proportional: add a package only when there is a real ownership or runtime boundary.
 
 ## Runtime map
 
@@ -47,6 +47,8 @@ The shared kernel is a deliberate foundation for this application. Keep it free 
 ## Persistence and lifecycle
 
 PostgreSQL is authoritative. `packages/database/src/schema.ts` and ordered Drizzle artifacts describe the schema. Applied SQL files and identities are immutable. The migration runner validates the fixed initial baseline, every journal index, artifact set, SQL hash, snapshot identity chain and applied history under one advisory lock, then verifies the resulting baseline objects and ownership. Runtime readiness is a connectivity probe, not complete schema drift detection.
+
+Worker database pools are created within the request-scoped server composition and closed once after the operation; never cache a `pg` client or pool across Worker requests. Hyperdrive owns the reusable upstream connection pool. The installed `pg-cloudflare@1.4.1` is locally patched because closing a Worker socket rejects its pending read and the driver re-emits that expected teardown as an unhandled error ([upstream issue](https://github.com/brianc/node-postgres/issues/3805), [upstream fix](https://github.com/brianc/node-postgres/pull/3806)). The narrow patch ignores read failures only after teardown has started or the socket is already closed; keep other connection errors observable. Remove it only after a released driver version passes the Worker lifecycle regression.
 
 Migrations run only through explicit Node administration commands, never at Worker startup, build, request handling or deployment configuration generation. Production application requires an explicit target and `APPLY=yes`, an independently verified target and review of expand/contract compatibility. Apply narrowly scoped runtime grants after migrations; the Worker role gets read access only to the local identity allowlist. Never grant runtime DDL or migration-history access.
 

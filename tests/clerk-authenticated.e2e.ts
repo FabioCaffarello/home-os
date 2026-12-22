@@ -40,19 +40,20 @@ test("an authenticated development user can sign out", async ({ page }) => {
   await page.goto("/app", { timeout: 10000 });
   const appHeading = page.getByRole("heading", { level: 1 });
   await expect(appHeading).toHaveText(
-    /^(Bem-vindo ao Home OS|Acesso não autorizado|Não foi possível carregar sua conta|Não foi possível verificar seu acesso)$/,
+    /^(Sua casa|Acesso não autorizado|Não foi possível carregar sua visão geral|Não foi possível verificar seu acesso)$/,
     { timeout: 15000 },
   );
   const initialHeading = await appHeading.innerText();
-  if (initialHeading === "Bem-vindo ao Home OS") {
-    await expect(page.getByRole("region", { name: "Sua conta" })).toBeVisible();
+  if (initialHeading === "Sua casa")
     await expect(
-      page.getByRole("heading", { name: "Sua conta", level: 2 }),
+      page.getByRole("main").getByText("Visão geral", { exact: true }),
     ).toBeVisible();
-  }
   await expect(
     page.getByRole("navigation", { name: "Navegação da aplicação" }),
   ).toBeVisible();
+  await expect(
+    page.getByRole("link", { name: "Visão geral", exact: true }),
+  ).toHaveAttribute("aria-current", "page");
   const householdLink = page.getByRole("link", { name: "Casa", exact: true });
   await expect(householdLink).toBeVisible();
   await page.goto("/app/household", { timeout: 10000 });
@@ -63,7 +64,6 @@ test("an authenticated development user can sign out", async ({ page }) => {
   );
   await expect(householdLink).toHaveAttribute("aria-current", "page");
   const householdAccessibility = await new AxeBuilder({ page })
-    .exclude('p[data-variant="buttonSmall"][data-color="inherit"]')
     .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
     .analyze();
   expect(householdAccessibility.violations).toEqual([]);
@@ -73,7 +73,7 @@ test("an authenticated development user can sign out", async ({ page }) => {
   await expect(appShellSignOutButton).toHaveAttribute("data-slot", "button");
   expect(
     (await appShellSignOutButton.boundingBox())?.height,
-  ).toBeGreaterThanOrEqual(40);
+  ).toBeGreaterThanOrEqual(44);
 
   const desktopHorizontalOverflow = await page.evaluate(
     () =>
@@ -84,6 +84,12 @@ test("an authenticated development user can sign out", async ({ page }) => {
 
   await page.setViewportSize({ width: 375, height: 812 });
 
+  await page.keyboard.press("Tab");
+  const skipLink = page.getByRole("link", { name: "Pular para o conteúdo" });
+  await expect(skipLink).toBeFocused();
+  expect(
+    await skipLink.evaluate((link) => getComputedStyle(link).outlineStyle),
+  ).toBe("solid");
   await page.keyboard.press("Tab");
   const homeLink = page.getByRole("link", { name: "Home OS" });
   await expect(homeLink).toBeFocused();
@@ -117,7 +123,6 @@ test("an authenticated development user can sign out", async ({ page }) => {
   expect(horizontalOverflow).toBe(false);
 
   const protectedAccessibility = await new AxeBuilder({ page })
-    .exclude('p[data-variant="buttonSmall"][data-color="inherit"]')
     .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
     .analyze();
   expect(protectedAccessibility.violations).toEqual([]);

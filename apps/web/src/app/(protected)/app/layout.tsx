@@ -18,6 +18,12 @@ export default function ProtectedLayout({
   return (
     <ClerkProvider dynamic>
       <div className="min-h-screen">
+        <a
+          className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:rounded-md focus:bg-background focus:px-4 focus:py-3 focus:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+          href="#main-content"
+        >
+          Pular para o conteúdo
+        </a>
         <header className="border-b border-border bg-card">
           <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-x-8 gap-y-3 px-5 py-4 sm:px-8">
             <Link
@@ -30,7 +36,11 @@ export default function ProtectedLayout({
             <SignOutControl />
           </div>
         </header>
-        <main className="mx-auto w-full max-w-6xl px-5 py-10 sm:px-8 sm:py-14">
+        <main
+          className="mx-auto w-full max-w-6xl px-5 py-10 sm:px-8 sm:py-14"
+          id="main-content"
+          tabIndex={-1}
+        >
           {children}
         </main>
       </div>

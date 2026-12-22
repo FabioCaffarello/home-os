@@ -24,7 +24,7 @@ test("the public landing is styled and served by the configured runtime", async 
   expect(response?.headers()["content-security-policy"]).not.toMatch(/nonce-/);
   await expect(
     page.getByRole("heading", {
-      name: "Sua casa merece um lugar para chamar de seu.",
+      name: "Sua casa, em um espaço privado.",
       level: 1,
     }),
   ).toBeVisible();
@@ -107,7 +107,9 @@ test("the configured sign-in page loads and an anonymous session is denied", asy
     expect(protectedRedirect.status()).toBe(200);
     expect(protectedHtml).toMatch(/sign-in/i);
   }
-  expect(protectedHtml).not.toContain("Bem-vindo ao Home OS");
+  expect(protectedHtml).not.toMatch(
+    /Comece pela sua casa|A casa precisa de atenção/,
+  );
   expect(protectedRedirect.headers()["cache-control"]).toContain("no-store");
   const protectedPolicy =
     protectedRedirect.headers()["content-security-policy"];
@@ -134,12 +136,23 @@ test("the configured sign-in page loads and an anonymous session is denied", asy
       page.url(),
     ).pathname,
   ).toBe("/app");
-  expect(await page.locator("body").innerText()).not.toContain(
-    "Bem-vindo ao Home OS",
+  expect(await page.locator("body").innerText()).not.toMatch(
+    /Comece pela sua casa|A casa precisa de atenção/,
+  );
+  const clerkCredit = page.getByText("Secured by", { exact: true });
+  await expect(clerkCredit).toHaveCount(1);
+  const creditOwnership = await clerkCredit.evaluate((element) => ({
+    tag: element.tagName,
+    inClerkWidget: Boolean(element.closest(".cl-signIn-root")),
+  }));
+  expect(creditOwnership).toEqual({ tag: "P", inClerkWidget: true });
+  await clerkCredit.evaluate((element) =>
+    element.setAttribute("data-axe-clerk-credit", ""),
   );
   const signInAccessibility = await new AxeBuilder({ page })
     .include(".cl-signIn-root")
-    .exclude('p[data-variant="buttonSmall"][data-color="inherit"]')
+    .exclude("[data-clerk-dev-mode-notice]")
+    .exclude("[data-axe-clerk-credit]")
     .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
     .analyze();
   expect(signInAccessibility.violations).toEqual([]);

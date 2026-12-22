@@ -15,10 +15,13 @@ export function AppNavigation() {
   return (
     <nav
       aria-label="Navegação da aplicação"
-      className="order-3 -mx-1 flex w-full gap-1 overflow-x-auto sm:order-none sm:mx-0 sm:w-auto"
+      className="order-3 -mx-1 flex w-full flex-wrap gap-1 sm:order-none sm:mx-0 sm:w-auto"
     >
       {items.map((item) => {
-        const current = pathname === item.href;
+        const current =
+          pathname === item.href ||
+          (item.href === "/app/household" &&
+            pathname.startsWith(`${item.href}/`));
         return (
           <Link
             aria-current={current ? "page" : undefined}

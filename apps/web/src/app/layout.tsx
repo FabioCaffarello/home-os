@@ -2,9 +2,8 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Home OS — sua casa, com mais clareza",
-  description:
-    "Um espaço privado para organizar o que faz parte da vida da sua casa, com clareza e cuidado.",
+  title: "Home OS — acesso privado à sua casa",
+  description: "Acesse a casa vinculada à sua conta autorizada.",
 };
 
 export default function RootLayout({

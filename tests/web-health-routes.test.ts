@@ -62,6 +62,22 @@ it("returns a sanitized readiness failure when the binding or query is unavailab
   expect(close).toHaveBeenCalledOnce();
 });
 
+it("does not request a second pool close when the first close fails", async () => {
+  const close = vi.fn().mockRejectedValue(new Error("synthetic close failure"));
+  const response = await createReadinessResponse(
+    () => ({ env: { HYPERDRIVE: { connectionString: "synthetic-db-url" } } }),
+    () =>
+      ({
+        db: { execute: vi.fn().mockResolvedValue({ rows: [] }) },
+        close,
+      }) as unknown as ReturnType<typeof openDatabase>,
+  );
+
+  expect(response.status).toBe(503);
+  await expect(response.json()).resolves.toEqual({ status: "unavailable" });
+  expect(close).toHaveBeenCalledOnce();
+});
+
 it("publishes only a validated build revision without caching", async () => {
   const response = createMetadataResponse(() => ({
     env: { HOME_OS_BUILD_REVISION: "a".repeat(40) },

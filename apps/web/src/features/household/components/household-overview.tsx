@@ -1,11 +1,5 @@
 import { Badge } from "@/components/ui/badge";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import type { HouseholdPresentation } from "../contracts";
 
 export function HouseholdOverview({
@@ -16,8 +10,9 @@ export function HouseholdOverview({
   return (
     <Card>
       <CardHeader>
-        <CardDescription>Sua casa</CardDescription>
-        <CardTitle>{household.name}</CardTitle>
+        <CardTitle className="[overflow-wrap:anywhere]">
+          {household.name}
+        </CardTitle>
       </CardHeader>
       <CardContent>
         <dl className="flex flex-wrap items-center gap-3 text-sm">

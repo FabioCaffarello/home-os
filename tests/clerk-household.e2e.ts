@@ -1,8 +1,12 @@
 import { execFileSync } from "node:child_process";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import AxeBuilder from "@axe-core/playwright";
-import { expect, test, type Page } from "@playwright/test";
-import pg from "pg";
 import { setupClerkTestingToken } from "@clerk/testing/playwright";
+import { expect, type Page, type TestInfo, test } from "@playwright/test";
+import pg from "pg";
+
+const repositoryRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
 test.describe.configure({ mode: "serial" });
 
@@ -38,10 +42,10 @@ function configured(value: TestAccount): value is AuthenticatedAccount {
 }
 
 function runId(): string {
-  const value = process.env.HOME_OS_CLERK_E2E_RUN_ID;
+  const value = test.info().config.metadata.homeOsClerkE2eRunId;
   if (!value || !/^[a-f0-9]{32}$/.test(value))
     throw new Error("Isolated Clerk E2E run identity is unavailable");
-  return value;
+  return String(value);
 }
 
 async function signIn(page: Page, value: AuthenticatedAccount): Promise<void> {
@@ -72,6 +76,20 @@ function householdName(owner: "A" | "C"): string {
   return `Casa E2E ${owner} ${runId()}`;
 }
 
+async function captureProductWidths(
+  page: Page,
+  testInfo: TestInfo,
+  state: string,
+): Promise<void> {
+  for (const width of [360, 390, 768, 1024, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.screenshot({
+      path: testInfo.outputPath(`${state}-${width}.png`),
+      fullPage: true,
+    });
+  }
+}
+
 async function findHouseholdId(name: string): Promise<string> {
   const adminUrl = process.env.HOME_OS_E2E_ADMIN_DATABASE_URL;
   if (!adminUrl)
@@ -92,8 +110,69 @@ async function findHouseholdId(name: string): Promise<string> {
     if (result.rows.length !== 1)
       throw new Error("Expected isolated Household fixture was not found");
     return result.rows[0]?.id ?? "";
-  } catch {
-    throw new Error("Isolated Household fixture lookup failed");
+  } catch (error) {
+    const code =
+      error && typeof error === "object" && "code" in error
+        ? error.code
+        : undefined;
+    const safeCode =
+      typeof code === "string" && /^[0-9A-Z]{5}$/.test(code)
+        ? ` SQLSTATE ${code}`
+        : "";
+    throw new Error(`Isolated Household fixture lookup failed:${safeCode}`);
+  } finally {
+    await client.end().catch(() => {});
+  }
+}
+
+async function updateAccountFixture(
+  subject: string,
+  update: "active" | "selection",
+  value: boolean,
+): Promise<void> {
+  const adminUrl = process.env.HOME_OS_E2E_ADMIN_DATABASE_URL;
+  if (!adminUrl)
+    throw new Error("Isolated E2E database admin target is missing");
+  const target = new URL(adminUrl);
+  target.pathname = `/home_os_migration_${runId()}`;
+  const client = new pg.Client({
+    connectionString: target.toString(),
+    connectionTimeoutMillis: 5000,
+    application_name: "home-os-clerk-household-e2e-fixture",
+  });
+  try {
+    await client.connect();
+    const result =
+      update === "active"
+        ? await client.query(
+            "update application_user set active = $2 where identity_subject = $1",
+            [subject, value],
+          )
+        : await client.query(
+            "update household_membership membership " +
+              "set is_selected = $2 " +
+              "from application_user account " +
+              "where account.id = membership.application_user_id " +
+              "and account.identity_subject = $1",
+            [subject, value],
+          );
+    if (result.rowCount !== 1)
+      throw new Error("Expected one isolated account fixture row");
+  } catch (error) {
+    if (
+      error instanceof Error &&
+      error.message === "Expected one isolated account fixture row"
+    )
+      throw error;
+    const code =
+      error && typeof error === "object" && "code" in error
+        ? error.code
+        : undefined;
+    const safeCode =
+      typeof code === "string" && /^[0-9A-Z]{5}$/.test(code)
+        ? ` SQLSTATE ${code}`
+        : "";
+    throw new Error(`Isolated account fixture update failed:${safeCode}`);
   } finally {
     await client.end().catch(() => {});
   }
@@ -112,6 +191,7 @@ function provisionMember(subject: string, householdId: string): void {
   childEnv.HOME_OS_ADMIN_DATABASE_URL = target.toString();
   try {
     const output = execFileSync("pnpm", ["household:provision-local"], {
+      cwd: repositoryRoot,
       encoding: "utf8",
       timeout: 15000,
       env: childEnv,
@@ -121,16 +201,26 @@ function provisionMember(subject: string, householdId: string): void {
         role: "member",
       })}\n`,
     });
-    if (!output.includes("Household membership provisioned"))
+    if (
+      !output.includes("Household membership provisioned") &&
+      !output.includes("requested household membership already exists")
+    )
       throw new Error("Provisioning result did not match the expected outcome");
-  } catch {
-    throw new Error("Synthetic Household membership provisioning failed");
+  } catch (error) {
+    const code =
+      error && typeof error === "object" && "status" in error
+        ? error.status
+        : undefined;
+    const safeStatus = typeof code === "number" ? ` (exit ${code})` : "";
+    throw new Error(
+      `Synthetic Household membership provisioning failed${safeStatus}`,
+    );
   }
 }
 
 test("an approved first-time account creates and reloads its Household", async ({
   page,
-}) => {
+}, testInfo) => {
   test.setTimeout(90_000);
   const first = account("A");
   test.skip(
@@ -141,6 +231,9 @@ test("an approved first-time account creates and reloads its Household", async (
   const name = householdName("A");
   const browserErrors: string[] = [];
   page.on("pageerror", (error) => browserErrors.push(error.message));
+  page.on("console", (message) => {
+    if (message.type() === "error") browserErrors.push(message.text());
+  });
 
   await signIn(page, accountA);
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -149,7 +242,7 @@ test("an approved first-time account creates and reloads its Household", async (
     page.getByRole("heading", { name: "Sua casa", level: 1 }),
   ).toBeVisible();
   await expect(
-    page.getByRole("heading", { name: "Crie o espaço da sua casa" }),
+    page.getByRole("heading", { name: "Crie sua casa" }),
   ).toBeVisible();
   const nameInput = page.getByRole("textbox", { name: "Nome da casa" });
   await expect(nameInput).toBeVisible();
@@ -157,9 +250,9 @@ test("an approved first-time account creates and reloads its Household", async (
     "aria-describedby",
     "household-name-help",
   );
+  await captureProductWidths(page, testInfo, "onboarding");
 
   const onboardingAccessibility = await new AxeBuilder({ page })
-    .exclude('p[data-variant="buttonSmall"][data-color="inherit"]')
     .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
     .analyze();
   expect(onboardingAccessibility.violations).toEqual([]);
@@ -176,6 +269,7 @@ test("an approved first-time account creates and reloads its Household", async (
     validationMessageId ?? "",
   );
   await expect(nameInput).toBeFocused();
+  await captureProductWidths(page, testInfo, "validation");
 
   await nameInput.fill(name);
   await page.getByRole("button", { name: "Criar casa" }).click();
@@ -184,6 +278,7 @@ test("an approved first-time account creates and reloads its Household", async (
   await expect(
     page.getByRole("link", { name: "Casa", exact: true }),
   ).toHaveAttribute("aria-current", "page");
+  await captureProductWidths(page, testInfo, "household-selected");
   expect(
     await page.evaluate(
       () =>
@@ -192,12 +287,28 @@ test("an approved first-time account creates and reloads its Household", async (
     ),
   ).toBe(false);
 
+  const selectedAccessibility = await new AxeBuilder({ page })
+    .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
+    .analyze();
+  expect(selectedAccessibility.violations).toEqual([]);
+
+  await page.goto("/app", { timeout: 10000 });
+  await expect(page.getByText(name, { exact: true })).toBeVisible();
+  await expect(page.getByText("Administrador", { exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Ver casa" })).toHaveAttribute(
+    "href",
+    "/app/household",
+  );
+  await expect(
+    page.getByRole("link", { name: "Visão geral", exact: true }),
+  ).toHaveAttribute("aria-current", "page");
+  await captureProductWidths(page, testInfo, "overview");
   const overviewAccessibility = await new AxeBuilder({ page })
-    .exclude('p[data-variant="buttonSmall"][data-color="inherit"]')
     .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
     .analyze();
   expect(overviewAccessibility.violations).toEqual([]);
 
+  await page.goto("/app/household", { timeout: 10000 });
   await page.reload();
   await expect(page.getByText(name, { exact: true })).toBeVisible();
   await expect(page.getByText("Administrador", { exact: true })).toBeVisible();
@@ -249,7 +360,7 @@ test("a different account sees only its own selected Household", async ({
   await signIn(page, accountC);
   await page.goto("/app/household", { timeout: 10000 });
   await expect(
-    page.getByRole("heading", { name: "Crie o espaço da sua casa" }),
+    page.getByRole("heading", { name: "Crie sua casa" }),
   ).toBeVisible();
   await page.getByRole("textbox", { name: "Nome da casa" }).fill(otherName);
   await page.getByRole("button", { name: "Criar casa" }).click();
@@ -262,5 +373,54 @@ test("a different account sees only its own selected Household", async ({
     page.getByText(householdName("A"), { exact: true }),
   ).toBeVisible();
   await expect(page.getByText(otherName, { exact: true })).toHaveCount(0);
+  await signOut(page);
+});
+
+test("denied and inconsistent account states fail closed in private routes", async ({
+  page,
+}, testInfo) => {
+  test.setTimeout(90_000);
+  const first = account("A");
+  test.skip(
+    !configured(first),
+    "Account A is required for isolated authorization state coverage",
+  );
+  const accountA = first as AuthenticatedAccount;
+  const name = householdName("A");
+
+  await signIn(page, accountA);
+  await updateAccountFixture(accountA.subject, "active", false);
+  try {
+    await page.goto("/app", { timeout: 10000 });
+    await expect(
+      page.getByRole("heading", { name: "Acesso não autorizado" }),
+    ).toBeVisible();
+    await expect(page.getByText(name, { exact: true })).toHaveCount(0);
+    await captureProductWidths(page, testInfo, "denied");
+    const deniedAccessibility = await new AxeBuilder({ page })
+      .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
+      .analyze();
+    expect(deniedAccessibility.violations).toEqual([]);
+  } finally {
+    await updateAccountFixture(accountA.subject, "active", true);
+  }
+
+  await updateAccountFixture(accountA.subject, "selection", false);
+  try {
+    await page.goto("/app/household", { timeout: 10000 });
+    await expect(
+      page.getByText("Não foi possível confirmar sua casa selecionada"),
+    ).toBeVisible();
+    await expect(page.getByRole("button", { name: "Criar casa" })).toHaveCount(
+      0,
+    );
+    await captureProductWidths(page, testInfo, "selection-unavailable");
+    const selectionAccessibility = await new AxeBuilder({ page })
+      .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
+      .analyze();
+    expect(selectionAccessibility.violations).toEqual([]);
+  } finally {
+    await updateAccountFixture(accountA.subject, "selection", true);
+  }
   await signOut(page);
 });
