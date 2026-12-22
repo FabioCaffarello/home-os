@@ -69,7 +69,7 @@ export function CreateHouseholdForm({
           </p>
         ) : (
           <p className="text-sm text-muted-foreground" id="household-name-help">
-            Você poderá incluir outras pessoas autorizadas depois.
+            O nome da casa deve ter até 80 caracteres.
           </p>
         )}
       </div>

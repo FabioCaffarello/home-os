@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { withHouseholdAccess } from "@/server/household/access";
+import { withHouseholdOperationPrincipal } from "@/server/household/access";
 import { createHouseholdForPrincipal } from "@/server/household/create-household";
 import type { HouseholdFormState } from "../contracts";
 
@@ -22,7 +22,7 @@ export async function createHouseholdAction(
       nameValue,
     };
 
-  const result = await withHouseholdAccess((principal, database) =>
+  const result = await withHouseholdOperationPrincipal((principal, database) =>
     createHouseholdForPrincipal(principal, database, name, requestKey),
   );
 
@@ -69,5 +69,6 @@ export async function createHouseholdAction(
   }
 
   revalidatePath("/app/household");
+  revalidatePath("/app");
   redirect("/app/household");
 }

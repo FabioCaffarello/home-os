@@ -8,6 +8,7 @@ import { activeSessionSubject } from "../identity/authorize-session";
 import { PostgresApplicationUserRepository } from "../identity/postgres-users";
 import { withAuthorizedPrincipal } from "../identity/with-authorized-principal";
 import { PostgresHouseholdRepository } from "./postgres-households";
+import { householdView } from "./presentation";
 
 type Database = ReturnType<typeof openDatabase>["db"];
 
@@ -18,8 +19,11 @@ function clerkConfigured(): boolean {
   );
 }
 
-/** Authenticates and resolves local account plus membership in one private read. */
-export async function withHouseholdAccess<Value>(
+/**
+ * Resolves an active local principal for a Household operation.
+ * The callback's use case still authorizes Household membership and selection.
+ */
+export async function withHouseholdOperationPrincipal<Value>(
   operation: (
     principal: AuthenticatedPrincipal,
     database: Database,
@@ -47,9 +51,10 @@ export async function withHouseholdAccess<Value>(
 }
 
 export async function loadMyHousehold() {
-  return withHouseholdAccess(async (principal, database) =>
+  const result = await withHouseholdOperationPrincipal((principal, database) =>
     new GetMyHousehold(new PostgresHouseholdRepository(database)).execute(
       principal,
     ),
   );
+  return householdView(result);
 }

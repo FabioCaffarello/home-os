@@ -1,6 +1,6 @@
 # Architecture
 
-Home OS is a modular monolith with one web application and no household business modules yet. Keep boundaries executable and proportional: add a package only when there is a real ownership or runtime boundary.
+Home OS is a modular monolith with one web application, the identity/account domain, and the Household business context. Keep boundaries executable and proportional: add a package only when there is a real ownership or runtime boundary.
 
 ## Runtime map
 

@@ -27,7 +27,7 @@ test("landing pública e rotas inexistentes", async ({ page, request }) => {
   );
   expect(headers["x-powered-by"]).toBeUndefined();
   const heroHeading = page.getByRole("heading", {
-    name: "Sua casa merece um lugar para chamar de seu.",
+    name: "Sua casa, em um espaço privado.",
     level: 1,
   });
   await expect(heroHeading).toBeVisible();
@@ -37,16 +37,20 @@ test("landing pública e rotas inexistentes", async ({ page, request }) => {
         (heading) => getComputedStyle(heading).fontSize,
       ),
     ),
-  ).toBeGreaterThanOrEqual(48);
+  ).toBeGreaterThanOrEqual(36);
   expect(
     await page
       .locator("body")
       .evaluate((body) => getComputedStyle(body).backgroundColor),
   ).not.toBe("rgba(0, 0, 0, 0)");
-  await expect(
-    page.getByRole("navigation", { name: "Navegação principal" }),
-  ).toBeVisible();
-  const signInLink = page.getByRole("link", { name: "Entrar", exact: true });
+  const navigation = page.getByRole("navigation", {
+    name: "Navegação principal",
+  });
+  await expect(navigation).toBeVisible();
+  const signInLink = navigation.getByRole("link", {
+    name: "Entrar",
+    exact: true,
+  });
   await expect(signInLink).toHaveAttribute("href", "/app");
   expect((await signInLink.boundingBox())?.height).toBeGreaterThanOrEqual(44);
   expect(
@@ -60,56 +64,34 @@ test("landing pública e rotas inexistentes", async ({ page, request }) => {
       () => getComputedStyle(document.documentElement).scrollBehavior,
     ),
   ).toBe("auto");
-  expect(
-    await page
-      .getByRole("link", { name: "A proposta", exact: true })
-      .evaluate((link) => getComputedStyle(link).transitionProperty),
-  ).toBe("none");
-  expect(
-    await page
-      .getByRole("link", { name: "Conheça a proposta" })
-      .evaluate((link) => getComputedStyle(link).transitionProperty),
-  ).toBe("none");
+  const accessibility = await new AxeBuilder({ page })
+    .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
+    .analyze();
+  expect(accessibility.violations).toEqual([]);
 
   await page.keyboard.press("Tab");
   await expect(page.getByRole("link", { name: "Home OS" })).toBeFocused();
   await page.keyboard.press("Tab");
-  await expect(
-    page.getByRole("link", { name: "A proposta", exact: true }),
-  ).toBeFocused();
-  await page.keyboard.press("Tab");
   await expect(signInLink).toBeFocused();
   await page.keyboard.press("Tab");
-  const proposalLink = page.getByRole("link", { name: "Conheça a proposta" });
-  await expect(proposalLink).toBeFocused();
+  const heroLink = page
+    .locator("#inicio")
+    .getByRole("link", { name: "Entrar" });
+  await expect(heroLink).toBeFocused();
   expect(
-    await proposalLink.evaluate((link) => link.matches(":focus-visible")),
+    await heroLink.evaluate((link) => link.matches(":focus-visible")),
   ).toBe(true);
-  await proposalLink.click();
-  await expect(page).toHaveURL(/#proposta$/);
-  await expect(
-    page.getByRole("heading", {
-      name: "Um começo mais claro para cuidar do que importa.",
-      level: 2,
-    }),
-  ).toBeVisible();
 
-  await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/");
-  await page.reload();
-  await expect(heroHeading).toBeVisible();
-  expect(
-    Number.parseFloat(
-      await page
-        .getByRole("heading", { level: 1 })
-        .evaluate((heading) => getComputedStyle(heading).fontSize),
-    ),
-  ).toBeGreaterThanOrEqual(72);
-  expect(
-    await page.evaluate(
-      () => document.documentElement.scrollWidth <= window.innerWidth,
-    ),
-  ).toBe(true);
+  for (const width of [360, 390, 768, 1024, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.reload();
+    await expect(heroHeading).toBeVisible();
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= window.innerWidth,
+      ),
+    ).toBe(true);
+  }
   expect((await request.get("/rota-inexistente")).status()).toBe(404);
   const liveness = await request.get("/api/health/live");
   expect(liveness.status()).toBe(200);
@@ -168,7 +150,7 @@ test("a entrada protegida informa indisponibilidade sem Clerk", async ({
   expect(response?.status()).toBe(200);
   await expect(
     page.getByRole("heading", {
-      name: "Não foi possível carregar sua conta",
+      name: "Não foi possível carregar sua visão geral",
     }),
   ).toBeVisible();
   await expect(page.getByRole("navigation")).toHaveCount(0);

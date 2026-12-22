@@ -149,7 +149,7 @@ test("an approved first-time account creates and reloads its Household", async (
     page.getByRole("heading", { name: "Sua casa", level: 1 }),
   ).toBeVisible();
   await expect(
-    page.getByRole("heading", { name: "Crie o espaço da sua casa" }),
+    page.getByRole("heading", { name: "Crie sua casa" }),
   ).toBeVisible();
   const nameInput = page.getByRole("textbox", { name: "Nome da casa" });
   await expect(nameInput).toBeVisible();
@@ -159,7 +159,6 @@ test("an approved first-time account creates and reloads its Household", async (
   );
 
   const onboardingAccessibility = await new AxeBuilder({ page })
-    .exclude('p[data-variant="buttonSmall"][data-color="inherit"]')
     .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
     .analyze();
   expect(onboardingAccessibility.violations).toEqual([]);
@@ -193,11 +192,22 @@ test("an approved first-time account creates and reloads its Household", async (
   ).toBe(false);
 
   const overviewAccessibility = await new AxeBuilder({ page })
-    .exclude('p[data-variant="buttonSmall"][data-color="inherit"]')
     .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
     .analyze();
   expect(overviewAccessibility.violations).toEqual([]);
 
+  await page.goto("/app", { timeout: 10000 });
+  await expect(page.getByText(name, { exact: true })).toBeVisible();
+  await expect(page.getByText("Administrador", { exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Ver casa" })).toHaveAttribute(
+    "href",
+    "/app/household",
+  );
+  await expect(
+    page.getByRole("link", { name: "Visão geral", exact: true }),
+  ).toHaveAttribute("aria-current", "page");
+
+  await page.goto("/app/household", { timeout: 10000 });
   await page.reload();
   await expect(page.getByText(name, { exact: true })).toBeVisible();
   await expect(page.getByText("Administrador", { exact: true })).toBeVisible();
@@ -249,7 +259,7 @@ test("a different account sees only its own selected Household", async ({
   await signIn(page, accountC);
   await page.goto("/app/household", { timeout: 10000 });
   await expect(
-    page.getByRole("heading", { name: "Crie o espaço da sua casa" }),
+    page.getByRole("heading", { name: "Crie sua casa" }),
   ).toBeVisible();
   await page.getByRole("textbox", { name: "Nome da casa" }).fill(otherName);
   await page.getByRole("button", { name: "Criar casa" }).click();
