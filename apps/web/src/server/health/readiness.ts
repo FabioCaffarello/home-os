@@ -11,6 +11,7 @@ export async function createReadinessResponse(
   createDatabase: typeof openDatabase = openDatabase,
 ): Promise<Response> {
   let database: ReturnType<typeof openDatabase> | undefined;
+  let closeAttempted = false;
   try {
     const { env } = getContext();
     const binding = (
@@ -20,13 +21,17 @@ export async function createReadinessResponse(
     const connectedDatabase = createDatabase(binding.connectionString);
     database = connectedDatabase;
     await connectedDatabase.db.execute(sql`select 1`);
+    closeAttempted = true;
     await connectedDatabase.close();
     return Response.json(
       { status: "healthy" },
       { headers: { "Cache-Control": "no-store" } },
     );
   } catch {
-    if (database) await database.close().catch(() => undefined);
+    if (database && !closeAttempted) {
+      closeAttempted = true;
+      await database.close().catch(() => undefined);
+    }
     return Response.json(
       { status: "unavailable" },
       { status: 503, headers: { "Cache-Control": "no-store" } },

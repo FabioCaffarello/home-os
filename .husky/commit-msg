@@ -1,1 +1,2 @@
+. tooling/node/require-project-node.sh
 make commitlint MSG_FILE="$1"

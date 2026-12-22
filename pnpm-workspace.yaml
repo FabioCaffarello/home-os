@@ -21,3 +21,4 @@ packageExtensions:
       hono: 4.13.27
 patchedDependencies:
   "@mapbox/node-pre-gyp@2.0.3": patches/@mapbox__node-pre-gyp@2.0.3.patch
+  pg-cloudflare@1.4.1: patches/pg-cloudflare@1.4.1.patch

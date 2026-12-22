@@ -1,0 +1,107 @@
+diff --git a/dist/index.js b/dist/index.js
+index eb6bbf2d44d5ae85ae9e9b37dd245dd5c9903a0b..1b0e38cde04a7e34dab8cfd1eb88bf45037c3670 100644
+--- a/dist/index.js	
++++ b/dist/index.js	
+@@ -16,6 +16,7 @@ class CloudflareSocket extends events_1.EventEmitter {
+         this._cfSocket = null;
+         this._cfWriter = null;
+         this._cfReader = null;
++        this._ending = false;
+     }
+     setNoDelay() {
+         return this;
+@@ -42,10 +43,10 @@ class CloudflareSocket extends events_1.EventEmitter {
+             this._addClosedHandler();
+             this._cfReader = this._cfSocket.readable.getReader();
+             if (this.ssl) {
+-                this._listenOnce().catch((e) => this.emit('error', e));
++                this._listenOnce().catch((e) => this._readFailed(e));
+             }
+             else {
+-                this._listen().catch((e) => this.emit('error', e));
++                this._listen().catch((e) => this._readFailed(e));
+             }
+             await this._cfWriter.ready;
+             log('socket ready');
+@@ -76,6 +77,11 @@ class CloudflareSocket extends events_1.EventEmitter {
+         log('First CF socket received:', done, value);
+         this.emit('data', Buffer.from(value));
+     }
++    _readFailed(error) {
++        if (this._ending || this.destroyed || this._cfSocket === null)
++            return;
++        this.emit('error', error);
++    }
+     write(data, encodingOrCallback = 'utf8', callback = () => { }) {
+         const encoding = typeof encodingOrCallback === 'function' ? 'utf8' : encodingOrCallback;
+         if (typeof encodingOrCallback === 'function')
+@@ -96,6 +102,7 @@ class CloudflareSocket extends events_1.EventEmitter {
+     }
+     end(data = Buffer.alloc(0), encoding = 'utf8', callback = () => { }) {
+         log('ending CF socket');
++        this._ending = true;
+         this.write(data, encoding, (err) => {
+             const socket = this._cfSocket;
+             const closePromise = socket?.close();
+@@ -130,7 +137,7 @@ class CloudflareSocket extends events_1.EventEmitter {
+         this._cfWriter = this._cfSocket.writable.getWriter();
+         this._cfReader = this._cfSocket.readable.getReader();
+         this._addClosedHandler();
+-        this._listen().catch((e) => this.emit('error', e));
++        this._listen().catch((e) => this._readFailed(e));
+     }
+     _addClosedHandler() {
+         const socket = this._cfSocket;
+diff --git a/src/index.ts b/src/index.ts
+index 527b433f524a0742fb51297cf22ef59db9d0f48c..ac38042fdc59d12b0e850042a53c7be6063b2b2b 100644
+--- a/src/index.ts	
++++ b/src/index.ts	
+@@ -13,6 +13,7 @@ export class CloudflareSocket extends EventEmitter {
+   private _cfSocket: Socket | null = null
+   private _cfWriter: WritableStreamDefaultWriter | null = null
+   private _cfReader: ReadableStreamDefaultReader | null = null
++  private _ending = false
+ 
+   constructor(readonly ssl: boolean) {
+     super()
+@@ -45,9 +46,9 @@ export class CloudflareSocket extends EventEmitter {
+ 
+       this._cfReader = this._cfSocket.readable.getReader()
+       if (this.ssl) {
+-        this._listenOnce().catch((e) => this.emit('error', e))
++        this._listenOnce().catch((e) => this._readFailed(e))
+       } else {
+-        this._listen().catch((e) => this.emit('error', e))
++        this._listen().catch((e) => this._readFailed(e))
+       }
+ 
+       await this._cfWriter!.ready
+@@ -82,6 +83,11 @@ export class CloudflareSocket extends EventEmitter {
+     this.emit('data', Buffer.from(value))
+   }
+ 
++  private _readFailed(error: unknown) {
++    if (this._ending || this.destroyed || this._cfSocket === null) return
++    this.emit('error', error)
++  }
++
+   write(data: Uint8Array | string, callback?: (error?: unknown) => void): true | void
+   write(data: Uint8Array | string, encoding?: BufferEncoding, callback?: (error?: unknown) => void): true | void
+   write(
+@@ -110,6 +116,7 @@ export class CloudflareSocket extends EventEmitter {
+ 
+   end(data = Buffer.alloc(0), encoding: BufferEncoding = 'utf8', callback: (...args: unknown[]) => void = () => {}) {
+     log('ending CF socket')
++    this._ending = true
+     this.write(data, encoding, (err) => {
+       const socket = this._cfSocket
+       const closePromise = socket?.close()
+@@ -145,7 +152,7 @@ export class CloudflareSocket extends EventEmitter {
+     this._cfWriter = this._cfSocket.writable.getWriter()
+     this._cfReader = this._cfSocket.readable.getReader()
+     this._addClosedHandler()
+-    this._listen().catch((e) => this.emit('error', e))
++    this._listen().catch((e) => this._readFailed(e))
+   }
+ 
+   _addClosedHandler() {

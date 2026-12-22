@@ -22,6 +22,9 @@ patchedDependencies:
   '@mapbox/node-pre-gyp@2.0.3':
     hash: 697f80786b1c1c6fe25af4873ef3bbb0fd3d9f187a5ba300f842493dd94f9586
     path: patches/@mapbox__node-pre-gyp@2.0.3.patch
+  pg-cloudflare@1.4.1:
+    hash: 84c197f64d148bed488771abb15dcf6fe1a239315275083515cf1a378ac47332
+    path: patches/pg-cloudflare@1.4.1.patch
 
 importers:
 
@@ -7257,7 +7260,7 @@ snapshots:
 
   pathe@2.0.3: {}
 
-  pg-cloudflare@1.4.1:
+  pg-cloudflare@1.4.1(patch_hash=84c197f64d148bed488771abb15dcf6fe1a239315275083515cf1a378ac47332):
     optional: true
 
   pg-connection-string@2.14.1: {}
@@ -7288,7 +7291,7 @@ snapshots:
       pg-types: 2.2.0
       pgpass: 1.0.5
     optionalDependencies:
-      pg-cloudflare: 1.4.1
+      pg-cloudflare: 1.4.1(patch_hash=84c197f64d148bed488771abb15dcf6fe1a239315275083515cf1a378ac47332)
 
   pgpass@1.0.5:
     dependencies:

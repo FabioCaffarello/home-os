@@ -344,8 +344,19 @@ export class HouseholdWorkerE2eDatabase {
         "--config",
         this.temporaryConfig,
       ],
-      { env: childEnv, stdio: "inherit" },
+      { env: childEnv, stdio: ["ignore", "pipe", "pipe"] },
     );
+
+    let unhandledRuntimeFailure = false;
+    let outputTail = "";
+    const inspectWorkerOutput = (chunk: Buffer) => {
+      const output = outputTail + chunk.toString("utf8");
+      if (/unhandled[\s_-]*rejection|uncaught[\s_-]*exception/i.test(output))
+        unhandledRuntimeFailure = true;
+      outputTail = output.slice(-64);
+    };
+    worker.stdout?.on("data", inspectWorkerOutput);
+    worker.stderr?.on("data", inspectWorkerOutput);
 
     let signal: NodeJS.Signals | undefined;
     const stopWorker = () =>
@@ -374,6 +385,10 @@ export class HouseholdWorkerE2eDatabase {
     if (signal && !worker.killed) stopWorker();
     if (!signal && result.code !== 0)
       throw new Error("Local Clerk E2E Worker exited unexpectedly");
+    if (unhandledRuntimeFailure)
+      throw new Error(
+        "Local Clerk E2E Worker emitted an unhandled process exception",
+      );
   }
 
   async close(): Promise<void> {
