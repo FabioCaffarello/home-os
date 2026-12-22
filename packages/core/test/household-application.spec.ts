@@ -1,7 +1,14 @@
 import { Uuid } from "@home-os/kernel";
 import { describe, expect, it } from "vitest";
-import type { Household, HouseholdRepository } from "../src";
-import { CreateHousehold, GetMyHousehold, HouseholdMembership } from "../src";
+import {
+  CreateHousehold,
+  GetMyHousehold,
+  Household,
+  HouseholdMembership,
+  HouseholdName,
+  RenameHousehold,
+  type HouseholdRepository,
+} from "../src";
 
 const userId = new Uuid("123e4567-e89b-42d3-a456-426614174000");
 const householdId = "123e4567-e89b-42d3-a456-426614174001";
@@ -30,6 +37,9 @@ describe("Household application use cases", () => {
               },
             }
           : { status: "onboarding" as const };
+      },
+      async renameSelectedForAdministrator() {
+        return { ok: false, error: "not-authorized" };
       },
     };
     const create = new CreateHousehold(repository, () => householdId);
@@ -65,6 +75,9 @@ describe("Household application use cases", () => {
       async resolveSelectionForMemberId() {
         return { status: "onboarding" };
       },
+      async renameSelectedForAdministrator() {
+        return { ok: false, error: "not-authorized" };
+      },
     };
     const create = new CreateHousehold(repository, () => householdId);
 
@@ -79,5 +92,119 @@ describe("Household application use cases", () => {
       create.execute({ principal: { userId }, name: "Casa", requestKey: " " }),
     ).resolves.toEqual({ ok: false, error: "invalid-request-key" });
     expect(writes).toBe(0);
+  });
+
+  it("normalizes a rename and scopes persistence to the explicit target", async () => {
+    const targetId = new Uuid(householdId);
+    const name = HouseholdName.parse("Casa Verde");
+    if (!name.ok) throw new Error("Test household name must be valid");
+    const call: {
+      applicationUserId?: Uuid;
+      household?: Household;
+      expectedName?: string;
+    } = {};
+    const repository: HouseholdRepository = {
+      async createWithInitialAdministrator(input) {
+        return { ok: true, value: input.household };
+      },
+      async resolveSelectionForMemberId() {
+        return { status: "onboarding" };
+      },
+      async renameSelectedForAdministrator(input) {
+        Object.assign(call, input);
+        return {
+          ok: true,
+          value: {
+            household: input.household,
+            changed: input.household.name.value !== "Casa Azul",
+          },
+        };
+      },
+    };
+
+    const result = await new RenameHousehold(repository).execute({
+      principal: { userId },
+      householdId: targetId,
+      expectedName: "Casa Azul",
+      name: "  Casa   Verde  ",
+    });
+
+    expect(result).toMatchObject({
+      ok: true,
+      value: {
+        householdId: targetId,
+        name: { value: "Casa Verde" },
+        changed: true,
+      },
+    });
+    expect(call).toEqual({
+      applicationUserId: userId,
+      household: new Household(targetId, name.value),
+      expectedName: "Casa Azul",
+    });
+  });
+
+  it("rejects an invalid new or expected name before persistence", async () => {
+    let writes = 0;
+    const repository: HouseholdRepository = {
+      async createWithInitialAdministrator(input) {
+        return { ok: true, value: input.household };
+      },
+      async resolveSelectionForMemberId() {
+        return { status: "onboarding" };
+      },
+      async renameSelectedForAdministrator() {
+        writes += 1;
+        return { ok: false, error: "conflict" };
+      },
+    };
+    const useCase = new RenameHousehold(repository);
+    const target = new Uuid(householdId);
+
+    await expect(
+      useCase.execute({
+        principal: { userId },
+        householdId: target,
+        expectedName: "Casa Azul",
+        name: "  \t ",
+      }),
+    ).resolves.toEqual({ ok: false, error: "empty" });
+    await expect(
+      useCase.execute({
+        principal: { userId },
+        householdId: target,
+        expectedName: "Casa   Azul",
+        name: "Casa Verde",
+      }),
+    ).resolves.toEqual({ ok: false, error: "invalid-current-name" });
+    expect(writes).toBe(0);
+  });
+
+  it.each([
+    "account-inactive",
+    "not-authorized",
+    "not-selected",
+    "conflict",
+  ] as const)("preserves repository rename outcome %s", async (error) => {
+    const repository: HouseholdRepository = {
+      async createWithInitialAdministrator(input) {
+        return { ok: true, value: input.household };
+      },
+      async resolveSelectionForMemberId() {
+        return { status: "onboarding" };
+      },
+      async renameSelectedForAdministrator() {
+        return { ok: false, error };
+      },
+    };
+
+    await expect(
+      new RenameHousehold(repository).execute({
+        principal: { userId },
+        householdId: new Uuid(householdId),
+        expectedName: "Casa Azul",
+        name: "Casa Verde",
+      }),
+    ).resolves.toEqual({ ok: false, error });
   });
 });

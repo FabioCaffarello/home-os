@@ -11,6 +11,10 @@ export class Household extends AggregateRoot<Uuid> {
     Object.freeze(this);
   }
 
+  rename(name: HouseholdName): Household {
+    return new Household(this.id, name);
+  }
+
   toJSON(): unknown {
     return { id: this.id.toString(), name: this.name.value };
   }

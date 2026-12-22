@@ -4,7 +4,11 @@ export type {
   HouseholdResolution,
   HouseholdRepository,
   HouseholdRole,
+  HouseholdRenameError,
+  HouseholdRenameResult,
   InvalidHouseholdName,
+  RenameHouseholdError,
+  RenameHouseholdResult,
 } from "./household";
 export {
   CreateHousehold,
@@ -12,6 +16,7 @@ export {
   Household,
   HouseholdMembership,
   HouseholdName,
+  RenameHousehold,
 } from "./household";
 export type {
   ApplicationUserRepository,

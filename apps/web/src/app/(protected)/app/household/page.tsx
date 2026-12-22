@@ -9,9 +9,16 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import { CreateHouseholdForm, HouseholdOverview } from "@/features/household";
-import { createHouseholdAction } from "@/features/household/server";
-import { loadMyHousehold } from "@/server/household/access";
+import {
+  CreateHouseholdForm,
+  HouseholdNameEditor,
+  HouseholdOverview,
+} from "@/features/household";
+import {
+  createHouseholdAction,
+  renameHouseholdAction,
+} from "@/features/household/server";
+import { loadHouseholdProfile } from "@/server/household/access";
 import { PageHeader } from "@/components/patterns/page-header";
 
 export const dynamic = "force-dynamic";
@@ -53,7 +60,7 @@ function Unavailable() {
 }
 
 export default async function HouseholdPage() {
-  const result = await loadMyHousehold();
+  const result = await loadHouseholdProfile();
   if (result.status === "unauthenticated")
     redirect("/sign-in?redirect_url=%2Fapp%2Fhousehold");
   if (result.status === "forbidden") return <Denied />;
@@ -64,7 +71,23 @@ export default async function HouseholdPage() {
       <PageHeader eyebrow="Casa" title="Sua casa" />
       {result.status === "selected" ? (
         <div className="mt-7">
-          <HouseholdOverview household={result.household} />
+          <HouseholdOverview
+            household={{
+              name: result.household.name,
+              role: result.household.role,
+            }}
+          />
+          {result.household.role === "administrator" ? (
+            <HouseholdNameEditor
+              action={renameHouseholdAction}
+              currentName={result.household.name}
+              householdId={result.household.id}
+            />
+          ) : (
+            <p className="mt-8 border-t border-border pt-6 text-sm text-muted-foreground">
+              O nome da casa é gerenciado por um administrador.
+            </p>
+          )}
         </div>
       ) : result.status === "onboarding" ? (
         <div className="mt-7">

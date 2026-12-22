@@ -36,6 +36,13 @@
       "when": 1797891427000,
       "tag": "0004_household_account_lock",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1797971526196,
+      "tag": "0005_household_profile_rename",
+      "breakpoints": true
     }
   ]
 }

@@ -76,6 +76,10 @@ function householdName(owner: "A" | "C"): string {
   return `Casa E2E ${owner} ${runId()}`;
 }
 
+function renamedHouseholdName(): string {
+  return `Casa E2E A • Família ${runId()}`;
+}
+
 async function captureProductWidths(
   page: Page,
   testInfo: TestInfo,
@@ -120,6 +124,48 @@ async function findHouseholdId(name: string): Promise<string> {
         ? ` SQLSTATE ${code}`
         : "";
     throw new Error(`Isolated Household fixture lookup failed:${safeCode}`);
+  } finally {
+    await client.end().catch(() => {});
+  }
+}
+
+async function updateHouseholdNameFixture(
+  householdId: string,
+  name: string,
+): Promise<void> {
+  const adminUrl = process.env.HOME_OS_E2E_ADMIN_DATABASE_URL;
+  if (!adminUrl)
+    throw new Error("Isolated E2E database admin target is missing");
+  const target = new URL(adminUrl);
+  target.pathname = `/home_os_migration_${runId()}`;
+  const client = new pg.Client({
+    connectionString: target.toString(),
+    connectionTimeoutMillis: 5000,
+    application_name: "home-os-clerk-household-e2e-fixture",
+  });
+  try {
+    await client.connect();
+    const result = await client.query(
+      "update household set name = $2 where id = $1::uuid",
+      [householdId, name],
+    );
+    if (result.rowCount !== 1)
+      throw new Error("Expected one isolated Household fixture row");
+  } catch (error) {
+    if (
+      error instanceof Error &&
+      error.message === "Expected one isolated Household fixture row"
+    )
+      throw error;
+    const code =
+      error && typeof error === "object" && "code" in error
+        ? error.code
+        : undefined;
+    const safeCode =
+      typeof code === "string" && /^[0-9A-Z]{5}$/.test(code)
+        ? ` SQLSTATE ${code}`
+        : "";
+    throw new Error(`Isolated Household fixture update failed:${safeCode}`);
   } finally {
     await client.end().catch(() => {});
   }
@@ -279,6 +325,47 @@ test("an approved first-time account creates and reloads its Household", async (
     page.getByRole("link", { name: "Casa", exact: true }),
   ).toHaveAttribute("aria-current", "page");
   await captureProductWidths(page, testInfo, "household-selected");
+
+  await page.getByRole("button", { name: "Editar nome" }).click();
+  const profileName = page.getByRole("textbox", { name: "Novo nome da casa" });
+  await expect(profileName).toHaveValue(name);
+  await expect(profileName).toBeFocused();
+  await captureProductWidths(page, testInfo, "household-profile-edit");
+  await profileName.fill(renamedHouseholdName());
+  await page.getByRole("button", { name: "Cancelar" }).click();
+  const editName = page.getByRole("button", { name: "Editar nome" });
+  await expect(editName).toBeVisible();
+  await expect(editName).toBeFocused();
+  await expect(page.getByText(name, { exact: true })).toBeVisible();
+
+  await page.getByRole("button", { name: "Editar nome" }).click();
+  const concurrentName = `Casa E2E A concorrente ${runId()}`;
+  await page
+    .getByRole("textbox", { name: "Novo nome da casa" })
+    .fill(renamedHouseholdName());
+  await updateHouseholdNameFixture(await findHouseholdId(name), concurrentName);
+  await page.getByRole("button", { name: "Salvar nome" }).click();
+  const conflict = page.getByRole("status");
+  await expect(conflict).toContainText("O nome foi alterado por outra pessoa.");
+  await expect(conflict).toContainText(`Nome atual: ${concurrentName}`);
+  await expect(page.getByText(concurrentName, { exact: true })).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.screenshot({
+    path: testInfo.outputPath("household-profile-conflict-390.png"),
+    fullPage: true,
+  });
+
+  await page
+    .getByRole("textbox", { name: "Novo nome da casa" })
+    .fill(renamedHouseholdName());
+  await page.getByRole("button", { name: "Salvar nome" }).click();
+  await expect(page.getByRole("status")).toContainText(
+    "Nome da casa atualizado.",
+  );
+  await expect(
+    page.getByText(renamedHouseholdName(), { exact: true }),
+  ).toBeVisible();
+  await captureProductWidths(page, testInfo, "household-profile-selected");
   expect(
     await page.evaluate(
       () =>
@@ -293,7 +380,9 @@ test("an approved first-time account creates and reloads its Household", async (
   expect(selectedAccessibility.violations).toEqual([]);
 
   await page.goto("/app", { timeout: 10000 });
-  await expect(page.getByText(name, { exact: true })).toBeVisible();
+  await expect(
+    page.getByText(renamedHouseholdName(), { exact: true }),
+  ).toBeVisible();
   await expect(page.getByText("Administrador", { exact: true })).toBeVisible();
   await expect(page.getByRole("link", { name: "Ver casa" })).toHaveAttribute(
     "href",
@@ -310,7 +399,9 @@ test("an approved first-time account creates and reloads its Household", async (
 
   await page.goto("/app/household", { timeout: 10000 });
   await page.reload();
-  await expect(page.getByText(name, { exact: true })).toBeVisible();
+  await expect(
+    page.getByText(renamedHouseholdName(), { exact: true }),
+  ).toBeVisible();
   await expect(page.getByText("Administrador", { exact: true })).toBeVisible();
   await signOut(page);
   await page.goto("/app/household", { timeout: 10000 });
@@ -331,14 +422,24 @@ test("a separately authorized member sees the shared Household", async ({
   test.skip(!configured(first), "The Account A Household fixture is required");
   const accountB = member as AuthenticatedAccount;
 
-  const householdId = await findHouseholdId(householdName("A"));
+  const householdId = await findHouseholdId(renamedHouseholdName());
   provisionMember(accountB.subject, householdId);
   await signIn(page, accountB);
   await page.goto("/app/household", { timeout: 10000 });
   await expect(
-    page.getByText(householdName("A"), { exact: true }),
+    page.getByText(renamedHouseholdName(), { exact: true }),
   ).toBeVisible();
   await expect(page.getByText("Membro", { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Editar nome" })).toHaveCount(
+    0,
+  );
+  await expect(
+    page.getByText("O nome da casa é gerenciado por um administrador."),
+  ).toBeVisible();
+  await page.goto("/app", { timeout: 10000 });
+  await expect(
+    page.getByText(renamedHouseholdName(), { exact: true }),
+  ).toBeVisible();
   await signOut(page);
 });
 
@@ -370,7 +471,7 @@ test("a different account sees only its own selected Household", async ({
   await signIn(page, accountA);
   await page.goto("/app/household", { timeout: 10000 });
   await expect(
-    page.getByText(householdName("A"), { exact: true }),
+    page.getByText(renamedHouseholdName(), { exact: true }),
   ).toBeVisible();
   await expect(page.getByText(otherName, { exact: true })).toHaveCount(0);
   await signOut(page);
@@ -386,7 +487,7 @@ test("denied and inconsistent account states fail closed in private routes", asy
     "Account A is required for isolated authorization state coverage",
   );
   const accountA = first as AuthenticatedAccount;
-  const name = householdName("A");
+  const name = renamedHouseholdName();
 
   await signIn(page, accountA);
   await updateAccountFixture(accountA.subject, "active", false);

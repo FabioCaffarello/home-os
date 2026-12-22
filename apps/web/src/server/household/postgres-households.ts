@@ -155,4 +155,47 @@ export class PostgresHouseholdRepository implements HouseholdRepository {
       },
     };
   }
+
+  async renameSelectedForAdministrator(input: {
+    applicationUserId: Uuid;
+    household: Household;
+    expectedName: string;
+  }) {
+    const result = await this.database.execute<{
+      outcome: string;
+      current_name: string | null;
+    }>(sql`
+      select outcome, current_name
+      from public.rename_selected_household(
+        ${input.applicationUserId.toString()}::uuid,
+        ${input.household.id.toString()}::uuid,
+        ${input.expectedName},
+        ${input.household.name.value}
+      )
+    `);
+    const row = result.rows[0];
+    if (!row) throw new Error("Household rename returned no outcome");
+    if (row.outcome === "account-inactive")
+      return { ok: false as const, error: "account-inactive" as const };
+    if (row.outcome === "not-authorized")
+      return { ok: false as const, error: "not-authorized" as const };
+    if (row.outcome === "not-selected")
+      return { ok: false as const, error: "not-selected" as const };
+    if (row.outcome === "conflict")
+      return { ok: false as const, error: "conflict" as const };
+    if (
+      (row.outcome !== "updated" && row.outcome !== "unchanged") ||
+      row.current_name === null
+    )
+      throw new Error("Household rename returned an invalid outcome");
+    const name = HouseholdName.parse(row.current_name);
+    if (!name.ok) throw new Error("Stored household name is invalid");
+    return {
+      ok: true as const,
+      value: {
+        household: new Household(input.household.id, name.value),
+        changed: row.outcome === "updated",
+      },
+    };
+  }
 }

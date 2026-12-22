@@ -260,6 +260,47 @@ BEGIN
     END IF;
   END IF;
 
+  IF to_regprocedure('public.rename_selected_household(uuid,uuid,text,text)') IS NOT NULL THEN
+    IF pg_get_userbyid((
+      SELECT proowner FROM pg_proc
+       WHERE oid = 'public.rename_selected_household(uuid,uuid,text,text)'::regprocedure
+    )) <> migrator THEN
+      RAISE EXCEPTION 'Household rename function is not owned by the migration role';
+    END IF;
+    IF NOT EXISTS (
+      SELECT 1 FROM pg_proc function
+       WHERE function.oid = 'public.rename_selected_household(uuid,uuid,text,text)'::regprocedure
+         AND function.prosecdef
+         AND function.proconfig = ARRAY['search_path=pg_catalog, pg_temp']
+    ) THEN
+      RAISE EXCEPTION 'Household rename function hardening does not match the approved contract';
+    END IF;
+    IF EXISTS (
+      SELECT 1
+        FROM pg_proc function
+        CROSS JOIN LATERAL aclexplode(coalesce(
+          function.proacl,
+          acldefault('f', function.proowner)
+        )) acl
+       WHERE function.oid = 'public.rename_selected_household(uuid,uuid,text,text)'::regprocedure
+         AND acl.grantee = 0
+         AND acl.privilege_type = 'EXECUTE'
+    ) THEN
+      RAISE EXCEPTION 'PUBLIC has unexpected EXECUTE on the Household rename function';
+    END IF;
+    EXECUTE format(
+      'GRANT EXECUTE ON FUNCTION public.rename_selected_household(uuid, uuid, text, text) TO %I',
+      runtime
+    );
+    IF NOT has_function_privilege(
+      runtime,
+      'public.rename_selected_household(uuid,uuid,text,text)',
+      'EXECUTE'
+    ) THEN
+      RAISE EXCEPTION 'Household rename EXECUTE grant did not become effective';
+    END IF;
+  END IF;
+
   FOREACH household_table IN ARRAY ARRAY[
     'household',
     'household_membership',
