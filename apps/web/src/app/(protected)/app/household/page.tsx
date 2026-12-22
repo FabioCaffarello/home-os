@@ -12,13 +12,14 @@ import {
 import {
   CreateHouseholdForm,
   HouseholdNameEditor,
+  HouseholdMemberList,
   HouseholdOverview,
 } from "@/features/household";
 import {
+  bindRenameHouseholdAction,
   createHouseholdAction,
-  renameHouseholdAction,
 } from "@/features/household/server";
-import { loadHouseholdProfile } from "@/server/household/access";
+import { loadHouseholdDirectory } from "@/server/household/access";
 import { PageHeader } from "@/components/patterns/page-header";
 
 export const dynamic = "force-dynamic";
@@ -59,8 +60,20 @@ function Unavailable() {
   );
 }
 
-export default async function HouseholdPage() {
-  const result = await loadHouseholdProfile();
+function selectedPage(value: string | string[] | undefined): number {
+  if (typeof value !== "string" || !/^\d+$/u.test(value)) return 1;
+  const page = Number(value);
+  return Number.isSafeInteger(page) && page > 0 ? page : 1;
+}
+
+export default async function HouseholdPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ membersPage?: string | string[] }>;
+}) {
+  const params = await searchParams;
+  const result = await loadHouseholdDirectory(selectedPage(params.membersPage));
+  if (result.status === "invalid-page") redirect("/app/household");
   if (result.status === "unauthenticated")
     redirect("/sign-in?redirect_url=%2Fapp%2Fhousehold");
   if (result.status === "forbidden") return <Denied />;
@@ -79,15 +92,26 @@ export default async function HouseholdPage() {
           />
           {result.household.role === "administrator" ? (
             <HouseholdNameEditor
-              action={renameHouseholdAction}
+              action={bindRenameHouseholdAction(result.household.id)}
               currentName={result.household.name}
-              householdId={result.household.id}
             />
           ) : (
             <p className="mt-8 border-t border-border pt-6 text-sm text-muted-foreground">
               O nome da casa é gerenciado por um administrador.
             </p>
           )}
+          <HouseholdMemberList
+            directory={{
+              household: {
+                name: result.household.name,
+                role: result.household.role,
+              },
+              participants: result.participants,
+              page: result.page,
+              hasMore: result.hasMore,
+              profiles: result.profiles,
+            }}
+          />
         </div>
       ) : result.status === "onboarding" ? (
         <div className="mt-7">

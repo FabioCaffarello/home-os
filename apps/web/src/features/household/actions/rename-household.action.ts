@@ -10,11 +10,11 @@ function displayValue(value: string): string {
 }
 
 export async function renameHouseholdAction(
+  householdId: string,
   _previousState: HouseholdRenameFormState,
   formData: FormData,
 ): Promise<HouseholdRenameFormState> {
   const name = formData.get("name");
-  const householdId = formData.get("householdId");
   const expectedName = formData.get("expectedName");
   const nameValue = typeof name === "string" ? displayValue(name) : "";
 
@@ -24,7 +24,7 @@ export async function renameHouseholdAction(
       nameError: "Digite um nome para a casa.",
       nameValue,
     };
-  if (typeof householdId !== "string" || typeof expectedName !== "string")
+  if (typeof expectedName !== "string")
     return {
       status: "error",
       message:

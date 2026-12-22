@@ -1,14 +1,22 @@
 import "server-only";
 
-import { auth } from "@clerk/nextjs/server";
-import { type AuthenticatedPrincipal, GetMyHousehold } from "@home-os/core";
+import { auth, clerkClient } from "@clerk/nextjs/server";
+import {
+  type AuthenticatedPrincipal,
+  GetMyHousehold,
+  ListMyHouseholdMembers,
+} from "@home-os/core";
 import { openDatabase } from "@home-os/database";
 import { getCloudflareContext } from "@opennextjs/cloudflare";
 import { activeSessionSubject } from "../identity/authorize-session";
 import { PostgresApplicationUserRepository } from "../identity/postgres-users";
 import { withAuthorizedPrincipal } from "../identity/with-authorized-principal";
 import { PostgresHouseholdRepository } from "./postgres-households";
-import { householdProfileView, householdView } from "./presentation";
+import {
+  enrichHouseholdDirectory,
+  householdProfileView,
+  householdView,
+} from "./presentation";
 
 type Database = ReturnType<typeof openDatabase>["db"];
 
@@ -66,4 +74,29 @@ export async function loadHouseholdProfile() {
     ),
   );
   return householdProfileView(result);
+}
+
+export async function loadHouseholdDirectory(page: number) {
+  const result = await withHouseholdOperationPrincipal((principal, database) =>
+    new ListMyHouseholdMembers(
+      new PostgresHouseholdRepository(database),
+    ).execute(principal, { page }),
+  );
+  if (result.status !== "authorized") return { status: result.status } as const;
+  if (!result.value.ok) return { status: "invalid-page" } as const;
+
+  return enrichHouseholdDirectory(
+    result.value.value,
+    async (authorizedSubjects) => {
+      const client = await clerkClient();
+      const response = await client.users.getUserList({
+        userId: [...authorizedSubjects],
+        limit: authorizedSubjects.length,
+      });
+      return response.data.map((profile) => ({
+        id: profile.id,
+        fullName: profile.fullName,
+      }));
+    },
+  );
 }

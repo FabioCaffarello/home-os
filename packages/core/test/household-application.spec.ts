@@ -6,6 +6,7 @@ import {
   Household,
   HouseholdMembership,
   HouseholdName,
+  ListMyHouseholdMembers,
   RenameHousehold,
   type HouseholdRepository,
 } from "../src";
@@ -40,6 +41,9 @@ describe("Household application use cases", () => {
       },
       async renameSelectedForAdministrator() {
         return { ok: false, error: "not-authorized" };
+      },
+      async listMyHouseholdMembers() {
+        return { status: "onboarding" };
       },
     };
     const create = new CreateHousehold(repository, () => householdId);
@@ -77,6 +81,9 @@ describe("Household application use cases", () => {
       },
       async renameSelectedForAdministrator() {
         return { ok: false, error: "not-authorized" };
+      },
+      async listMyHouseholdMembers() {
+        return { status: "onboarding" };
       },
     };
     const create = new CreateHousehold(repository, () => householdId);
@@ -120,6 +127,9 @@ describe("Household application use cases", () => {
           },
         };
       },
+      async listMyHouseholdMembers() {
+        return { status: "onboarding" };
+      },
     };
 
     const result = await new RenameHousehold(repository).execute({
@@ -156,6 +166,9 @@ describe("Household application use cases", () => {
       async renameSelectedForAdministrator() {
         writes += 1;
         return { ok: false, error: "conflict" };
+      },
+      async listMyHouseholdMembers() {
+        return { status: "onboarding" };
       },
     };
     const useCase = new RenameHousehold(repository);
@@ -196,6 +209,9 @@ describe("Household application use cases", () => {
       async renameSelectedForAdministrator() {
         return { ok: false, error };
       },
+      async listMyHouseholdMembers() {
+        return { status: "onboarding" };
+      },
     };
 
     await expect(
@@ -207,4 +223,57 @@ describe("Household application use cases", () => {
       }),
     ).resolves.toEqual({ ok: false, error });
   });
+
+  it("lists the caller's own selected household page without accepting a target id", async () => {
+    const call: { applicationUserId?: Uuid; page?: number } = {};
+    const repository: HouseholdRepository = {
+      async createWithInitialAdministrator(input) {
+        return { ok: true, value: input.household };
+      },
+      async resolveSelectionForMemberId() {
+        return { status: "onboarding" };
+      },
+      async renameSelectedForAdministrator() {
+        return { ok: false, error: "not-authorized" };
+      },
+      async listMyHouseholdMembers(input) {
+        Object.assign(call, input);
+        return { status: "selection-unavailable" };
+      },
+    };
+    const list = new ListMyHouseholdMembers(repository);
+
+    await expect(list.execute({ userId }, { page: 2 })).resolves.toEqual({
+      ok: true,
+      value: { status: "selection-unavailable" },
+    });
+    expect(call).toEqual({ applicationUserId: userId, page: 2 });
+  });
+
+  it.each([0, -1, 1.5, Number.MAX_SAFE_INTEGER])(
+    "rejects unsafe directory page %s before persistence",
+    async (page) => {
+      let reads = 0;
+      const repository: HouseholdRepository = {
+        async createWithInitialAdministrator(input) {
+          return { ok: true, value: input.household };
+        },
+        async resolveSelectionForMemberId() {
+          return { status: "onboarding" };
+        },
+        async renameSelectedForAdministrator() {
+          return { ok: false, error: "not-authorized" };
+        },
+        async listMyHouseholdMembers() {
+          reads += 1;
+          return { status: "onboarding" };
+        },
+      };
+
+      await expect(
+        new ListMyHouseholdMembers(repository).execute({ userId }, { page }),
+      ).resolves.toEqual({ ok: false, error: "invalid-page" });
+      expect(reads).toBe(0);
+    },
+  );
 });

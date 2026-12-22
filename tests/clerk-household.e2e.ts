@@ -129,6 +129,31 @@ async function findHouseholdId(name: string): Promise<string> {
   }
 }
 
+async function findApplicationUserId(subject: string): Promise<string> {
+  const adminUrl = process.env.HOME_OS_E2E_ADMIN_DATABASE_URL;
+  if (!adminUrl)
+    throw new Error("Isolated E2E database admin target is missing");
+  const target = new URL(adminUrl);
+  target.pathname = `/home_os_migration_${runId()}`;
+  const client = new pg.Client({
+    connectionString: target.toString(),
+    connectionTimeoutMillis: 5000,
+    application_name: "home-os-clerk-household-e2e-fixture",
+  });
+  try {
+    await client.connect();
+    const result = await client.query<{ id: string }>(
+      "select id::text as id from application_user where identity_subject = $1",
+      [subject],
+    );
+    if (result.rows.length !== 1)
+      throw new Error("Expected isolated account fixture was not found");
+    return result.rows[0]?.id ?? "";
+  } finally {
+    await client.end().catch(() => {});
+  }
+}
+
 async function updateHouseholdNameFixture(
   householdId: string,
   name: string,
@@ -321,9 +346,22 @@ test("an approved first-time account creates and reloads its Household", async (
   await page.getByRole("button", { name: "Criar casa" }).click();
   await expect(page.getByText(name, { exact: true })).toBeVisible();
   await expect(page.getByText("Administrador", { exact: true })).toBeVisible();
+  const directory = page.getByRole("region", { name: "Participantes" });
+  await expect(directory.getByRole("listitem")).toHaveCount(1);
+  await expect(directory.getByText("Você")).toBeVisible();
+  const householdId = await findHouseholdId(name);
+  const localAccountId = await findApplicationUserId(accountA.subject);
+  const serializedPage = await page.content();
+  expect(serializedPage).not.toContain(householdId);
+  expect(serializedPage).not.toContain(localAccountId);
+  expect(await page.locator("body").innerText()).not.toContain(
+    accountA.subject,
+  );
   await expect(
     page.getByRole("link", { name: "Casa", exact: true }),
   ).toHaveAttribute("aria-current", "page");
+  await page.goto("/app/household?membersPage=9007199254740991");
+  await expect(page).toHaveURL(/\/app\/household$/u);
   await captureProductWidths(page, testInfo, "household-selected");
 
   await page.getByRole("button", { name: "Editar nome" }).click();
@@ -429,7 +467,21 @@ test("a separately authorized member sees the shared Household", async ({
   await expect(
     page.getByText(renamedHouseholdName(), { exact: true }),
   ).toBeVisible();
-  await expect(page.getByText("Membro", { exact: true })).toBeVisible();
+  await expect(page.getByText("Membro", { exact: true })).toHaveCount(2);
+  const directory = page.getByRole("region", { name: "Participantes" });
+  await expect(directory.getByRole("listitem")).toHaveCount(2);
+  await expect(directory.getByText("Você")).toBeVisible();
+  const memberAccountId = await findApplicationUserId(accountB.subject);
+  const serializedPage = await page.content();
+  expect(serializedPage).not.toContain(householdId);
+  expect(serializedPage).not.toContain(memberAccountId);
+  expect(await page.locator("body").innerText()).not.toContain(
+    accountB.subject,
+  );
+  const directoryAccessibility = await new AxeBuilder({ page })
+    .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
+    .analyze();
+  expect(directoryAccessibility.violations).toEqual([]);
   await expect(page.getByRole("button", { name: "Editar nome" })).toHaveCount(
     0,
   );
@@ -466,14 +518,23 @@ test("a different account sees only its own selected Household", async ({
   await page.getByRole("textbox", { name: "Nome da casa" }).fill(otherName);
   await page.getByRole("button", { name: "Criar casa" }).click();
   await expect(page.getByText(otherName, { exact: true })).toBeVisible();
+  const otherHouseholdId = await findHouseholdId(otherName);
+  const otherDirectory = page.getByRole("region", { name: "Participantes" });
+  await expect(otherDirectory.getByRole("listitem")).toHaveCount(1);
+  await expect(otherDirectory.getByText("Você")).toBeVisible();
   await signOut(page);
 
   await signIn(page, accountA);
-  await page.goto("/app/household", { timeout: 10000 });
+  await page.goto(`/app/household?householdId=${otherHouseholdId}`, {
+    timeout: 10000,
+  });
   await expect(
     page.getByText(renamedHouseholdName(), { exact: true }),
   ).toBeVisible();
   await expect(page.getByText(otherName, { exact: true })).toHaveCount(0);
+  await expect(
+    page.getByRole("region", { name: "Participantes" }).getByRole("listitem"),
+  ).toHaveCount(2);
   await signOut(page);
 });
 

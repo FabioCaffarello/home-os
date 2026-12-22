@@ -1,4 +1,7 @@
-import type { HouseholdResolution } from "@home-os/core";
+import type {
+  HouseholdDirectoryResolution,
+  HouseholdResolution,
+} from "@home-os/core";
 import type { PrivateOperationResult } from "../identity/with-authorized-principal";
 
 export type HouseholdView =
@@ -22,6 +25,35 @@ export type HouseholdProfileView =
       };
     }
   | Exclude<HouseholdView, { status: "selected" }>;
+
+export type ClerkMemberProfile = {
+  id: string;
+  fullName: string | null;
+};
+
+export type HouseholdDirectoryView =
+  | {
+      status: "selected";
+      household: { id: string; name: string; role: "administrator" | "member" };
+      participants: {
+        displayName: string;
+        initials: string | null;
+        role: "administrator" | "member";
+        isCurrentUser: boolean;
+      }[];
+      page: number;
+      hasMore: boolean;
+      profiles: "available" | "partial" | "unavailable";
+    }
+  | {
+      status:
+        | "onboarding"
+        | "selection-unavailable"
+        | "unauthenticated"
+        | "forbidden"
+        | "unavailable"
+        | "invalid-page";
+    };
 
 /** Map authorized domain results into the minimum serializable presentation data. */
 export function householdView(
@@ -55,4 +87,87 @@ export function householdProfileView(
       role: view.household.role,
     },
   };
+}
+
+function initialsFor(name: string): string | null {
+  const words = name.trim().split(/\s+/u).filter(Boolean);
+  if (words.length === 0) return null;
+  const first = Array.from(words[0] ?? "")[0];
+  const last = words.length > 1 ? Array.from(words.at(-1) ?? "")[0] : undefined;
+  return `${first ?? ""}${last ?? ""}`.toLocaleUpperCase("pt-BR") || null;
+}
+
+/** Enrich only the authorized memberships and emit a browser-safe directory DTO. */
+export function householdDirectoryView(
+  resolution: HouseholdDirectoryResolution,
+  profiles: readonly ClerkMemberProfile[],
+  profileLookupAvailable: boolean,
+): HouseholdDirectoryView {
+  if (resolution.status !== "selected")
+    return resolution.status === "account-inactive"
+      ? { status: "forbidden" }
+      : { status: resolution.status };
+
+  const requestedSubjects = new Set(
+    resolution.members.map((member) => member.identitySubject.value),
+  );
+  const profilesBySubject = new Map(
+    profiles
+      .filter((profile) => requestedSubjects.has(profile.id))
+      .map((profile) => [profile.id, profile]),
+  );
+  const participants = resolution.members.map((member) => {
+    const profile = profilesBySubject.get(member.identitySubject.value);
+    const displayName = profile?.fullName?.trim() || "Nome indisponível";
+    return {
+      displayName,
+      initials:
+        displayName === "Nome indisponível" ? null : initialsFor(displayName),
+      role: member.membership.role,
+      isCurrentUser: member.membership.applicationUserId.equals(
+        resolution.access.membership.applicationUserId,
+      ),
+    };
+  });
+  const missingProfile = participants.some(
+    (participant) => participant.displayName === "Nome indisponível",
+  );
+
+  return {
+    status: "selected",
+    household: {
+      id: resolution.access.household.id.toString(),
+      name: resolution.access.household.name.value,
+      role: resolution.access.membership.role,
+    },
+    participants,
+    page: resolution.page,
+    hasMore: resolution.hasMore,
+    profiles: profileLookupAvailable
+      ? missingProfile
+        ? "partial"
+        : "available"
+      : "unavailable",
+  };
+}
+
+export async function enrichHouseholdDirectory(
+  resolution: HouseholdDirectoryResolution,
+  lookup: (
+    subjects: readonly string[],
+  ) => Promise<readonly ClerkMemberProfile[]>,
+) {
+  if (resolution.status !== "selected")
+    return householdDirectoryView(resolution, [], true);
+  const subjects = resolution.members.map(
+    (member) => member.identitySubject.value,
+  );
+  if (subjects.length === 0)
+    return householdDirectoryView(resolution, [], true);
+
+  try {
+    return householdDirectoryView(resolution, await lookup(subjects), true);
+  } catch {
+    return householdDirectoryView(resolution, [], false);
+  }
 }

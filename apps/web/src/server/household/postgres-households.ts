@@ -1,5 +1,11 @@
 import type { HouseholdRepository } from "@home-os/core";
-import { Household, HouseholdMembership, HouseholdName } from "@home-os/core";
+import {
+  HOUSEHOLD_DIRECTORY_PAGE_SIZE,
+  Household,
+  HouseholdMembership,
+  HouseholdName,
+  IdentitySubject,
+} from "@home-os/core";
 import type { openDatabase } from "@home-os/database";
 import { Uuid } from "@home-os/kernel";
 import { sql } from "drizzle-orm";
@@ -196,6 +202,130 @@ export class PostgresHouseholdRepository implements HouseholdRepository {
         household: new Household(input.household.id, name.value),
         changed: row.outcome === "updated",
       },
+    };
+  }
+
+  async listMyHouseholdMembers(input: {
+    applicationUserId: Uuid;
+    page: number;
+  }) {
+    const offset = (input.page - 1) * HOUSEHOLD_DIRECTORY_PAGE_SIZE;
+    const result = await this.database.execute<{
+      active: boolean;
+      has_membership: boolean;
+      onboarding_complete: boolean;
+      household_id: string | null;
+      household_name: string | null;
+      viewer_role: "administrator" | "member" | null;
+      member_user_id: string | null;
+      member_role: "administrator" | "member" | null;
+      identity_subject: string | null;
+    }>(sql`
+      with viewer as materialized (
+        select account.active,
+               exists (
+                 select 1
+                   from public.household_membership any_membership
+                  where any_membership.application_user_id = account.id
+               ) as has_membership,
+               exists (
+                 select 1
+                   from public.household_onboarding onboarding
+                  where onboarding.application_user_id = account.id
+               ) as onboarding_complete,
+               selected.household_id,
+               selected.role as viewer_role,
+               household.name as household_name
+          from public.application_user account
+          left join lateral (
+            select membership.household_id, membership.role
+              from public.household_membership membership
+             where membership.application_user_id = account.id
+               and membership.is_selected
+             limit 1
+          ) selected on true
+          left join public.household household
+            on household.id = selected.household_id
+         where account.id = ${input.applicationUserId.toString()}::uuid
+      ), directory_page as (
+        select membership.application_user_id,
+               membership.role,
+               account.identity_subject
+          from viewer
+          join public.household_membership membership
+            on membership.household_id = viewer.household_id
+          join public.application_user account
+            on account.id = membership.application_user_id
+           and account.active
+         order by membership.application_user_id
+         limit ${HOUSEHOLD_DIRECTORY_PAGE_SIZE + 1}
+        offset ${offset}
+      )
+      select viewer.active,
+             viewer.has_membership,
+             viewer.onboarding_complete,
+             viewer.household_id::text as household_id,
+             viewer.household_name,
+             viewer.viewer_role,
+             directory_page.application_user_id::text as member_user_id,
+             directory_page.role as member_role,
+             directory_page.identity_subject
+        from viewer
+        left join directory_page on true
+    `);
+    const row = result.rows[0];
+    if (!row?.active) return { status: "account-inactive" as const };
+    if (!row.household_id) {
+      if (!row.has_membership && !row.onboarding_complete)
+        return { status: "onboarding" as const };
+      return { status: "selection-unavailable" as const };
+    }
+    if (!row.household_name || !row.viewer_role)
+      return { status: "selection-unavailable" as const };
+
+    const householdName = HouseholdName.parse(row.household_name);
+    if (!householdName.ok) throw new Error("Stored household name is invalid");
+    const householdId = new Uuid(row.household_id);
+    const access = {
+      household: new Household(householdId, householdName.value),
+      membership: new HouseholdMembership(
+        householdId,
+        input.applicationUserId,
+        row.viewer_role,
+      ),
+    };
+
+    const directoryRows = result.rows.filter(
+      (member) =>
+        member.member_user_id !== null &&
+        member.member_role !== null &&
+        member.identity_subject !== null,
+    );
+    if (input.page === 1 && directoryRows.length === 0)
+      return { status: "selection-unavailable" as const };
+
+    return {
+      status: "selected" as const,
+      access,
+      members: directoryRows
+        .slice(0, HOUSEHOLD_DIRECTORY_PAGE_SIZE)
+        .map((member) => {
+          const identitySubject = IdentitySubject.parse(
+            member.identity_subject as string,
+          );
+          if (!identitySubject.ok)
+            throw new Error("Stored application identity is invalid");
+          return {
+            membership: new HouseholdMembership(
+              householdId,
+              new Uuid(member.member_user_id as string),
+              member.member_role as "administrator" | "member",
+            ),
+            identitySubject: identitySubject.value,
+          };
+        }),
+      page: input.page,
+      hasMore: directoryRows.length > HOUSEHOLD_DIRECTORY_PAGE_SIZE,
     };
   }
 }
