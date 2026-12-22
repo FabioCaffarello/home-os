@@ -9,7 +9,7 @@
   },
   "scripts": {
     "dev": "pnpm --filter @home-os/web dev",
-    "build": "pnpm --filter @home-os/web cloudflare:build && pnpm worker:build",
+    "build": "tooling/open-next-local.sh sh -c 'pnpm --filter @home-os/web cloudflare:build && pnpm worker:build'",
     "worker:build": "wrangler deploy --dry-run --outdir \"$PWD/dist/worker\" --config apps/web/wrangler.local.jsonc",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.domain.json --noEmit && tsc -p apps/web/tsconfig.json --noEmit && tsc -p tsconfig.worker.json --noEmit && tsc -p tsconfig.node.json --noEmit",
     "lint": "biome lint .",
@@ -23,7 +23,7 @@
     "db:status": "tsx packages/database/src/status.ts",
     "architecture": "depcruise apps/web/src packages/*/src --config .dependency-cruiser.cjs && pnpm check:workspace-boundaries",
     "check:workspace-boundaries": "node tooling/architecture/workspace-boundaries.mjs",
-    "dev:worker": "pnpm --filter @home-os/web cloudflare:build && wrangler dev --local --ip 127.0.0.1 --config apps/web/wrangler.local.jsonc",
+    "dev:worker": "tooling/open-next-local.sh sh -c 'pnpm --filter @home-os/web cloudflare:build && wrangler dev --local --ip 127.0.0.1 --config apps/web/wrangler.local.jsonc'",
     "test:e2e": "playwright test",
     "test:clerk:live": "pnpm --dir apps/web exec playwright test --config ../../playwright.clerk.config.ts",
     "test:clerk:worker": "pnpm --dir apps/web exec playwright test --config ../../playwright.clerk-worker.config.ts",

@@ -112,8 +112,8 @@ export default defineConfig({
       CLERK_FAPI: "",
     },
     command: clerkRunnerReady
-      ? "pnpm exec tsx tooling/clerk/household-worker-e2e.ts"
-      : "pnpm --filter @home-os/web cloudflare:build && pnpm exec wrangler dev --local --ip 127.0.0.1 --port 8792 --config apps/web/wrangler.local.jsonc",
+      ? "tooling/open-next-local.sh pnpm exec tsx tooling/clerk/household-worker-e2e.ts"
+      : "tooling/open-next-local.sh sh -c 'pnpm --filter @home-os/web cloudflare:build && pnpm exec wrangler dev --local --ip 127.0.0.1 --port 8792 --config apps/web/wrangler.local.jsonc'",
     url: "http://localhost:8792/",
     reuseExistingServer: false,
     timeout: 90000,
