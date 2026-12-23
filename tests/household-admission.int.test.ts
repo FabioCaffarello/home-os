@@ -3,17 +3,17 @@ import { drizzle } from "drizzle-orm/node-postgres";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import pg from "pg";
 import { expect, it } from "vitest";
+import { PostgresHouseholdInvitationRepository } from "../apps/web/src/server/household/postgres-household-invitations";
 import {
   ClaimHouseholdInvitation,
   DecideAdmissionRequest,
-  ListMyAdmissionRequests,
+  type InvitationCodeService,
   IssueHouseholdInvitation,
   ListHouseholdInvitations,
+  ListMyAdmissionRequests,
   RevokeHouseholdInvitation,
   WithdrawAdmissionRequest,
-  type InvitationCodeService,
 } from "../packages/core/src/index";
-import { PostgresHouseholdInvitationRepository } from "../apps/web/src/server/household/postgres-household-invitations";
 import { openDatabase } from "../packages/database/src/index";
 import { Uuid } from "../packages/kernel/src/index";
 
@@ -137,17 +137,18 @@ it("enforces Household invitation lifecycle, authorization, rate limit and atomi
       const issued = await issueWith(principalA);
       expect(issued.ok).toBe(true);
       if (!issued.ok) throw new Error("Expected invitation issuance");
-      expect(issued.value.code).toMatch(/^HHI-[0-9a-f]{64}$/u);
+      const issuedCode = issued.value.code;
+      if (!issuedCode) throw new Error("Expected one-time invitation code");
+      expect(issuedCode).toMatch(/^HHI-[0-9a-f]{64}$/u);
+      const replayKeyResult = await client.query<{ issue_request_key: string }>(
+        "select issue_request_key::text as issue_request_key from household_invitation where id = $1::uuid",
+        [issued.value.invitation.id.toString()],
+      );
+      const replayKey = replayKeyResult.rows[0]?.issue_request_key;
+      if (!replayKey) throw new Error("Expected persisted replay key");
       const replayed = await issue.execute({
         principal: principalA,
-        requestKey: new Uuid(
-          (
-            await client.query<{ issue_request_key: string }>(
-              "select issue_request_key::text as issue_request_key from household_invitation where id = $1::uuid",
-              [issued.value.invitation.id.toString()],
-            )
-          ).rows[0]!.issue_request_key,
-        ),
+        requestKey: new Uuid(replayKey),
       });
       expect(replayed).toMatchObject({
         ok: true,
@@ -158,7 +159,7 @@ it("enforces Household invitation lifecycle, authorization, rate limit and atomi
         [issued.value.invitation.id.toString()],
       );
       expect(digest.rows[0]?.secret_digest).toBe(
-        await codes.digest(issued.value.code!),
+        await codes.digest(issuedCode),
       );
       expect(digest.rows[0]?.secret_digest).not.toBe(issued.value.code);
 
@@ -185,7 +186,7 @@ it("enforces Household invitation lifecycle, authorization, rate limit and atomi
         () => clock,
       ).execute({
         principal: principalB,
-        code: issued.value.code!,
+        code: issuedCode,
       });
       expect(claim.ok).toBe(true);
       if (!claim.ok) throw new Error("Expected B to claim the invitation");
@@ -215,7 +216,7 @@ it("enforces Household invitation lifecycle, authorization, rate limit and atomi
         () => clock,
       ).execute({
         principal: principalB,
-        code: issued.value.code!,
+        code: issuedCode,
       });
       expect(secondClaim).toEqual({ ok: false, error: "unavailable" });
 
@@ -311,7 +312,7 @@ it("enforces Household invitation lifecycle, authorization, rate limit and atomi
       ).toEqual({ ok: false, error: "account-inactive" });
 
       const withdrawnInvite = await issueWith(principalA);
-      if (!withdrawnInvite.ok)
+      if (!withdrawnInvite.ok || !withdrawnInvite.value.code)
         throw new Error("Expected withdrawal invitation");
       const claimD = await new ClaimHouseholdInvitation(
         repoOne,
@@ -319,7 +320,7 @@ it("enforces Household invitation lifecycle, authorization, rate limit and atomi
         () => clock,
       ).execute({
         principal: principalD,
-        code: withdrawnInvite.value.code!,
+        code: withdrawnInvite.value.code,
       });
       expect(claimD.ok).toBe(true);
       const withdrawn = await new WithdrawAdmissionRequest(
@@ -363,6 +364,13 @@ it("enforces Household invitation lifecycle, authorization, rate limit and atomi
         decision: "rejected",
       });
       expect(rejected).toEqual({ ok: true, value: { status: "rejected" } });
+      expect(
+        await new DecideAdmissionRequest(repoOne, () => clock).execute({
+          principal: principalA,
+          invitationId: rejectedInvite.value.invitation.id,
+          decision: "rejected",
+        }),
+      ).toEqual({ ok: true, value: { status: "rejected" } });
       expect(
         await new ListMyAdmissionRequests(repoOne, () => clock).execute({
           principal: principalD,
@@ -467,7 +475,8 @@ it("enforces Household invitation lifecycle, authorization, rate limit and atomi
       });
 
       const revokedInvite = await issueWith(principalA);
-      if (!revokedInvite.ok) throw new Error("Expected revocation invitation");
+      if (!revokedInvite.ok || !revokedInvite.value.code)
+        throw new Error("Expected revocation invitation");
       const revoked = await new RevokeHouseholdInvitation(
         repoOne,
         () => clock,
@@ -476,13 +485,19 @@ it("enforces Household invitation lifecycle, authorization, rate limit and atomi
         invitationId: revokedInvite.value.invitation.id,
       });
       expect(revoked).toMatchObject({ ok: true, value: { status: "revoked" } });
+      expect(
+        await new RevokeHouseholdInvitation(repoOne, () => clock).execute({
+          principal: principalA,
+          invitationId: revokedInvite.value.invitation.id,
+        }),
+      ).toMatchObject({ ok: true, value: { status: "revoked" } });
       const revokedClaim = await new ClaimHouseholdInvitation(
         repoOne,
         codes,
         () => clock,
       ).execute({
         principal: principalG,
-        code: revokedInvite.value.code!,
+        code: revokedInvite.value.code,
       });
       expect(revokedClaim).toEqual({ ok: false, error: "unavailable" });
 
@@ -515,7 +530,8 @@ it("enforces Household invitation lifecycle, authorization, rate limit and atomi
       ).toEqual({ ok: false, error: "unavailable" });
 
       const expiryInvite = await issueWith(principalA);
-      if (!expiryInvite.ok) throw new Error("Expected expiry invitation");
+      if (!expiryInvite.ok || !expiryInvite.value.code)
+        throw new Error("Expected expiry invitation");
       const expiredAt = new Date(
         expiryInvite.value.invitation.expiresAt.getTime(),
       );
@@ -525,7 +541,7 @@ it("enforces Household invitation lifecycle, authorization, rate limit and atomi
         () => expiredAt,
       ).execute({
         principal: principalG,
-        code: expiryInvite.value.code!,
+        code: expiryInvite.value.code,
       });
       expect(expiredClaim).toEqual({ ok: false, error: "unavailable" });
 

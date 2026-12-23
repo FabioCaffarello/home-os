@@ -56,7 +56,7 @@ export async function issueInvitationAction(
   return {
     status: "success",
     message: result.value.value.replayed
-      ? "Esta emissão já ocorreu. O código não pode ser recuperado; revogue o convite na lista e emita outro."
+      ? "Esta emissão já ocorreu. O código não pode ser recuperado; atualize a lista e emita outro convite. Se o anterior ainda estiver emitido, revogue-o antes."
       : "Guarde este código agora. Ele não será exibido novamente.",
     ...(result.value.value.code ? { code: result.value.value.code } : {}),
   };

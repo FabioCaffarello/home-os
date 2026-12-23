@@ -33,6 +33,55 @@ describe("HouseholdInvitation", () => {
     });
   });
 
+  it("does not expose mutable lifecycle dates", () => {
+    const issuedAt = new Date(now);
+    const expiresAt = new Date(now.getTime() + INVITATION_LIFETIME_MS);
+    const invitation = new HouseholdInvitation(
+      id("00"),
+      id("01"),
+      id("02"),
+      "a".repeat(64),
+      issuedAt,
+      expiresAt,
+      "issued",
+    );
+    issuedAt.setTime(0);
+    expiresAt.setTime(0);
+    invitation.issuedAt.setTime(0);
+    invitation.expiresAt.setTime(0);
+    expect(invitation.issuedAt).toEqual(now);
+    expect(invitation.expiresAt.getTime()).toBe(
+      now.getTime() + INVITATION_LIFETIME_MS,
+    );
+
+    const claimed = invitation.claim(id("03"), now);
+    expect(claimed.ok).toBe(true);
+    if (!claimed.ok) return;
+    claimed.value.claimedAt?.setTime(0);
+    claimed.value.requestExpiresAt?.setTime(0);
+    expect(claimed.value.claimedAt).toEqual(now);
+    expect(claimed.value.viewState(new Date(now.getTime() + 1000))).toBe(
+      "claimed",
+    );
+  });
+
+  it("rejects lifecycle timestamps that move backwards", () => {
+    expect(
+      () =>
+        new HouseholdInvitation(
+          id("00"),
+          id("01"),
+          id("02"),
+          "a".repeat(64),
+          now,
+          new Date(now.getTime() + INVITATION_LIFETIME_MS),
+          "claimed",
+          id("03"),
+          new Date(now.getTime() - 1),
+        ),
+    ).toThrow("Invitation lifecycle timestamps are invalid");
+  });
+
   it("allows one claimant and derives the seven day request deadline from claim", () => {
     const claimant = id("03");
     const claimedAt = new Date(now.getTime() + 3000);
@@ -43,9 +92,10 @@ describe("HouseholdInvitation", () => {
     expect(claim.value.requestExpiresAt?.getTime()).toBe(
       claimedAt.getTime() + ADMISSION_REQUEST_LIFETIME_MS,
     );
-    expect(claim.value.viewState(claim.value.requestExpiresAt!)).toBe(
-      "expired",
-    );
+    const requestExpiresAt = claim.value.requestExpiresAt;
+    expect(requestExpiresAt).not.toBeNull();
+    if (!requestExpiresAt) return;
+    expect(claim.value.viewState(requestExpiresAt)).toBe("expired");
     expect(claim.value.claim(claimant, claimedAt)).toEqual({
       ok: true,
       value: claim.value,

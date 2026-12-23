@@ -18,19 +18,44 @@ export type InvitationTransitionError =
 
 /** Independent aggregate for a manually shared, single-claim Household invitation. */
 export class HouseholdInvitation extends AggregateRoot<Uuid> {
-  readonly requestExpiresAt: Date | null;
+  private readonly issuedAtMs: number;
+  private readonly expiresAtMs: number;
+  private readonly claimedAtMs: number | null;
+  private readonly decidedAtMs: number | null;
+
+  get issuedAt(): Date {
+    return new Date(this.issuedAtMs);
+  }
+
+  get expiresAt(): Date {
+    return new Date(this.expiresAtMs);
+  }
+
+  get claimedAt(): Date | null {
+    return this.claimedAtMs === null ? null : new Date(this.claimedAtMs);
+  }
+
+  get decidedAt(): Date | null {
+    return this.decidedAtMs === null ? null : new Date(this.decidedAtMs);
+  }
+
+  get requestExpiresAt(): Date | null {
+    return this.claimedAtMs === null
+      ? null
+      : new Date(this.claimedAtMs + ADMISSION_REQUEST_LIFETIME_MS);
+  }
 
   constructor(
     id: Uuid,
     readonly householdId: Uuid,
     readonly issuerId: Uuid,
     readonly secretDigest: string | null,
-    readonly issuedAt: Date,
-    readonly expiresAt: Date,
+    issuedAt: Date,
+    expiresAt: Date,
     readonly state: HouseholdInvitationState,
     readonly claimantId: Uuid | null = null,
-    readonly claimedAt: Date | null = null,
-    readonly decidedAt: Date | null = null,
+    claimedAt: Date | null = null,
+    decidedAt: Date | null = null,
     readonly decidedBy: Uuid | null = null,
   ) {
     super(id);
@@ -53,28 +78,30 @@ export class HouseholdInvitation extends AggregateRoot<Uuid> {
       (state === "withdrawn" && (!hasClaim || hasDecision))
     )
       throw new Error("Invitation lifecycle fields do not match its state");
-    this.issuedAt = new Date(issuedAt);
-    this.expiresAt = new Date(expiresAt);
-    this.claimedAt = claimedAt ? new Date(claimedAt) : null;
-    this.decidedAt = decidedAt ? new Date(decidedAt) : null;
+    this.issuedAtMs = issuedAt.getTime();
+    this.expiresAtMs = expiresAt.getTime();
+    this.claimedAtMs = claimedAt?.getTime() ?? null;
+    this.decidedAtMs = decidedAt?.getTime() ?? null;
     if (
-      (this.claimedAt && !Number.isFinite(this.claimedAt.getTime())) ||
-      (this.decidedAt && !Number.isFinite(this.decidedAt.getTime()))
+      (this.claimedAtMs !== null &&
+        (!Number.isFinite(this.claimedAtMs) ||
+          this.claimedAtMs < this.issuedAtMs)) ||
+      (this.decidedAtMs !== null &&
+        (!Number.isFinite(this.decidedAtMs) ||
+          this.claimedAtMs === null ||
+          this.decidedAtMs < this.claimedAtMs))
     )
       throw new Error("Invitation lifecycle timestamps are invalid");
-    this.requestExpiresAt = claimedAt
-      ? new Date(claimedAt.getTime() + ADMISSION_REQUEST_LIFETIME_MS)
-      : null;
     Object.freeze(this);
   }
 
   viewState(now: Date): HouseholdInvitationViewState {
-    if (this.state === "issued" && this.expiresAt.getTime() <= now.getTime())
+    if (this.state === "issued" && this.expiresAtMs <= now.getTime())
       return "expired";
     if (
       this.state === "claimed" &&
-      this.requestExpiresAt !== null &&
-      this.requestExpiresAt.getTime() <= now.getTime()
+      this.claimedAtMs !== null &&
+      this.claimedAtMs + ADMISSION_REQUEST_LIFETIME_MS <= now.getTime()
     )
       return "expired";
     return this.state;
@@ -93,7 +120,7 @@ export class HouseholdInvitation extends AggregateRoot<Uuid> {
         ok: false,
         error: this.state === "claimed" ? "already-claimed" : "terminal",
       };
-    if (this.expiresAt.getTime() <= now.getTime())
+    if (this.expiresAtMs <= now.getTime())
       return { ok: false, error: "expired" };
     return {
       ok: true,
@@ -122,7 +149,7 @@ export class HouseholdInvitation extends AggregateRoot<Uuid> {
         ok: false,
         error: this.state === "claimed" ? "already-claimed" : "terminal",
       };
-    if (this.expiresAt.getTime() <= now.getTime())
+    if (this.expiresAtMs <= now.getTime())
       return { ok: false, error: "expired" };
     return {
       ok: true,

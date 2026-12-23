@@ -1,8 +1,9 @@
-import { type Result, Uuid } from "@home-os/kernel";
+import type { Result } from "@home-os/kernel";
+import { Uuid } from "@home-os/kernel";
 import type { AuthenticatedPrincipal } from "../identity/application-user.repository";
 import {
-  HouseholdInvitation,
   INVITATION_LIFETIME_MS,
+  type HouseholdInvitation,
   type HouseholdInvitationDecision,
 } from "./household-invitation";
 import type {
