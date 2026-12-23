@@ -85,6 +85,41 @@
       "when": 1797997670841,
       "tag": "0011_skinny_gertrude_yorkes",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1797998211592,
+      "tag": "0012_first_richard_fisk",
+      "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1797998678226,
+      "tag": "0013_slim_lord_tyger",
+      "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1797999029788,
+      "tag": "0014_household_active_membership_access",
+      "breakpoints": true
+    },
+    {
+      "idx": 15,
+      "version": "7",
+      "when": 1797999415524,
+      "tag": "0015_voluntary_household_exit",
+      "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1797999764225,
+      "tag": "0016_protect_last_admin_on_exit",
+      "breakpoints": true
     }
   ]
 }

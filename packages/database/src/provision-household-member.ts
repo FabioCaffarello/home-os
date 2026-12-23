@@ -69,7 +69,8 @@ export async function provisionHouseholdMember(
 
     const existing = await client.query<{ role: string }>(
       `select role from household_membership
-       where household_id = $1::uuid and application_user_id = $2::uuid`,
+       where household_id = $1::uuid and application_user_id = $2::uuid
+         and ended_at is null`,
       [input.householdId, applicationUserId],
     );
     if (existing.rows[0]) {

@@ -1,0 +1,735 @@
+{
+  "id": "76fe8ca6-135a-41bd-808e-6b9e82e62d8c",
+  "prevId": "e5a9b50e-1238-4799-b018-d15ed363885c",
+  "version": "7",
+  "dialect": "postgresql",
+  "tables": {
+    "public.application_metadata": {
+      "name": "application_metadata",
+      "schema": "",
+      "columns": {
+        "key": {
+          "name": "key",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "format_version": {
+          "name": "format_version",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.application_user": {
+      "name": "application_user",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "identity_subject": {
+          "name": "identity_subject",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "active": {
+          "name": "active",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "application_user_identity_subject_unique": {
+          "name": "application_user_identity_subject_unique",
+          "columns": [
+            "identity_subject"
+          ],
+          "nullsNotDistinct": false
+        }
+      },
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.household": {
+      "name": "household",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "household_name_length_check": {
+          "name": "household_name_length_check",
+          "value": "char_length(\"household\".\"name\") between 1 and 80"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.household_claim_attempt": {
+      "name": "household_claim_attempt",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "bigserial",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "application_user_id": {
+          "name": "application_user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "attempted_at": {
+          "name": "attempted_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {
+        "household_claim_attempt_user_time_idx": {
+          "name": "household_claim_attempt_user_time_idx",
+          "columns": [
+            {
+              "expression": "application_user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "attempted_at",
+              "isExpression": false,
+              "asc": false,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        }
+      },
+      "foreignKeys": {
+        "household_claim_attempt_application_user_id_application_user_id_fk": {
+          "name": "household_claim_attempt_application_user_id_application_user_id_fk",
+          "tableFrom": "household_claim_attempt",
+          "columnsFrom": [
+            "application_user_id"
+          ],
+          "tableTo": "application_user",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.household_invitation": {
+      "name": "household_invitation",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "household_id": {
+          "name": "household_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "issuer_user_id": {
+          "name": "issuer_user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "issue_request_key": {
+          "name": "issue_request_key",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "claimant_user_id": {
+          "name": "claimant_user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "secret_digest": {
+          "name": "secret_digest",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "state": {
+          "name": "state",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "issued_at": {
+          "name": "issued_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "expires_at": {
+          "name": "expires_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "claimed_at": {
+          "name": "claimed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "decided_at": {
+          "name": "decided_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "decided_by_user_id": {
+          "name": "decided_by_user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "household_invitation_issuer_request_uidx": {
+          "name": "household_invitation_issuer_request_uidx",
+          "columns": [
+            {
+              "expression": "issuer_user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "issue_request_key",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        },
+        "household_invitation_household_state_idx": {
+          "name": "household_invitation_household_state_idx",
+          "columns": [
+            {
+              "expression": "household_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "state",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "issued_at",
+              "isExpression": false,
+              "asc": false,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        },
+        "household_invitation_claimant_state_idx": {
+          "name": "household_invitation_claimant_state_idx",
+          "columns": [
+            {
+              "expression": "claimant_user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "state",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        }
+      },
+      "foreignKeys": {
+        "household_invitation_household_id_household_id_fk": {
+          "name": "household_invitation_household_id_household_id_fk",
+          "tableFrom": "household_invitation",
+          "columnsFrom": [
+            "household_id"
+          ],
+          "tableTo": "household",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        },
+        "household_invitation_issuer_user_id_application_user_id_fk": {
+          "name": "household_invitation_issuer_user_id_application_user_id_fk",
+          "tableFrom": "household_invitation",
+          "columnsFrom": [
+            "issuer_user_id"
+          ],
+          "tableTo": "application_user",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        },
+        "household_invitation_claimant_user_id_application_user_id_fk": {
+          "name": "household_invitation_claimant_user_id_application_user_id_fk",
+          "tableFrom": "household_invitation",
+          "columnsFrom": [
+            "claimant_user_id"
+          ],
+          "tableTo": "application_user",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        },
+        "household_invitation_decided_by_user_id_application_user_id_fk": {
+          "name": "household_invitation_decided_by_user_id_application_user_id_fk",
+          "tableFrom": "household_invitation",
+          "columnsFrom": [
+            "decided_by_user_id"
+          ],
+          "tableTo": "application_user",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "household_invitation_secret_digest_unique": {
+          "name": "household_invitation_secret_digest_unique",
+          "columns": [
+            "secret_digest"
+          ],
+          "nullsNotDistinct": false
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "household_invitation_digest_check": {
+          "name": "household_invitation_digest_check",
+          "value": "\"household_invitation\".\"secret_digest\" ~ '^[0-9a-f]{64}$'"
+        },
+        "household_invitation_state_check": {
+          "name": "household_invitation_state_check",
+          "value": "\"household_invitation\".\"state\" in ('issued', 'claimed', 'approved', 'rejected', 'revoked', 'withdrawn')"
+        },
+        "household_invitation_dates_check": {
+          "name": "household_invitation_dates_check",
+          "value": "\"household_invitation\".\"expires_at\" > \"household_invitation\".\"issued_at\" and (\"household_invitation\".\"claimed_at\" is null or \"household_invitation\".\"claimed_at\" >= \"household_invitation\".\"issued_at\") and (\"household_invitation\".\"decided_at\" is null or \"household_invitation\".\"claimed_at\" is not null)"
+        },
+        "household_invitation_lifecycle_check": {
+          "name": "household_invitation_lifecycle_check",
+          "value": "(\"household_invitation\".\"state\" = 'issued' and \"household_invitation\".\"claimant_user_id\" is null and \"household_invitation\".\"claimed_at\" is null and \"household_invitation\".\"decided_at\" is null and \"household_invitation\".\"decided_by_user_id\" is null) or (\"household_invitation\".\"state\" = 'claimed' and \"household_invitation\".\"claimant_user_id\" is not null and \"household_invitation\".\"claimed_at\" is not null and \"household_invitation\".\"decided_at\" is null and \"household_invitation\".\"decided_by_user_id\" is null) or (\"household_invitation\".\"state\" in ('approved', 'rejected') and \"household_invitation\".\"claimant_user_id\" is not null and \"household_invitation\".\"claimed_at\" is not null and \"household_invitation\".\"decided_at\" is not null and \"household_invitation\".\"decided_by_user_id\" is not null) or (\"household_invitation\".\"state\" = 'revoked' and \"household_invitation\".\"claimant_user_id\" is null and \"household_invitation\".\"claimed_at\" is null and \"household_invitation\".\"decided_at\" is null and \"household_invitation\".\"decided_by_user_id\" is null) or (\"household_invitation\".\"state\" = 'withdrawn' and \"household_invitation\".\"claimant_user_id\" is not null and \"household_invitation\".\"claimed_at\" is not null and \"household_invitation\".\"decided_at\" is null and \"household_invitation\".\"decided_by_user_id\" is null)"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.household_membership": {
+      "name": "household_membership",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "household_id": {
+          "name": "household_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "application_user_id": {
+          "name": "application_user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "ended_at": {
+          "name": "ended_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "ended_by_user_id": {
+          "name": "ended_by_user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "end_reason": {
+          "name": "end_reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "role": {
+          "name": "role",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "role_version": {
+          "name": "role_version",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 1
+        },
+        "creation_request_key": {
+          "name": "creation_request_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "is_selected": {
+          "name": "is_selected",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "household_membership_user_created_idx": {
+          "name": "household_membership_user_created_idx",
+          "columns": [
+            {
+              "expression": "application_user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": false,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        },
+        "household_membership_creation_request_uidx": {
+          "name": "household_membership_creation_request_uidx",
+          "columns": [
+            {
+              "expression": "application_user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "creation_request_key",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "with": {},
+          "method": "btree",
+          "where": "\"household_membership\".\"creation_request_key\" is not null",
+          "concurrently": false
+        },
+        "household_membership_selected_user_uidx": {
+          "name": "household_membership_selected_user_uidx",
+          "columns": [
+            {
+              "expression": "application_user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "with": {},
+          "method": "btree",
+          "where": "\"household_membership\".\"is_selected\" and \"household_membership\".\"ended_at\" is null",
+          "concurrently": false
+        },
+        "household_membership_active_household_user_uidx": {
+          "name": "household_membership_active_household_user_uidx",
+          "columns": [
+            {
+              "expression": "household_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "application_user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "with": {},
+          "method": "btree",
+          "where": "\"household_membership\".\"ended_at\" is null",
+          "concurrently": false
+        }
+      },
+      "foreignKeys": {
+        "household_membership_household_id_household_id_fk": {
+          "name": "household_membership_household_id_household_id_fk",
+          "tableFrom": "household_membership",
+          "columnsFrom": [
+            "household_id"
+          ],
+          "tableTo": "household",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        },
+        "household_membership_application_user_id_application_user_id_fk": {
+          "name": "household_membership_application_user_id_application_user_id_fk",
+          "tableFrom": "household_membership",
+          "columnsFrom": [
+            "application_user_id"
+          ],
+          "tableTo": "application_user",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        },
+        "household_membership_ended_by_user_id_application_user_id_fk": {
+          "name": "household_membership_ended_by_user_id_application_user_id_fk",
+          "tableFrom": "household_membership",
+          "columnsFrom": [
+            "ended_by_user_id"
+          ],
+          "tableTo": "application_user",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "household_membership_role_check": {
+          "name": "household_membership_role_check",
+          "value": "\"household_membership\".\"role\" in ('administrator', 'member')"
+        },
+        "household_membership_role_version_check": {
+          "name": "household_membership_role_version_check",
+          "value": "\"household_membership\".\"role_version\" > 0"
+        },
+        "household_membership_request_key_check": {
+          "name": "household_membership_request_key_check",
+          "value": "\"household_membership\".\"creation_request_key\" is null or length(\"household_membership\".\"creation_request_key\") between 1 and 128"
+        },
+        "household_membership_end_state_check": {
+          "name": "household_membership_end_state_check",
+          "value": "(\"household_membership\".\"ended_at\" is null and \"household_membership\".\"ended_by_user_id\" is null and \"household_membership\".\"end_reason\" is null) or (\"household_membership\".\"ended_at\" is not null and \"household_membership\".\"ended_by_user_id\" is not null and \"household_membership\".\"end_reason\" is not null and \"household_membership\".\"end_reason\" in ('admin-removed', 'voluntary-exit'))"
+        },
+        "household_membership_ended_not_selected_check": {
+          "name": "household_membership_ended_not_selected_check",
+          "value": "\"household_membership\".\"ended_at\" is null or not \"household_membership\".\"is_selected\""
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.household_onboarding": {
+      "name": "household_onboarding",
+      "schema": "",
+      "columns": {
+        "application_user_id": {
+          "name": "application_user_id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "household_id": {
+          "name": "household_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "request_key": {
+          "name": "request_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "household_name": {
+          "name": "household_name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "household_onboarding_application_user_id_application_user_id_fk": {
+          "name": "household_onboarding_application_user_id_application_user_id_fk",
+          "tableFrom": "household_onboarding",
+          "columnsFrom": [
+            "application_user_id"
+          ],
+          "tableTo": "application_user",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        },
+        "household_onboarding_household_id_household_id_fk": {
+          "name": "household_onboarding_household_id_household_id_fk",
+          "tableFrom": "household_onboarding",
+          "columnsFrom": [
+            "household_id"
+          ],
+          "tableTo": "household",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "household_onboarding_request_key_check": {
+          "name": "household_onboarding_request_key_check",
+          "value": "length(\"household_onboarding\".\"request_key\") between 1 and 128"
+        },
+        "household_onboarding_name_length_check": {
+          "name": "household_onboarding_name_length_check",
+          "value": "char_length(\"household_onboarding\".\"household_name\") between 1 and 80"
+        }
+      },
+      "isRLSEnabled": false
+    }
+  },
+  "enums": {},
+  "schemas": {},
+  "views": {},
+  "sequences": {},
+  "roles": {},
+  "policies": {},
+  "_meta": {
+    "columns": {},
+    "schemas": {},
+    "tables": {}
+  }
+}

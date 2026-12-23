@@ -6,7 +6,6 @@ import {
   index,
   integer,
   pgTable,
-  primaryKey,
   text,
   timestamp,
   uniqueIndex,
@@ -49,12 +48,18 @@ export const household = pgTable(
 export const householdMembership = pgTable(
   "household_membership",
   {
+    id: uuid("id").defaultRandom().primaryKey(),
     householdId: uuid("household_id")
       .notNull()
       .references(() => household.id),
     applicationUserId: uuid("application_user_id")
       .notNull()
       .references(() => applicationUser.id),
+    endedAt: timestamp("ended_at", { withTimezone: true }),
+    endedByUserId: uuid("ended_by_user_id").references(
+      () => applicationUser.id,
+    ),
+    endReason: text("end_reason"),
     role: text("role").notNull(),
     roleVersion: integer("role_version").notNull().default(1),
     creationRequestKey: text("creation_request_key"),
@@ -64,7 +69,6 @@ export const householdMembership = pgTable(
       .defaultNow(),
   },
   (table) => [
-    primaryKey({ columns: [table.householdId, table.applicationUserId] }),
     index("household_membership_user_created_idx").on(
       table.applicationUserId,
       table.createdAt.desc(),
@@ -74,7 +78,10 @@ export const householdMembership = pgTable(
       .where(sql`${table.creationRequestKey} is not null`),
     uniqueIndex("household_membership_selected_user_uidx")
       .on(table.applicationUserId)
-      .where(sql`${table.isSelected}`),
+      .where(sql`${table.isSelected} and ${table.endedAt} is null`),
+    uniqueIndex("household_membership_active_household_user_uidx")
+      .on(table.householdId, table.applicationUserId)
+      .where(sql`${table.endedAt} is null`),
     check(
       "household_membership_role_check",
       sql`${table.role} in ('administrator', 'member')`,
@@ -86,6 +93,14 @@ export const householdMembership = pgTable(
     check(
       "household_membership_request_key_check",
       sql`${table.creationRequestKey} is null or length(${table.creationRequestKey}) between 1 and 128`,
+    ),
+    check(
+      "household_membership_end_state_check",
+      sql`(${table.endedAt} is null and ${table.endedByUserId} is null and ${table.endReason} is null) or (${table.endedAt} is not null and ${table.endedByUserId} is not null and ${table.endReason} is not null and ${table.endReason} in ('admin-removed', 'voluntary-exit'))`,
+    ),
+    check(
+      "household_membership_ended_not_selected_check",
+      sql`${table.endedAt} is null or not ${table.isSelected}`,
     ),
   ],
 );

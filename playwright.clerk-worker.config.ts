@@ -70,6 +70,7 @@ export default defineConfig({
     "clerk-expiry.e2e.ts",
   ],
   timeout: 30000,
+  workers: 1,
   reporter: "list",
   outputDir: process.env.CLERK_E2E_OUTPUT_DIR ?? "test-results/clerk-worker",
   use: {

@@ -392,7 +392,10 @@ it("enforces Household invitation lifecycle, authorization, rate limit and atomi
           principalA,
           new Uuid(houseA),
         ),
-      ).toMatchObject({ ok: true, value: { changed: true } });
+      ).toMatchObject({
+        ok: true,
+        value: { changed: selectedAfterRace.rows[0]?.household_id !== houseA },
+      });
 
       await client.query(
         "insert into household_membership (household_id, application_user_id, role, is_selected) values ($1::uuid, $2::uuid, 'member', false)",

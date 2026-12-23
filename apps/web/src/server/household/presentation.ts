@@ -40,6 +40,7 @@ export type HouseholdDirectoryView =
         initials: string | null;
         role: "administrator" | "member";
         isCurrentUser: boolean;
+        active: boolean;
       }[];
       page: number;
       hasMore: boolean;
@@ -118,19 +119,22 @@ export function householdDirectoryView(
   );
   const participants = resolution.members.map((member) => {
     const profile = profilesBySubject.get(member.identitySubject.value);
-    const displayName = profile?.fullName?.trim() || "Nome indisponível";
+    const displayName = !member.active
+      ? "Conta inativa"
+      : profile?.fullName?.trim() || "Nome indisponível";
     return {
       displayName,
-      initials:
-        displayName === "Nome indisponível" ? null : initialsFor(displayName),
+      initials: member.active ? initialsFor(displayName) : null,
       role: member.membership.role,
+      active: member.active,
       isCurrentUser: member.membership.applicationUserId.equals(
         resolution.access.membership.applicationUserId,
       ),
     };
   });
   const missingProfile = participants.some(
-    (participant) => participant.displayName === "Nome indisponível",
+    (participant) =>
+      participant.active && participant.displayName === "Nome indisponível",
   );
 
   return {
@@ -159,9 +163,9 @@ export async function enrichHouseholdDirectory(
 ) {
   if (resolution.status !== "selected")
     return householdDirectoryView(resolution, [], true);
-  const subjects = resolution.members.map(
-    (member) => member.identitySubject.value,
-  );
+  const subjects = resolution.members
+    .filter((member) => member.active)
+    .map((member) => member.identitySubject.value);
   if (subjects.length === 0)
     return householdDirectoryView(resolution, [], true);
 

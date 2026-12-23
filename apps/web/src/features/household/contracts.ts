@@ -29,11 +29,13 @@ export type HouseholdMemberPresentation = {
   initials: string | null;
   role: "administrator" | "member";
   isCurrentUser: boolean;
+  active: boolean;
 };
 
 export type HouseholdMemberRoleActions = {
-  promote: HouseholdMembershipMutationAction;
-  demote: HouseholdMembershipMutationAction;
+  promote?: HouseholdMembershipMutationAction;
+  demote?: HouseholdMembershipMutationAction;
+  remove?: HouseholdMembershipMutationAction;
 }[];
 
 export type HouseholdDirectoryPresentation = {

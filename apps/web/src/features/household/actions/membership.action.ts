@@ -1,11 +1,17 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { changeHouseholdMemberRole } from "@/server/household/membership-administration";
+import { redirect } from "next/navigation";
+import {
+  changeHouseholdMemberRole,
+  leaveHousehold,
+  removeHouseholdMember,
+} from "@/server/household/membership-administration";
 import type { HouseholdMembershipActionState } from "../contracts";
 
 export async function changeHouseholdMemberRoleAction(input: {
   householdId: string;
+  membershipId: string;
   targetUserId: string;
   expectedRoleVersion: number;
   expectedActorRoleVersion: number;
@@ -53,4 +59,77 @@ export async function changeHouseholdMemberRoleAction(input: {
       ? "Papel atualizado."
       : "Este papel já está aplicado.",
   };
+}
+
+export async function removeHouseholdMemberAction(input: {
+  householdId: string;
+  membershipId: string;
+  targetUserId: string;
+  expectedTargetRoleVersion: number;
+  expectedActorRoleVersion: number;
+}): Promise<HouseholdMembershipActionState> {
+  const result = await removeHouseholdMember(input);
+  if (result.status !== "authorized")
+    return {
+      status: "error",
+      message: "Não foi possível confirmar a autorização. Atualize a página.",
+    };
+  if (!result.value.ok) {
+    if (result.value.error === "last-active-administrator")
+      return {
+        status: "conflict",
+        message: "A casa precisa manter pelo menos uma administradora ativa.",
+      };
+    if (result.value.error === "not-selected")
+      return {
+        status: "conflict",
+        message: "A casa selecionada mudou. Atualize a página.",
+      };
+    if (result.value.error === "conflict")
+      return {
+        status: "conflict",
+        message:
+          "O acesso mudou desde que a página foi aberta. Atualize a página.",
+      };
+    return {
+      status: "error",
+      message: "Não foi possível encerrar este acesso.",
+    };
+  }
+  revalidatePath("/app/household");
+  revalidatePath("/app");
+  redirect("/app/household?membershipStatus=removed");
+}
+
+export async function leaveHouseholdAction(input: {
+  householdId: string;
+  membershipId: string;
+  expectedRoleVersion: number;
+}): Promise<HouseholdMembershipActionState> {
+  const result = await leaveHousehold(input);
+  if (result.status !== "authorized")
+    return {
+      status: "error",
+      message: "Não foi possível confirmar a autorização. Atualize a página.",
+    };
+  if (!result.value.ok) {
+    if (result.value.error === "last-active-administrator")
+      return {
+        status: "conflict",
+        message: "Promova outra administradora ativa antes de sair.",
+      };
+    if (result.value.error === "not-selected")
+      return {
+        status: "conflict",
+        message: "A casa selecionada mudou. Atualize a página.",
+      };
+    return {
+      status: "conflict",
+      message:
+        "O acesso mudou desde que a página foi aberta. Atualize a página.",
+    };
+  }
+  revalidatePath("/app/household");
+  revalidatePath("/app");
+  redirect("/app/household?membershipStatus=left");
 }

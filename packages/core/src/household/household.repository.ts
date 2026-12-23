@@ -24,6 +24,7 @@ export type HouseholdRenameError =
 export type HouseholdDirectoryMember = {
   membership: HouseholdMembership;
   identitySubject: IdentitySubject;
+  active: boolean;
 };
 
 export type HouseholdDirectoryResolution =

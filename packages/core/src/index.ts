@@ -25,6 +25,9 @@ export type {
   HouseholdMembershipAdministrationError,
   HouseholdMembershipAdministrationRepository,
   HouseholdMembershipRoleChange,
+  HouseholdMembershipRemoval,
+  HouseholdMembershipExit,
+  HouseholdMembershipEndReason,
   HouseholdRole as HouseholdMembershipRole,
   ListMyHouseholdMembersError,
   InvalidHouseholdName,
@@ -38,6 +41,7 @@ export {
   SelectMyHousehold,
   Household,
   HouseholdMembership,
+  HouseholdMembershipPeriod,
   HouseholdName,
   RenameHousehold,
   ListMyHouseholdMembers,
@@ -54,6 +58,8 @@ export {
   RevokeHouseholdInvitation,
   WithdrawAdmissionRequest,
   ChangeHouseholdMemberRole,
+  RemoveHouseholdMember,
+  LeaveHousehold,
 } from "./household";
 export type {
   ApplicationUserRepository,

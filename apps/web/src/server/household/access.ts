@@ -24,10 +24,14 @@ type Database = ReturnType<typeof openDatabase>["db"];
 type HouseholdDirectoryLoadResult =
   | (Extract<HouseholdDirectoryView, { status: "selected" }> & {
       membershipActionTargets: {
+        membershipId: string;
         userId: string;
         roleVersion: number;
         actorRoleVersion: number;
+        active: boolean;
       }[];
+      viewerMembershipId: string;
+      viewerRoleVersion: number;
     })
   | Exclude<HouseholdDirectoryView, { status: "selected" }>
   | { status: "invalid-page" }
@@ -120,9 +124,13 @@ export async function loadHouseholdDirectory(
   return {
     ...view,
     membershipActionTargets: resolution.members.map((member) => ({
+      membershipId: member.membership.id.toString(),
       userId: member.membership.applicationUserId.toString(),
       roleVersion: member.membership.roleVersion,
       actorRoleVersion: resolution.access.membership.roleVersion,
+      active: member.active,
     })),
+    viewerMembershipId: resolution.access.membership.id.toString(),
+    viewerRoleVersion: resolution.access.membership.roleVersion,
   };
 }

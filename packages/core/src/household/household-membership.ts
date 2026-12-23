@@ -1,16 +1,17 @@
-import { type Uuid, ValueObject } from "@home-os/kernel";
+import { type Uuid, Entity } from "@home-os/kernel";
 
 export type HouseholdRole = "administrator" | "member";
 
 /** Authorization belongs to a household-user relationship, not the account. */
-export class HouseholdMembership extends ValueObject {
+export class HouseholdMembership extends Entity<Uuid> {
   constructor(
+    id: Uuid,
     readonly householdId: Uuid,
     readonly applicationUserId: Uuid,
     readonly role: HouseholdRole,
     readonly roleVersion = 1,
   ) {
-    super();
+    super(id);
     if (!Number.isSafeInteger(roleVersion) || roleVersion < 1)
       throw new RangeError(
         "Household membership role version must be positive",
@@ -30,6 +31,7 @@ export class HouseholdMembership extends ValueObject {
 
   toJSON(): unknown {
     return {
+      id: this.id.toString(),
       householdId: this.householdId.toString(),
       applicationUserId: this.applicationUserId.toString(),
       role: this.role,

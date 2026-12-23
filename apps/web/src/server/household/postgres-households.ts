@@ -128,13 +128,16 @@ export class PostgresHouseholdRepository
       name: string;
       role: "administrator" | "member";
       role_version: number;
+      membership_id: string;
       has_membership: boolean;
       onboarding_complete: boolean;
     }>(sql`
       select h.id::text as id, h.name, m.role, m.role_version,
+             m.id::text as membership_id,
              exists (
                select 1 from household_membership all_memberships
                where all_memberships.application_user_id = u.id
+                 and all_memberships.ended_at is null
              ) as has_membership,
              exists (
                select 1 from household_onboarding onboarding
@@ -143,6 +146,7 @@ export class PostgresHouseholdRepository
       from application_user u
       left join household_membership m
         on m.application_user_id = u.id and m.is_selected
+       and m.ended_at is null
       left join household h on h.id = m.household_id
       where u.id = ${applicationUserId.toString()}::uuid and u.active
     `);
@@ -160,6 +164,7 @@ export class PostgresHouseholdRepository
       access: {
         household,
         membership: new HouseholdMembership(
+          new Uuid(row.membership_id),
           household.id,
           applicationUserId,
           row.role,
@@ -179,12 +184,14 @@ export class PostgresHouseholdRepository
       household_name: string | null;
       role: "administrator" | "member" | null;
       role_version: number | null;
+      membership_id: string | null;
       is_selected: boolean | null;
     }>(sql`
       select account.active,
              exists (
                select 1 from public.household_membership any_membership
                 where any_membership.application_user_id = account.id
+                  and any_membership.ended_at is null
              ) as has_membership,
              exists (
                select 1 from public.household_onboarding onboarding
@@ -196,10 +203,12 @@ export class PostgresHouseholdRepository
              household.name as household_name,
              membership.role,
              membership.role_version,
+             membership.id::text as membership_id,
              membership.is_selected
         from public.application_user account
         left join public.household_membership membership
           on membership.application_user_id = account.id
+         and membership.ended_at is null
         left join public.household household
           on household.id = membership.household_id
        where account.id = ${applicationUserId.toString()}::uuid
@@ -226,6 +235,7 @@ export class PostgresHouseholdRepository
         return {
           household: new Household(householdId, name.value),
           membership: new HouseholdMembership(
+            new Uuid(row.membership_id as string),
             householdId,
             applicationUserId,
             row.role as "administrator" | "member",
@@ -329,10 +339,13 @@ export class PostgresHouseholdRepository
       household_name: string | null;
       viewer_role: "administrator" | "member" | null;
       viewer_role_version: number | null;
+      viewer_membership_id: string | null;
       member_user_id: string | null;
       member_role: "administrator" | "member" | null;
       member_role_version: number | null;
+      member_membership_id: string | null;
       identity_subject: string | null;
+      member_active: boolean | null;
     }>(sql`
       with viewer as materialized (
         select account.active,
@@ -340,6 +353,7 @@ export class PostgresHouseholdRepository
                  select 1
                    from public.household_membership any_membership
                   where any_membership.application_user_id = account.id
+                    and any_membership.ended_at is null
                ) as has_membership,
                exists (
                  select 1
@@ -349,14 +363,16 @@ export class PostgresHouseholdRepository
                selected.household_id,
                selected.role as viewer_role,
                selected.role_version as viewer_role_version,
+               selected.id::text as viewer_membership_id,
                household.name as household_name
           from public.application_user account
           left join lateral (
-            select membership.household_id, membership.role,
+            select membership.id, membership.household_id, membership.role,
                    membership.role_version
               from public.household_membership membership
              where membership.application_user_id = account.id
                and membership.is_selected
+               and membership.ended_at is null
              limit 1
           ) selected on true
           left join public.household household
@@ -366,14 +382,17 @@ export class PostgresHouseholdRepository
         select membership.application_user_id,
                membership.role,
                membership.role_version,
-               account.identity_subject
+               membership.id as membership_id,
+               account.identity_subject,
+               account.active as member_active
           from viewer
           join public.household_membership membership
             on membership.household_id = viewer.household_id
+           and membership.ended_at is null
           join public.application_user account
             on account.id = membership.application_user_id
-           and account.active
-         order by membership.application_user_id
+         where account.active or viewer.viewer_role = 'administrator'
+         order by account.active desc, membership.application_user_id
          limit ${HOUSEHOLD_DIRECTORY_PAGE_SIZE + 1}
         offset ${offset}
       )
@@ -384,10 +403,13 @@ export class PostgresHouseholdRepository
              viewer.household_name,
              viewer.viewer_role,
              viewer.viewer_role_version,
+             viewer.viewer_membership_id,
              directory_page.application_user_id::text as member_user_id,
              directory_page.role as member_role,
              directory_page.role_version as member_role_version,
-             directory_page.identity_subject
+             directory_page.membership_id::text as member_membership_id,
+             directory_page.identity_subject,
+             directory_page.member_active
         from viewer
         left join directory_page on true
     `);
@@ -407,6 +429,7 @@ export class PostgresHouseholdRepository
     const access = {
       household: new Household(householdId, householdName.value),
       membership: new HouseholdMembership(
+        new Uuid(row.viewer_membership_id as string),
         householdId,
         input.applicationUserId,
         row.viewer_role,
@@ -418,6 +441,7 @@ export class PostgresHouseholdRepository
       (member) =>
         member.member_user_id !== null &&
         member.member_role !== null &&
+        member.member_active !== null &&
         member.identity_subject !== null,
     );
     if (input.page === 1 && directoryRows.length === 0)
@@ -436,12 +460,14 @@ export class PostgresHouseholdRepository
             throw new Error("Stored application identity is invalid");
           return {
             membership: new HouseholdMembership(
+              new Uuid(member.member_membership_id as string),
               householdId,
               new Uuid(member.member_user_id as string),
               member.member_role as "administrator" | "member",
               member.member_role_version as number,
             ),
             identitySubject: identitySubject.value,
+            active: member.member_active as boolean,
           };
         }),
       page: input.page,

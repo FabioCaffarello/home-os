@@ -248,7 +248,13 @@ export class HouseholdWorkerE2eDatabase {
             `ALTER FUNCTION public.select_my_household(uuid, uuid) OWNER TO ${pg.escapeIdentifier(this.roleTarget.migrator)}`,
           );
           await roleClient.query(
-            `ALTER FUNCTION public.change_household_member_role(uuid, uuid, uuid, text, integer, integer) OWNER TO ${pg.escapeIdentifier(this.roleTarget.migrator)}`,
+            `ALTER FUNCTION public.change_household_member_role(uuid, uuid, uuid, uuid, text, integer, integer) OWNER TO ${pg.escapeIdentifier(this.roleTarget.migrator)}`,
+          );
+          await roleClient.query(
+            `ALTER FUNCTION public.remove_household_member(uuid, uuid, uuid, uuid, integer, integer, timestamptz) OWNER TO ${pg.escapeIdentifier(this.roleTarget.migrator)}`,
+          );
+          await roleClient.query(
+            `ALTER FUNCTION public.leave_household_membership(uuid, uuid, uuid, integer, timestamptz) OWNER TO ${pg.escapeIdentifier(this.roleTarget.migrator)}`,
           );
           for (const signature of [
             "issue_household_invitation(uuid, uuid, uuid, uuid, text, timestamptz)",

@@ -47,20 +47,33 @@ it("serializes Household role changes and protects the last active administrator
       const memberD = randomUUID();
       const concurrentF = randomUUID();
       const concurrentG = randomUUID();
+      const concurrentH = randomUUID();
+      const concurrentI = randomUUID();
       const houseA = randomUUID();
       const houseB = randomUUID();
       const houseC = randomUUID();
+      const houseD = randomUUID();
       await client.query(
         `insert into application_user (id, identity_subject, active) values
           ($1, 'roles-A', true), ($2, 'roles-C', true),
           ($3, 'roles-B', true), ($4, 'roles-D', true),
-          ($5, 'roles-F', true), ($6, 'roles-G', true)`,
-        [actorA, actorC, memberB, memberD, concurrentF, concurrentG],
+          ($5, 'roles-F', true), ($6, 'roles-G', true),
+          ($7, 'roles-H', true), ($8, 'roles-I', true)`,
+        [
+          actorA,
+          actorC,
+          memberB,
+          memberD,
+          concurrentF,
+          concurrentG,
+          concurrentH,
+          concurrentI,
+        ],
       );
       await client.query(
         `insert into household (id, name) values
-          ($1, 'Roles A'), ($2, 'Roles B'), ($3, 'Roles C')`,
-        [houseA, houseB, houseC],
+          ($1, 'Roles A'), ($2, 'Roles B'), ($3, 'Roles C'), ($4, 'Roles D')`,
+        [houseA, houseB, houseC, houseD],
       );
       await client.query(
         `insert into household_membership
@@ -72,7 +85,9 @@ it("serializes Household role changes and protects the last active administrator
           ($5, $2, 'member', false),
           ($5, $6, 'member', false),
           ($7, $8, 'administrator', true),
-          ($7, $9, 'administrator', true)`,
+          ($7, $9, 'administrator', true),
+          ($10, $11, 'administrator', true),
+          ($10, $12, 'administrator', true)`,
         [
           houseA,
           actorA,
@@ -83,6 +98,9 @@ it("serializes Household role changes and protects the last active administrator
           houseC,
           concurrentF,
           concurrentG,
+          houseD,
+          concurrentH,
+          concurrentI,
         ],
       );
 
@@ -92,10 +110,43 @@ it("serializes Household role changes and protects the last active administrator
       const second = new PostgresHouseholdMembershipAdministrationRepository(
         secondDatabase.db,
       );
+      const membershipIdFor = async (householdId: string, userId: string) => {
+        const result = await client.query<{ id: string }>(
+          `select id::text as id from household_membership
+            where household_id = $1::uuid and application_user_id = $2::uuid
+              and ended_at is null`,
+          [householdId, userId],
+        );
+        const id = result.rows[0]?.id;
+        if (!id) throw new Error("Expected membership fixture");
+        return new Uuid(id);
+      };
+      const memberBMembershipId = await membershipIdFor(houseA, memberB);
+      const memberDMembershipId = await membershipIdFor(houseA, memberD);
+      const actorAMembershipId = await membershipIdFor(houseA, actorA);
+      const actorCMembershipId = await membershipIdFor(houseA, actorC);
+      let actorBHouseholdMembershipId = await membershipIdFor(houseB, actorA);
+      const concurrentFMembershipId = await membershipIdFor(
+        houseC,
+        concurrentF,
+      );
+      const concurrentGMembershipId = await membershipIdFor(
+        houseC,
+        concurrentG,
+      );
+      const concurrentHMembershipId = await membershipIdFor(
+        houseD,
+        concurrentH,
+      );
+      const concurrentIMembershipId = await membershipIdFor(
+        houseD,
+        concurrentI,
+      );
       const aToAdmin = {
         actorUserId: new Uuid(actorA),
         householdId: new Uuid(houseA),
         targetUserId: new Uuid(memberB),
+        membershipId: memberBMembershipId,
         role: "administrator" as const,
         expectedRoleVersion: 1,
         expectedActorRoleVersion: 1,
@@ -121,25 +172,59 @@ it("serializes Household role changes and protects the last active administrator
       });
 
       await expect(
-        first.changeRole({
-          actorUserId: new Uuid(memberB),
+        first.removeMember({
+          actorUserId: new Uuid(actorA),
           householdId: new Uuid(houseA),
-          targetUserId: new Uuid(actorA),
-          role: "member",
-          expectedRoleVersion: 1,
+          targetUserId: new Uuid(memberB),
+          membershipId: memberBMembershipId,
+          expectedTargetRoleVersion: 3,
           expectedActorRoleVersion: 1,
+          now: new Date("2026-12-23T12:00:00.000Z"),
         }),
-      ).resolves.toEqual({ ok: false, error: "not-authorized" });
+      ).resolves.toEqual({ ok: true, value: { changed: true } });
+      await expect(
+        first.removeMember({
+          actorUserId: new Uuid(actorA),
+          householdId: new Uuid(houseA),
+          targetUserId: new Uuid(memberB),
+          membershipId: memberBMembershipId,
+          expectedTargetRoleVersion: 3,
+          expectedActorRoleVersion: 1,
+          now: new Date("2026-12-23T12:00:00.000Z"),
+        }),
+      ).resolves.toEqual({ ok: true, value: { changed: false } });
+      const removed = await client.query<{
+        ended_at: Date | null;
+        end_reason: string | null;
+        is_selected: boolean;
+      }>(
+        `select ended_at, end_reason, is_selected from household_membership
+          where id = $1::uuid`,
+        [memberBMembershipId.toString()],
+      );
+      expect(removed.rows[0]).toMatchObject({
+        end_reason: "admin-removed",
+        is_selected: false,
+      });
+      await client.query(
+        `insert into household_membership
+           (household_id, application_user_id, role, is_selected)
+         values ($1::uuid, $2::uuid, 'member', false)`,
+        [houseA, memberB],
+      );
+      const newPeriodId = await membershipIdFor(houseA, memberB);
+      expect(newPeriodId.equals(memberBMembershipId)).toBe(false);
       await expect(
         first.changeRole({
           actorUserId: new Uuid(actorA),
-          householdId: new Uuid(houseB),
-          targetUserId: new Uuid(memberD),
+          householdId: new Uuid(houseA),
+          targetUserId: new Uuid(memberB),
+          membershipId: memberBMembershipId,
           role: "administrator",
-          expectedRoleVersion: 1,
+          expectedRoleVersion: 3,
           expectedActorRoleVersion: 1,
         }),
-      ).resolves.toEqual({ ok: false, error: "not-authorized" });
+      ).resolves.toEqual({ ok: false, error: "target-not-member" });
 
       await client.query("begin");
       await client.query(
@@ -153,7 +238,159 @@ it("serializes Household role changes and protects the last active administrator
         [houseB, actorA],
       );
       await client.query("commit");
-      await expect(first.changeRole(aToAdmin)).resolves.toEqual({
+      await expect(
+        first.leaveHousehold({
+          actorUserId: new Uuid(actorA),
+          householdId: new Uuid(houseB),
+          membershipId: actorBHouseholdMembershipId,
+          expectedRoleVersion: 1,
+          now: new Date("2026-12-23T12:00:00.000Z"),
+        }),
+      ).resolves.toEqual({ ok: true, value: { changed: true } });
+      await expect(
+        first.leaveHousehold({
+          actorUserId: new Uuid(actorA),
+          householdId: new Uuid(houseB),
+          membershipId: actorBHouseholdMembershipId,
+          expectedRoleVersion: 1,
+          now: new Date("2026-12-23T12:00:00.000Z"),
+        }),
+      ).resolves.toEqual({ ok: true, value: { changed: false } });
+      const selectionAfterExit = await client.query<{ count: string }>(
+        `select count(*)::text as count from household_membership
+          where application_user_id = $1::uuid and is_selected
+            and ended_at is null`,
+        [actorA],
+      );
+      expect(selectionAfterExit.rows[0]?.count).toBe("0");
+      await client.query(
+        `insert into household_membership
+           (household_id, application_user_id, role, is_selected)
+         values ($1::uuid, $2::uuid, 'member', false)`,
+        [houseB, actorA],
+      );
+      actorBHouseholdMembershipId = await membershipIdFor(houseB, actorA);
+      await client.query(
+        `update household_membership set is_selected = true
+          where household_id = $1::uuid and application_user_id = $2::uuid
+            and ended_at is null`,
+        [houseA, actorA],
+      );
+      await expect(
+        first.removeMember({
+          actorUserId: new Uuid(actorA),
+          householdId: new Uuid(houseA),
+          targetUserId: new Uuid(actorC),
+          membershipId: actorCMembershipId,
+          expectedTargetRoleVersion: 1,
+          expectedActorRoleVersion: 1,
+          now: new Date("2026-12-23T12:00:00.000Z"),
+        }),
+      ).resolves.toEqual({ ok: true, value: { changed: true } });
+
+      const adminsBeforeLeave = await client.query<{ user_id: string }>(
+        `select membership.application_user_id::text as user_id
+           from household_membership membership
+           join application_user account on account.id = membership.application_user_id
+          where membership.household_id = $1::uuid
+            and membership.role = 'administrator'
+            and membership.ended_at is null and account.active`,
+        [houseA],
+      );
+      expect(adminsBeforeLeave.rows.map((row) => row.user_id)).toEqual([
+        actorA,
+      ]);
+      const leavePreconditions = await client.query<{
+        role: string;
+        selected: boolean;
+        active_admins: string;
+      }>(
+        `select membership.role, membership.is_selected as selected,
+                (select count(*)::text from household_membership other
+                  join application_user account on account.id = other.application_user_id
+                 where other.household_id = $2::uuid
+                   and other.role = 'administrator' and other.ended_at is null
+                   and account.active) as active_admins
+           from household_membership membership
+          where membership.id = $1::uuid`,
+        [actorAMembershipId.toString(), houseA],
+      );
+      expect(leavePreconditions.rows[0]).toEqual({
+        role: "administrator",
+        selected: true,
+        active_admins: "1",
+      });
+      await client.query("begin");
+      const leaveOutcome = await client.query<{ outcome: string }>(
+        `select public.leave_household_membership(
+           $1::uuid, $2::uuid, $3::uuid, 1,
+           '2026-12-23T12:00:00.000Z'::timestamptz
+         ) as outcome`,
+        [actorA, houseA, actorAMembershipId.toString()],
+      );
+      await client.query("rollback");
+      expect(leaveOutcome.rows[0]?.outcome).toBe("last-active-administrator");
+      await expect(
+        first.leaveHousehold({
+          actorUserId: new Uuid(actorA),
+          householdId: new Uuid(houseA),
+          membershipId: actorAMembershipId,
+          expectedRoleVersion: 1,
+          now: new Date("2026-12-23T12:00:00.000Z"),
+        }),
+      ).resolves.toEqual({
+        ok: false,
+        error: "last-active-administrator",
+      });
+
+      await expect(
+        first.changeRole({
+          actorUserId: new Uuid(memberB),
+          householdId: new Uuid(houseA),
+          targetUserId: new Uuid(actorA),
+          membershipId: actorAMembershipId,
+          role: "member",
+          expectedRoleVersion: 1,
+          expectedActorRoleVersion: 1,
+        }),
+      ).resolves.toEqual({ ok: false, error: "not-authorized" });
+      await expect(
+        first.changeRole({
+          actorUserId: new Uuid(actorA),
+          householdId: new Uuid(houseB),
+          targetUserId: new Uuid(memberD),
+          membershipId: memberDMembershipId,
+          role: "administrator",
+          expectedRoleVersion: 1,
+          expectedActorRoleVersion: 1,
+        }),
+      ).resolves.toEqual({ ok: false, error: "not-authorized" });
+
+      await client.query("begin");
+      await client.query(
+        `update household_membership set is_selected = false
+          where household_id = $1::uuid and application_user_id = $2::uuid
+            and ended_at is null`,
+        [houseA, actorA],
+      );
+      await client.query(
+        `update household_membership set is_selected = true
+          where household_id = $1::uuid and application_user_id = $2::uuid
+            and ended_at is null`,
+        [houseB, actorA],
+      );
+      await client.query("commit");
+      await expect(
+        first.changeRole({
+          actorUserId: new Uuid(actorA),
+          householdId: new Uuid(houseA),
+          targetUserId: new Uuid(memberB),
+          membershipId: newPeriodId,
+          role: "administrator",
+          expectedRoleVersion: 1,
+          expectedActorRoleVersion: 1,
+        }),
+      ).resolves.toEqual({
         ok: false,
         error: "not-selected",
       });
@@ -179,31 +416,42 @@ it("serializes Household role changes and protects the last active administrator
           actorUserId: new Uuid(actorA),
           householdId: new Uuid(houseA),
           targetUserId: new Uuid(memberD),
+          membershipId: memberDMembershipId,
           role: "administrator",
           expectedRoleVersion: 1,
           expectedActorRoleVersion: 1,
         }),
       ).resolves.toEqual({ ok: false, error: "not-authorized" });
+      await expect(
+        first.removeMember({
+          actorUserId: new Uuid(actorA),
+          householdId: new Uuid(houseA),
+          targetUserId: new Uuid(memberD),
+          membershipId: memberDMembershipId,
+          expectedTargetRoleVersion: 1,
+          expectedActorRoleVersion: 1,
+          now: new Date("2026-12-23T12:00:00.000Z"),
+        }),
+      ).resolves.toEqual({ ok: true, value: { changed: true } });
 
       await expect(
         first.changeRole({
           actorUserId: new Uuid(actorA),
           householdId: new Uuid(houseA),
           targetUserId: new Uuid(actorA),
+          membershipId: actorAMembershipId,
           role: "member",
           expectedRoleVersion: 1,
           expectedActorRoleVersion: 1,
         }),
-      ).resolves.toEqual({
-        ok: true,
-        value: { role: "member", changed: true },
-      });
+      ).resolves.toEqual({ ok: false, error: "last-active-administrator" });
 
       const concurrency = await Promise.all([
         first.changeRole({
           actorUserId: new Uuid(concurrentF),
           householdId: new Uuid(houseC),
           targetUserId: new Uuid(concurrentF),
+          membershipId: concurrentFMembershipId,
           role: "member",
           expectedRoleVersion: 1,
           expectedActorRoleVersion: 1,
@@ -212,6 +460,7 @@ it("serializes Household role changes and protects the last active administrator
           actorUserId: new Uuid(concurrentG),
           householdId: new Uuid(houseC),
           targetUserId: new Uuid(concurrentG),
+          membershipId: concurrentGMembershipId,
           role: "member",
           expectedRoleVersion: 1,
           expectedActorRoleVersion: 1,
@@ -231,6 +480,38 @@ it("serializes Household role changes and protects the last active administrator
         [houseC],
       );
       expect(remaining.rows[0]?.count).toBe("1");
+
+      const removals = await Promise.all([
+        first.removeMember({
+          actorUserId: new Uuid(concurrentH),
+          householdId: new Uuid(houseD),
+          targetUserId: new Uuid(concurrentI),
+          membershipId: concurrentIMembershipId,
+          expectedTargetRoleVersion: 1,
+          expectedActorRoleVersion: 1,
+          now: new Date("2026-12-23T12:00:00.000Z"),
+        }),
+        second.removeMember({
+          actorUserId: new Uuid(concurrentI),
+          householdId: new Uuid(houseD),
+          targetUserId: new Uuid(concurrentH),
+          membershipId: concurrentHMembershipId,
+          expectedTargetRoleVersion: 1,
+          expectedActorRoleVersion: 1,
+          now: new Date("2026-12-23T12:00:00.000Z"),
+        }),
+      ]);
+      expect(removals.filter((result) => result.ok)).toHaveLength(1);
+      const remainingAfterRemoval = await client.query<{ count: string }>(
+        `select count(*)::text as count
+           from household_membership membership
+           join application_user account on account.id = membership.application_user_id
+          where membership.household_id = $1::uuid
+            and membership.role = 'administrator'
+            and membership.ended_at is null and account.active`,
+        [houseD],
+      );
+      expect(remainingAfterRemoval.rows[0]?.count).toBe("1");
     } finally {
       await firstDatabase.close();
       await secondDatabase.close();

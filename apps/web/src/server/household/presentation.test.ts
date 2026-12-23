@@ -27,6 +27,7 @@ function selectedDirectory() {
     access: {
       household,
       membership: new HouseholdMembership(
+        new Uuid("123e4567-e89b-42d3-a456-426614174003"),
         householdId,
         viewerId,
         "administrator",
@@ -35,15 +36,23 @@ function selectedDirectory() {
     members: [
       {
         membership: new HouseholdMembership(
+          new Uuid("123e4567-e89b-42d3-a456-426614174004"),
           householdId,
           viewerId,
           "administrator",
         ),
         identitySubject: viewerSubject.value,
+        active: true,
       },
       {
-        membership: new HouseholdMembership(householdId, otherId, "member"),
+        membership: new HouseholdMembership(
+          new Uuid("123e4567-e89b-42d3-a456-426614174005"),
+          householdId,
+          otherId,
+          "member",
+        ),
         identitySubject: otherSubject.value,
+        active: true,
       },
     ],
     page: 1,
@@ -112,12 +121,14 @@ describe("household presentation mapper", () => {
           initials: "AB",
           role: "administrator",
           isCurrentUser: true,
+          active: true,
         },
         {
           displayName: "João Silva",
           initials: "JS",
           role: "member",
           isCurrentUser: false,
+          active: true,
         },
       ],
       profiles: "available",
@@ -166,6 +177,65 @@ describe("household presentation mapper", () => {
     expect(JSON.stringify(unavailable)).not.toContain(
       "user_other_private_subject",
     );
+  });
+
+  it("uses a neutral inactive fallback and does not report missing profiles", () => {
+    const resolution = selectedDirectory();
+    const activeMember = resolution.members[0];
+    const inactiveMember = resolution.members[1];
+    if (!activeMember || !inactiveMember)
+      throw new Error("Expected member fixtures");
+    const view = householdDirectoryView(
+      {
+        ...resolution,
+        members: [
+          activeMember,
+          {
+            ...inactiveMember,
+            active: false,
+          },
+        ],
+      },
+      [{ id: "user_viewer_private_subject", fullName: "Ana Beatriz" }],
+      true,
+    );
+    expect(view).toMatchObject({
+      status: "selected",
+      profiles: "available",
+      participants: [
+        { active: true, displayName: "Ana Beatriz" },
+        { active: false, displayName: "Conta inativa", initials: null },
+      ],
+    });
+  });
+
+  it("does not request profile data for inactive accounts", async () => {
+    const resolution = selectedDirectory();
+    const activeMember = resolution.members[0];
+    const inactiveMember = resolution.members[1];
+    if (!activeMember || !inactiveMember)
+      throw new Error("Expected member fixtures");
+    const inactive = {
+      ...inactiveMember,
+      active: false,
+    };
+    const members = [activeMember, inactive];
+    const result = await enrichHouseholdDirectory(
+      { ...resolution, members },
+      async (subjects) => {
+        expect(subjects).toEqual(["user_viewer_private_subject"]);
+        const subject = subjects[0];
+        if (!subject) throw new Error("Expected active member subject");
+        return [{ id: subject, fullName: "Ana Beatriz" }];
+      },
+    );
+    expect(result).toMatchObject({
+      status: "selected",
+      participants: [
+        { displayName: "Ana Beatriz" },
+        { displayName: "Conta inativa" },
+      ],
+    });
   });
 
   it("performs one authorized batch lookup and degrades safely on provider failure", async () => {

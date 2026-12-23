@@ -1,6 +1,10 @@
 import "server-only";
 
 import { renameHouseholdAction } from "./actions/rename-household.action";
+import {
+  leaveHouseholdAction,
+  removeHouseholdMemberAction,
+} from "./actions/membership.action";
 export { selectHouseholdAction } from "./actions/context.action";
 import {
   claimInvitationAction,
@@ -67,6 +71,7 @@ export function bindWithdrawAdmissionAction(
 /** Actor identity comes from authenticated server composition; target data stays in the bound closure. */
 export function bindChangeHouseholdMemberRoleAction(input: {
   householdId: string;
+  membershipId: string;
   targetUserId: string;
   expectedRoleVersion: number;
   expectedActorRoleVersion: number;
@@ -79,6 +84,32 @@ export function bindChangeHouseholdMemberRoleAction(input: {
       "./actions/membership.action"
     );
     return changeHouseholdMemberRoleAction(input);
+  };
+}
+
+export function bindRemoveHouseholdMemberAction(input: {
+  householdId: string;
+  membershipId: string;
+  targetUserId: string;
+  expectedTargetRoleVersion: number;
+  expectedActorRoleVersion: number;
+}): HouseholdMembershipMutationAction {
+  return async function removeTarget(previous, _formData) {
+    "use server";
+    void previous;
+    return removeHouseholdMemberAction(input);
+  };
+}
+
+export function bindLeaveHouseholdAction(input: {
+  householdId: string;
+  membershipId: string;
+  expectedRoleVersion: number;
+}): HouseholdMembershipMutationAction {
+  return async function leaveTarget(previous, _formData) {
+    "use server";
+    void previous;
+    return leaveHouseholdAction(input);
   };
 }
 

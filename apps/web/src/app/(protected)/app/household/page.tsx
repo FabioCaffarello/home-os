@@ -24,6 +24,8 @@ import {
   bindWithdrawAdmissionAction,
   bindRenameHouseholdAction,
   bindChangeHouseholdMemberRoleAction,
+  bindRemoveHouseholdMemberAction,
+  bindLeaveHouseholdAction,
   claimInvitationAction,
   createHouseholdAction,
   loadHouseholdInvitations,
@@ -79,7 +81,10 @@ function selectedPage(value: string | string[] | undefined): number {
 export default async function HouseholdPage({
   searchParams,
 }: {
-  searchParams: Promise<{ membersPage?: string | string[] }>;
+  searchParams: Promise<{
+    membersPage?: string | string[];
+    membershipStatus?: string | string[];
+  }>;
 }) {
   const params = await searchParams;
   const result = await loadHouseholdDirectory(selectedPage(params.membersPage));
@@ -102,6 +107,14 @@ export default async function HouseholdPage({
   return (
     <section className="max-w-3xl">
       <PageHeader eyebrow="Casa" title="Sua casa" />
+      {params.membershipStatus === "left" ||
+      params.membershipStatus === "removed" ? (
+        <Alert className="mt-5" role="status">
+          {params.membershipStatus === "left"
+            ? "Você saiu desta casa. Se tiver outro acesso, escolha a casa no seletor."
+            : "O acesso à casa foi encerrado."}
+        </Alert>
+      ) : null}
       {result.status === "selected" ? (
         <div className="mt-7">
           <HouseholdOverview
@@ -121,23 +134,49 @@ export default async function HouseholdPage({
             </p>
           )}
           <HouseholdMemberList
+            leaveAction={
+              result.status === "selected"
+                ? bindLeaveHouseholdAction({
+                    householdId: result.household.id,
+                    membershipId: result.viewerMembershipId,
+                    expectedRoleVersion: result.viewerRoleVersion,
+                  })
+                : undefined
+            }
             roleActions={
               result.household.role === "administrator"
-                ? result.membershipActionTargets.map((target) => ({
-                    promote: bindChangeHouseholdMemberRoleAction({
-                      householdId: result.household.id,
-                      targetUserId: target.userId,
-                      expectedRoleVersion: target.roleVersion,
-                      expectedActorRoleVersion: target.actorRoleVersion,
-                      role: "administrator",
-                    }),
-                    demote: bindChangeHouseholdMemberRoleAction({
-                      householdId: result.household.id,
-                      targetUserId: target.userId,
-                      expectedRoleVersion: target.roleVersion,
-                      expectedActorRoleVersion: target.actorRoleVersion,
-                      role: "member",
-                    }),
+                ? result.membershipActionTargets.map((target, index) => ({
+                    ...(target.active
+                      ? {
+                          promote: bindChangeHouseholdMemberRoleAction({
+                            householdId: result.household.id,
+                            membershipId: target.membershipId,
+                            targetUserId: target.userId,
+                            expectedRoleVersion: target.roleVersion,
+                            expectedActorRoleVersion: target.actorRoleVersion,
+                            role: "administrator" as const,
+                          }),
+                          demote: bindChangeHouseholdMemberRoleAction({
+                            householdId: result.household.id,
+                            membershipId: target.membershipId,
+                            targetUserId: target.userId,
+                            expectedRoleVersion: target.roleVersion,
+                            expectedActorRoleVersion: target.actorRoleVersion,
+                            role: "member" as const,
+                          }),
+                        }
+                      : {}),
+                    ...(!result.participants[index]?.isCurrentUser
+                      ? {
+                          remove: bindRemoveHouseholdMemberAction({
+                            householdId: result.household.id,
+                            membershipId: target.membershipId,
+                            targetUserId: target.userId,
+                            expectedTargetRoleVersion: target.roleVersion,
+                            expectedActorRoleVersion: target.actorRoleVersion,
+                          }),
+                        }
+                      : {}),
                   }))
                 : undefined
             }

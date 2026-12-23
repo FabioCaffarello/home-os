@@ -173,7 +173,8 @@ it("provisions isolated least-privilege roles used by the migration runner", asy
                      'revoke_household_invitation', 'claim_household_invitation',
                      'get_my_admission_requests', 'withdraw_admission_request',
                      'decide_household_admission', 'select_my_household',
-                     'change_household_member_role'
+                     'change_household_member_role', 'remove_household_member',
+                     'leave_household_membership'
                    ])) as runtime_admission_functions,
                 (select bool_and(p.prosecdef and p.proconfig = array['search_path=pg_catalog, pg_temp'])
                    from pg_proc p where p.proname = any(array[
@@ -181,7 +182,8 @@ it("provisions isolated least-privilege roles used by the migration runner", asy
                      'revoke_household_invitation', 'claim_household_invitation',
                      'get_my_admission_requests', 'withdraw_admission_request',
                      'decide_household_admission', 'select_my_household',
-                     'change_household_member_role'
+                     'change_household_member_role', 'remove_household_member',
+                     'leave_household_membership'
                    ])) as hardened_admission_functions,
                 (select bool_or(acl.grantee = 0 and acl.privilege_type = 'EXECUTE')
                    from pg_proc p
@@ -191,7 +193,8 @@ it("provisions isolated least-privilege roles used by the migration runner", asy
                     'revoke_household_invitation', 'claim_household_invitation',
                     'get_my_admission_requests', 'withdraw_admission_request',
                     'decide_household_admission', 'select_my_household',
-                    'change_household_member_role'
+                    'change_household_member_role', 'remove_household_member',
+                    'leave_household_membership'
                   ])) as public_admission_execute,
                 has_table_privilege($1, 'public.household_invitation', 'SELECT') as runtime_invitation_read,
                 has_table_privilege($1, 'public.household_invitation', 'INSERT') as runtime_invitation_insert,
