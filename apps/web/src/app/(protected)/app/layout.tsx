@@ -2,12 +2,29 @@ import { ClerkProvider } from "@clerk/nextjs";
 import Link from "next/link";
 import { AppNavigation } from "@/components/layout/app-navigation";
 import { SignOutControl } from "@/features/identity";
+import { HouseholdContextSwitcher } from "@/features/household";
+import { selectHouseholdAction } from "@/features/household/server";
+import { loadMyHouseholds } from "@/server/household/context";
 
-export default function ProtectedLayout({
+export default async function ProtectedLayout({
   children,
 }: {
   children: React.ReactNode;
 }) {
+  const context = await loadMyHouseholds();
+  const switcher =
+    context.status === "authorized" && context.value.status === "available" ? (
+      <HouseholdContextSwitcher
+        action={selectHouseholdAction}
+        households={context.value.households.map((item) => ({
+          id: item.household.id.toString(),
+          name: item.household.name.value,
+          role: item.membership.role,
+          selected: item.selected,
+        }))}
+      />
+    ) : null;
+
   if (
     !process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY ||
     !process.env.CLERK_SECRET_KEY
@@ -33,6 +50,7 @@ export default function ProtectedLayout({
               Home OS
             </Link>
             <AppNavigation />
+            {switcher}
             <SignOutControl />
           </div>
         </header>

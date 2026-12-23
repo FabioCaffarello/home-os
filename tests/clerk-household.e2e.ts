@@ -219,14 +219,24 @@ async function updateAccountFixture(
             "update application_user set active = $2 where identity_subject = $1",
             [subject, value],
           )
-        : await client.query(
-            "update household_membership membership " +
-              "set is_selected = $2 " +
-              "from application_user account " +
-              "where account.id = membership.application_user_id " +
-              "and account.identity_subject = $1",
-            [subject, value],
-          );
+        : value
+          ? await client.query(
+              "update household_membership membership " +
+                "set is_selected = true " +
+                "from application_user account, household target " +
+                "where account.id = membership.application_user_id " +
+                "and target.id = membership.household_id " +
+                "and account.identity_subject = $1 and target.name = $2",
+              [subject, renamedHouseholdName()],
+            )
+          : await client.query(
+              "update household_membership membership " +
+                "set is_selected = false " +
+                "from application_user account " +
+                "where account.id = membership.application_user_id " +
+                "and account.identity_subject = $1 and membership.is_selected",
+              [subject],
+            );
     if (result.rowCount !== 1)
       throw new Error("Expected one isolated account fixture row");
   } catch (error) {
@@ -349,10 +359,8 @@ test("an approved first-time account creates and reloads its Household", async (
   const directory = page.getByRole("region", { name: "Participantes" });
   await expect(directory.getByRole("listitem")).toHaveCount(1);
   await expect(directory.getByText("Você")).toBeVisible();
-  const householdId = await findHouseholdId(name);
   const localAccountId = await findApplicationUserId(accountA.subject);
   const serializedPage = await page.content();
-  expect(serializedPage).not.toContain(householdId);
   expect(serializedPage).not.toContain(localAccountId);
   expect(await page.locator("body").innerText()).not.toContain(
     accountA.subject,
@@ -531,7 +539,6 @@ test("an invitation is claimed once, decided by an active admin and selects the 
   await expect(
     page.getByRole("region", { name: "Participantes" }).getByRole("listitem"),
   ).toHaveCount(2);
-  const householdId = await findHouseholdId(household);
   await signOut(page);
 
   await signIn(page, accountB);
@@ -540,10 +547,15 @@ test("an invitation is claimed once, decided by an active admin and selects the 
     timeout: 15000,
   });
   await expect(page.getByText("Membro", { exact: true })).toHaveCount(2);
-  expect(await page.content()).not.toContain(householdId);
   await expect(
     page.getByRole("heading", { name: "Entrar com um convite" }),
-  ).toHaveCount(0);
+  ).toBeVisible();
+  await expect(
+    page.getByText(
+      "Seu ingresso foi aprovado. A casa está disponível no seletor de contexto no topo da página.",
+      { exact: true },
+    ),
+  ).toBeVisible();
   expect(errors).toEqual([]);
   await signOut(page);
 });
@@ -663,7 +675,6 @@ test("a separately authorized member sees the shared Household", async ({
   await expect(directory.getByText("Você")).toBeVisible();
   const memberAccountId = await findApplicationUserId(accountB.subject);
   const serializedPage = await page.content();
-  expect(serializedPage).not.toContain(householdId);
   expect(serializedPage).not.toContain(memberAccountId);
   expect(await page.locator("body").innerText()).not.toContain(
     accountB.subject,
@@ -687,8 +698,9 @@ test("a separately authorized member sees the shared Household", async ({
 
 test("a different account sees only its own selected Household", async ({
   page,
-}) => {
-  test.setTimeout(90_000);
+  browser,
+}, testInfo) => {
+  test.setTimeout(180_000);
   const third = account("C");
   test.skip(
     !configured(third),
@@ -700,6 +712,7 @@ test("a different account sees only its own selected Household", async ({
   const accountA = first as AuthenticatedAccount;
 
   const otherName = householdName("C");
+  const originalHouseholdId = await findHouseholdId(renamedHouseholdName());
   await signIn(page, accountC);
   await page.goto("/app/household", { timeout: 10000 });
   await expect(
@@ -712,19 +725,137 @@ test("a different account sees only its own selected Household", async ({
   const otherDirectory = page.getByRole("region", { name: "Participantes" });
   await expect(otherDirectory.getByRole("listitem")).toHaveCount(1);
   await expect(otherDirectory.getByText("Você")).toBeVisible();
+
+  const issue = page.getByRole("button", { name: "Gerar convite" });
+  await issue.focus();
+  await page.keyboard.press("Enter");
+  const codeBlock = page
+    .locator("code")
+    .filter({ hasText: /^HHI-[0-9a-f]{64}$/u });
+  await expect(codeBlock).toBeVisible({ timeout: 15000 });
+  const invitationCode = await codeBlock.innerText();
   await signOut(page);
 
   await signIn(page, accountA);
-  await page.goto(`/app/household?householdId=${otherHouseholdId}`, {
-    timeout: 10000,
+  await page.goto("/app/household", { timeout: 10000 });
+  const initialSelector = page.getByRole("combobox", {
+    name: "Casa selecionada",
   });
+  await initialSelector.selectOption(originalHouseholdId);
+  await page.getByRole("button", { name: "Usar casa" }).click();
+  await expect(
+    page.getByText(/^(?:Casa selecionada\.|Esta casa já está selecionada\.)$/u),
+  ).toBeVisible({ timeout: 15000 });
+  await page
+    .getByRole("textbox", { name: "Código do convite" })
+    .fill(invitationCode);
+  await page.getByRole("button", { name: "Solicitar ingresso" }).click();
+  await expect(page.getByText(/^Solicitação enviada\./u)).toBeVisible({
+    timeout: 15000,
+  });
+  await signOut(page);
+
+  await signIn(page, accountC);
+  await page.goto("/app/household", { timeout: 10000 });
+  const approve = page.getByRole("button", { name: "Aprovar ingresso" });
+  await expect(approve).toBeVisible({ timeout: 15000 });
+  await approve.click();
+  await expect(
+    page.getByText("Ingresso aprovado.", { exact: true }),
+  ).toBeVisible({ timeout: 15000 });
+  await signOut(page);
+
+  await signIn(page, accountA);
+  await page.goto("/app/household", { timeout: 10000 });
   await expect(
     page.getByText(renamedHouseholdName(), { exact: true }),
   ).toBeVisible();
   await expect(page.getByText(otherName, { exact: true })).toHaveCount(0);
+  const selector = page.getByRole("combobox", { name: "Casa selecionada" });
+  await expect(selector).toContainText(`${otherName} · Membro`);
+  await expect(selector).toContainText(
+    `${renamedHouseholdName()} · Admin · Atual`,
+  );
+
+  const staleContext = await browser.newContext();
+  const stalePage = await staleContext.newPage();
+  stalePage.setDefaultTimeout(15000);
+  await signIn(stalePage, accountA);
+  await stalePage.goto("/app/household", { timeout: 10000 });
+  await stalePage.getByRole("button", { name: "Editar nome" }).click();
+  await stalePage
+    .getByRole("textbox", { name: "Novo nome da casa" })
+    .fill(`Nome stale ${runId()}`);
+
+  await selector.selectOption(otherHouseholdId);
+  const useHousehold = page.getByRole("button", { name: "Usar casa" });
+  await useHousehold.focus();
+  await page.keyboard.press("Enter");
+  await expect(
+    page.getByText("Casa selecionada.", { exact: true }),
+  ).toBeVisible({ timeout: 15000 });
+  await expect(page.getByText(otherName, { exact: true })).toBeVisible({
+    timeout: 15000,
+  });
   await expect(
     page.getByRole("region", { name: "Participantes" }).getByRole("listitem"),
   ).toHaveCount(2);
+  await expect(page.getByRole("button", { name: "Editar nome" })).toHaveCount(
+    0,
+  );
+  await expect(page.getByRole("button", { name: "Gerar convite" })).toHaveCount(
+    0,
+  );
+  await expect(
+    page.getByRole("heading", { name: renamedHouseholdName(), exact: true }),
+  ).toHaveCount(0);
+  await stalePage.getByRole("button", { name: "Salvar nome" }).click();
+  await expect(
+    stalePage.getByText("A casa selecionada mudou.", { exact: false }),
+  ).toBeVisible({ timeout: 15000 });
+  await expect(
+    page.getByRole("heading", { name: otherName, exact: true }),
+  ).toBeVisible();
+  await expect(page.getByRole("button", { name: "Editar nome" })).toHaveCount(
+    0,
+  );
+  await staleContext.close();
+
+  await selector.selectOption(otherHouseholdId);
+  await page.getByRole("button", { name: "Usar casa" }).click();
+  await expect(
+    page.getByText("Esta casa já está selecionada.", { exact: true }),
+  ).toBeVisible({ timeout: 15000 });
+  await selector.selectOption(originalHouseholdId);
+  await page.getByRole("button", { name: "Usar casa" }).click();
+  await expect(
+    page.getByText(renamedHouseholdName(), { exact: true }),
+  ).toBeVisible({ timeout: 15000 });
+  await expect(page.getByRole("button", { name: "Editar nome" })).toBeVisible();
+  await captureProductWidths(page, testInfo, "household-context-switcher");
+  const accessibility = await new AxeBuilder({ page })
+    .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
+    .analyze();
+  expect(accessibility.violations).toEqual([]);
+
+  await signOut(page);
+  const second = account("B");
+  test.skip(
+    !configured(second),
+    "Account B is required to check membership isolation",
+  );
+  provisionMember(
+    (second as AuthenticatedAccount).subject,
+    originalHouseholdId,
+  );
+  await signIn(page, second as AuthenticatedAccount);
+  await page.goto("/app/household", { timeout: 10000 });
+  await expect(
+    page
+      .getByRole("combobox", { name: "Casa selecionada" })
+      .getByRole("option", { name: new RegExp(otherName) }),
+  ).toHaveCount(0);
+  expect(await page.locator("body").innerText()).not.toContain(otherName);
   await signOut(page);
 });
 

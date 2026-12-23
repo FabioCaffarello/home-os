@@ -303,7 +303,8 @@ BEGIN
   END IF;
 
   FOREACH household_function IN ARRAY ARRAY[
-    'public.issue_household_invitation(uuid,uuid,uuid,text,timestamptz)',
+    'public.issue_household_invitation(uuid,uuid,uuid,uuid,text,timestamptz)',
+    'public.select_my_household(uuid,uuid)',
     'public.list_household_invitations(uuid,timestamptz)',
     'public.revoke_household_invitation(uuid,uuid,timestamptz)',
     'public.claim_household_invitation(uuid,text,timestamptz)',

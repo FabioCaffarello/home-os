@@ -244,8 +244,11 @@ export class HouseholdWorkerE2eDatabase {
           await roleClient.query(
             `ALTER FUNCTION public.rename_selected_household(uuid, uuid, text, text) OWNER TO ${pg.escapeIdentifier(this.roleTarget.migrator)}`,
           );
+          await roleClient.query(
+            `ALTER FUNCTION public.select_my_household(uuid, uuid) OWNER TO ${pg.escapeIdentifier(this.roleTarget.migrator)}`,
+          );
           for (const signature of [
-            "issue_household_invitation(uuid, uuid, uuid, text, timestamptz)",
+            "issue_household_invitation(uuid, uuid, uuid, uuid, text, timestamptz)",
             "list_household_invitations(uuid, timestamptz)",
             "revoke_household_invitation(uuid, uuid, timestamptz)",
             "claim_household_invitation(uuid, text, timestamptz)",

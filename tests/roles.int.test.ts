@@ -172,14 +172,14 @@ it("provisions isolated least-privilege roles used by the migration runner", asy
                      'issue_household_invitation', 'list_household_invitations',
                      'revoke_household_invitation', 'claim_household_invitation',
                      'get_my_admission_requests', 'withdraw_admission_request',
-                     'decide_household_admission'
+                     'decide_household_admission', 'select_my_household'
                    ])) as runtime_admission_functions,
                 (select bool_and(p.prosecdef and p.proconfig = array['search_path=pg_catalog, pg_temp'])
                    from pg_proc p where p.proname = any(array[
                      'issue_household_invitation', 'list_household_invitations',
                      'revoke_household_invitation', 'claim_household_invitation',
                      'get_my_admission_requests', 'withdraw_admission_request',
-                     'decide_household_admission'
+                     'decide_household_admission', 'select_my_household'
                    ])) as hardened_admission_functions,
                 (select bool_or(acl.grantee = 0 and acl.privilege_type = 'EXECUTE')
                    from pg_proc p
@@ -188,7 +188,7 @@ it("provisions isolated least-privilege roles used by the migration runner", asy
                     'issue_household_invitation', 'list_household_invitations',
                     'revoke_household_invitation', 'claim_household_invitation',
                     'get_my_admission_requests', 'withdraw_admission_request',
-                    'decide_household_admission'
+                    'decide_household_admission', 'select_my_household'
                   ])) as public_admission_execute,
                 has_table_privilege($1, 'public.household_invitation', 'SELECT') as runtime_invitation_read,
                 has_table_privilege($1, 'public.household_invitation', 'INSERT') as runtime_invitation_insert,
@@ -362,6 +362,46 @@ it("provisions isolated least-privilege roles used by the migration runner", asy
             },
           ],
         });
+        await runtimeClient.query(
+          "insert into public.household (id, name) values ('123e4567-e89b-42d3-a456-426614174002', 'Second role test household')",
+        );
+        await runtimeClient.query(
+          "insert into public.household_membership (household_id, application_user_id, role, is_selected) values ('123e4567-e89b-42d3-a456-426614174002', '123e4567-e89b-42d3-a456-426614174000', 'administrator', false)",
+        );
+        await expect(
+          runtimeClient.query(
+            "select * from public.select_my_household('123e4567-e89b-42d3-a456-426614174000', '123e4567-e89b-42d3-a456-426614174002')",
+          ),
+        ).resolves.toMatchObject({
+          rows: [
+            {
+              outcome: "selected",
+              household_id: "123e4567-e89b-42d3-a456-426614174002",
+            },
+          ],
+        });
+        await expect(
+          runtimeClient.query(
+            `select * from public.rename_selected_household(
+              '123e4567-e89b-42d3-a456-426614174000',
+              '123e4567-e89b-42d3-a456-426614174001',
+              'Renamed role test household',
+              'A stale form must not rename this household'
+            )`,
+          ),
+        ).resolves.toMatchObject({ rows: [{ outcome: "not-selected" }] });
+        await expect(
+          runtimeClient.query(
+            "select name from public.household where id = '123e4567-e89b-42d3-a456-426614174001'",
+          ),
+        ).resolves.toMatchObject({
+          rows: [{ name: "Renamed role test household" }],
+        });
+        await expect(
+          runtimeClient.query(
+            "select * from public.select_my_household('123e4567-e89b-42d3-a456-426614174000', '123e4567-e89b-42d3-a456-426614174001')",
+          ),
+        ).resolves.toMatchObject({ rows: [{ outcome: "selected" }] });
         await expect(
           runtimeClient.query(
             "select household_name from public.household_onboarding where application_user_id = '123e4567-e89b-42d3-a456-426614174000'",

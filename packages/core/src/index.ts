@@ -1,4 +1,9 @@
 export type {
+  HouseholdContextRepository,
+  HouseholdMembershipContext,
+  HouseholdSelectionError,
+  HouseholdSelectionResult,
+  MyHouseholdsResolution,
   CreateHouseholdError,
   HouseholdAccess,
   HouseholdResolution,
@@ -25,6 +30,8 @@ export type {
 export {
   CreateHousehold,
   GetMyHousehold,
+  ListMyHouseholds,
+  SelectMyHousehold,
   Household,
   HouseholdMembership,
   HouseholdName,

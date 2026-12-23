@@ -1,4 +1,7 @@
-import type { HouseholdRepository } from "@home-os/core";
+import type {
+  HouseholdContextRepository,
+  HouseholdRepository,
+} from "@home-os/core";
 import {
   HOUSEHOLD_DIRECTORY_PAGE_SIZE,
   Household,
@@ -17,7 +20,9 @@ class CreationRequestConflict extends Error {}
 class AccountInactive extends Error {}
 
 /** PostgreSQL adapter for membership-scoped Household reads and creation. */
-export class PostgresHouseholdRepository implements HouseholdRepository {
+export class PostgresHouseholdRepository
+  implements HouseholdRepository, HouseholdContextRepository
+{
   constructor(private readonly database: Database) {}
 
   async createWithInitialAdministrator(input: {
@@ -158,6 +163,107 @@ export class PostgresHouseholdRepository implements HouseholdRepository {
           applicationUserId,
           row.role,
         ),
+      },
+    };
+  }
+
+  async listMyHouseholds(applicationUserId: Uuid) {
+    const result = await this.database.execute<{
+      active: boolean;
+      has_membership: boolean;
+      onboarding_complete: boolean;
+      selected_count: string;
+      household_id: string | null;
+      household_name: string | null;
+      role: "administrator" | "member" | null;
+      is_selected: boolean | null;
+    }>(sql`
+      select account.active,
+             exists (
+               select 1 from public.household_membership any_membership
+                where any_membership.application_user_id = account.id
+             ) as has_membership,
+             exists (
+               select 1 from public.household_onboarding onboarding
+                where onboarding.application_user_id = account.id
+             ) as onboarding_complete,
+             count(membership.household_id) filter (where membership.is_selected)
+               over ()::text as selected_count,
+             household.id::text as household_id,
+             household.name as household_name,
+             membership.role,
+             membership.is_selected
+        from public.application_user account
+        left join public.household_membership membership
+          on membership.application_user_id = account.id
+        left join public.household household
+          on household.id = membership.household_id
+       where account.id = ${applicationUserId.toString()}::uuid
+       order by membership.created_at, membership.household_id
+    `);
+    const first = result.rows[0];
+    if (!first?.active) return { status: "account-inactive" as const };
+    const memberships = result.rows.filter(
+      (row) => row.household_id !== null && row.household_name !== null,
+    );
+    if (memberships.length === 0) {
+      return !first.has_membership && !first.onboarding_complete
+        ? { status: "onboarding" as const }
+        : { status: "selection-unavailable" as const };
+    }
+    if (Number(first.selected_count) > 1)
+      return { status: "selection-unavailable" as const };
+    return {
+      status: "available" as const,
+      households: memberships.map((row) => {
+        const name = HouseholdName.parse(row.household_name as string);
+        if (!name.ok) throw new Error("Stored household name is invalid");
+        const householdId = new Uuid(row.household_id as string);
+        return {
+          household: new Household(householdId, name.value),
+          membership: new HouseholdMembership(
+            householdId,
+            applicationUserId,
+            row.role as "administrator" | "member",
+          ),
+          selected: row.is_selected === true,
+        };
+      }),
+    };
+  }
+
+  async selectMyHousehold(input: {
+    applicationUserId: Uuid;
+    householdId: Uuid;
+  }) {
+    const rows = await this.database.execute<{
+      outcome: string;
+      household_id: string | null;
+    }>(sql`
+      select outcome, household_id::text as household_id
+        from public.select_my_household(
+          ${input.applicationUserId.toString()}::uuid,
+          ${input.householdId.toString()}::uuid
+        )
+    `);
+    const row = rows.rows[0];
+    if (!row) throw new Error("Household selection returned no outcome");
+    if (row.outcome === "account-inactive")
+      return { ok: false as const, error: "account-inactive" as const };
+    if (row.outcome === "not-member")
+      return { ok: false as const, error: "not-member" as const };
+    if (row.outcome === "conflict")
+      return { ok: false as const, error: "conflict" as const };
+    if (
+      (row.outcome !== "selected" && row.outcome !== "unchanged") ||
+      row.household_id !== input.householdId.toString()
+    )
+      throw new Error("Household selection returned an invalid outcome");
+    return {
+      ok: true as const,
+      value: {
+        householdId: input.householdId,
+        changed: row.outcome === "selected",
       },
     };
   }

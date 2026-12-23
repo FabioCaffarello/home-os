@@ -79,37 +79,10 @@ export async function provisionHouseholdMember(
       return "already-member";
     }
 
-    const hasSelection = await client.query(
-      `select 1 from household_membership
-       where application_user_id = $1::uuid and is_selected
-       limit 1`,
-      [applicationUserId],
-    );
-    if (!hasSelection.rows[0]) {
-      await client.query(
-        `update household_membership
-         set is_selected = true
-         where (household_id, application_user_id) = (
-           select household_id, application_user_id
-           from household_membership
-           where application_user_id = $1::uuid
-           order by created_at asc, household_id asc
-           limit 1
-         )`,
-        [applicationUserId],
-      );
-    }
-
     await client.query(
       `insert into household_membership (
          household_id, application_user_id, role, creation_request_key, is_selected
-       ) values (
-         $1::uuid, $2::uuid, $3, null,
-         not exists (
-           select 1 from household_membership
-           where application_user_id = $2::uuid and is_selected
-         )
-       )`,
+       ) values ($1::uuid, $2::uuid, $3, null, false)`,
       [input.householdId, applicationUserId, input.role],
     );
     await client.query("commit");

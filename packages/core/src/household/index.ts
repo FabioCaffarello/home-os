@@ -1,6 +1,10 @@
 export type { CreateHouseholdError } from "./create-household";
 export { CreateHousehold } from "./create-household";
 export { GetMyHousehold } from "./get-my-household";
+export {
+  ListMyHouseholds,
+  SelectMyHousehold,
+} from "./manage-household-context";
 export type {
   RenameHouseholdError,
   RenameHouseholdResult,
@@ -10,6 +14,13 @@ export type {
   HouseholdDirectoryMember,
   HouseholdDirectoryResolution,
 } from "./household.repository";
+export type {
+  HouseholdContextRepository,
+  HouseholdMembershipContext,
+  HouseholdSelectionError,
+  HouseholdSelectionResult,
+  MyHouseholdsResolution,
+} from "./household-context.repository";
 export { HOUSEHOLD_DIRECTORY_PAGE_SIZE } from "./household.repository";
 export type { ListMyHouseholdMembersError } from "./list-my-household-members";
 export { ListMyHouseholdMembers } from "./list-my-household-members";

@@ -10,6 +10,7 @@ export type InvitationAdmissionError =
   | "account-inactive"
   | "not-authorized"
   | "not-eligible"
+  | "selection-conflict"
   | "conflict"
   | "expired"
   | "already-claimed"
@@ -30,6 +31,7 @@ export type AdmissionRequestStatus = {
 export type HouseholdInvitationRepository = {
   issueForSelectedHousehold(input: {
     applicationUserId: Uuid;
+    householdId: Uuid;
     id: Uuid;
     requestKey: Uuid;
     secretDigest: string;
@@ -59,7 +61,10 @@ export type HouseholdInvitationRepository = {
     secretDigest: string;
     now: Date;
   }): Promise<
-    Result<HouseholdInvitation, "unavailable" | "rate-limited" | "not-eligible">
+    Result<
+      HouseholdInvitation,
+      "unavailable" | "rate-limited" | "not-eligible" | "selection-conflict"
+    >
   >;
   listMyAdmissionRequests(input: {
     applicationUserId: Uuid;

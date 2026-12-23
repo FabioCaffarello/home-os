@@ -19,12 +19,12 @@ import {
 } from "@/features/household";
 import {
   bindDecisionInvitationAction,
+  bindIssueInvitationAction,
   bindRevokeInvitationAction,
   bindWithdrawAdmissionAction,
   bindRenameHouseholdAction,
   claimInvitationAction,
   createHouseholdAction,
-  issueInvitationAction,
   loadHouseholdInvitations,
   loadMyAdmissionRequests,
 } from "@/features/household/server";
@@ -88,10 +88,7 @@ export default async function HouseholdPage({
   if (result.status === "forbidden") return <Denied />;
   if (result.status === "unavailable") return <Unavailable />;
 
-  const admission =
-    result.status === "onboarding" || result.status === "selection-unavailable"
-      ? await loadMyAdmissionRequests()
-      : null;
+  const admission = await loadMyAdmissionRequests();
   const ownRequest =
     admission?.status === "authorized" && admission.value.ok
       ? admission.value.value
@@ -134,6 +131,18 @@ export default async function HouseholdPage({
               profiles: result.profiles,
             }}
           />
+          <AdmissionRequestPanel
+            requests={(ownRequest ?? []).map((item) => ({
+              request: {
+                id: item.id.toString(),
+                state: item.state,
+                claimedAt: item.claimedAt?.toISOString() ?? null,
+                requestExpiresAt: item.requestExpiresAt?.toISOString() ?? null,
+              },
+              withdrawAction: bindWithdrawAdmissionAction(item.id.toString()),
+            }))}
+            claimAction={claimInvitationAction}
+          />
           {result.household.role === "administrator" ? (
             <InvitationAdminPanel
               invitations={(householdInvitations?.status === "authorized" &&
@@ -153,7 +162,7 @@ export default async function HouseholdPage({
                 ),
               }))}
               requestKey={crypto.randomUUID()}
-              issueAction={issueInvitationAction}
+              issueAction={bindIssueInvitationAction(result.household.id)}
             />
           ) : null}
         </div>

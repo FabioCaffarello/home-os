@@ -104,7 +104,7 @@ it("provisions an active synthetic account through the local-only CLI", async ()
          where household_id = $1::uuid and application_user_id = $2::uuid`,
         [householdId, applicationUserId],
       );
-      expect(membership.rows).toEqual([{ role: "member", is_selected: true }]);
+      expect(membership.rows).toEqual([{ role: "member", is_selected: false }]);
     } finally {
       await verify.end();
     }

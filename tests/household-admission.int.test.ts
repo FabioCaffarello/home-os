@@ -7,13 +7,17 @@ import { PostgresHouseholdInvitationRepository } from "../apps/web/src/server/ho
 import {
   ClaimHouseholdInvitation,
   DecideAdmissionRequest,
+  GetMyHousehold,
   type InvitationCodeService,
   IssueHouseholdInvitation,
+  ListMyHouseholds,
   ListHouseholdInvitations,
   ListMyAdmissionRequests,
   RevokeHouseholdInvitation,
+  SelectMyHousehold,
   WithdrawAdmissionRequest,
 } from "../packages/core/src/index";
+import { PostgresHouseholdRepository } from "../apps/web/src/server/household/postgres-households";
 import { openDatabase } from "../packages/database/src/index";
 import { Uuid } from "../packages/kernel/src/index";
 
@@ -130,8 +134,13 @@ it("enforces Household invitation lifecycle, authorization, rate limit and atomi
       const issueWith = async (
         principal: typeof principalA,
         requestKey = randomUUID(),
+        householdId = houseA,
       ) => {
-        return issue.execute({ principal, requestKey: new Uuid(requestKey) });
+        return issue.execute({
+          principal,
+          householdId: new Uuid(householdId),
+          requestKey: new Uuid(requestKey),
+        });
       };
 
       const issued = await issueWith(principalA);
@@ -148,6 +157,7 @@ it("enforces Household invitation lifecycle, authorization, rate limit and atomi
       if (!replayKey) throw new Error("Expected persisted replay key");
       const replayed = await issue.execute({
         principal: principalA,
+        householdId: new Uuid(houseA),
         requestKey: new Uuid(replayKey),
       });
       expect(replayed).toMatchObject({
@@ -266,6 +276,123 @@ it("enforces Household invitation lifecycle, authorization, rate limit and atomi
         [actorB],
       );
       expect(onboarding.rows).toHaveLength(0);
+
+      const secondaryInvite = await issueWith(principalC, randomUUID(), houseC);
+      if (!secondaryInvite.ok || !secondaryInvite.value.code)
+        throw new Error("Expected a secondary Household invitation");
+      expect(
+        await new ClaimHouseholdInvitation(repoOne, codes, () => clock).execute(
+          { principal: principalA, code: secondaryInvite.value.code },
+        ),
+      ).toMatchObject({ ok: true });
+      expect(
+        await new DecideAdmissionRequest(repoTwo, () => clock).execute({
+          principal: principalC,
+          invitationId: secondaryInvite.value.invitation.id,
+          decision: "approved",
+        }),
+      ).toEqual({ ok: true, value: { status: "approved" } });
+
+      const householdRepository = new PostgresHouseholdRepository(
+        databaseOne.db,
+      );
+      const membershipsForA = await client.query<{
+        household_id: string;
+        role: string;
+        is_selected: boolean;
+      }>(
+        `select household_id::text as household_id, role, is_selected
+           from household_membership where application_user_id = $1::uuid
+          order by household_id`,
+        [actorA],
+      );
+      expect(membershipsForA.rows).toEqual(
+        [
+          { household_id: houseA, role: "administrator", is_selected: true },
+          { household_id: houseC, role: "member", is_selected: false },
+        ].sort((left, right) =>
+          left.household_id.localeCompare(right.household_id),
+        ),
+      );
+      expect(
+        await new ListMyHouseholds(householdRepository).execute(principalA),
+      ).toMatchObject({
+        status: "available",
+        households: [
+          {
+            household: { id: new Uuid(houseA) },
+            membership: { role: "administrator" },
+            selected: true,
+          },
+          {
+            household: { id: new Uuid(houseC) },
+            membership: { role: "member" },
+            selected: false,
+          },
+        ],
+      });
+      expect(
+        await new SelectMyHousehold(householdRepository).execute(
+          principalA,
+          new Uuid(houseC),
+        ),
+      ).toEqual({
+        ok: true,
+        value: { householdId: new Uuid(houseC), changed: true },
+      });
+      expect(
+        await new GetMyHousehold(householdRepository).execute(principalA),
+      ).toMatchObject({
+        status: "selected",
+        access: {
+          household: { id: new Uuid(houseC) },
+          membership: { role: "member" },
+        },
+      });
+      expect(
+        await new SelectMyHousehold(householdRepository).execute(
+          principalA,
+          new Uuid(houseC),
+        ),
+      ).toEqual({
+        ok: true,
+        value: { householdId: new Uuid(houseC), changed: false },
+      });
+      expect(await issueWith(principalA, randomUUID(), houseA)).toEqual({
+        ok: false,
+        error: "not-authorized",
+      });
+      expect(
+        await new SelectMyHousehold(householdRepository).execute(
+          principalG,
+          new Uuid(houseC),
+        ),
+      ).toEqual({ ok: false, error: "not-member" });
+      const competingSelections = await Promise.all([
+        new SelectMyHousehold(householdRepository).execute(
+          principalA,
+          new Uuid(houseA),
+        ),
+        new SelectMyHousehold(
+          new PostgresHouseholdRepository(databaseTwo.db),
+        ).execute(principalA, new Uuid(houseC)),
+      ]);
+      expect(competingSelections.every((value) => value.ok)).toBe(true);
+      const selectedAfterRace = await client.query<{ household_id: string }>(
+        `select household_id::text as household_id from household_membership
+          where application_user_id = $1::uuid and is_selected`,
+        [actorA],
+      );
+      expect([houseA, houseC]).toContain(
+        selectedAfterRace.rows[0]?.household_id,
+      );
+      expect(selectedAfterRace.rows).toHaveLength(1);
+      expect(
+        await new SelectMyHousehold(householdRepository).execute(
+          principalA,
+          new Uuid(houseA),
+        ),
+      ).toMatchObject({ ok: true, value: { changed: true } });
 
       await client.query(
         "insert into household_membership (household_id, application_user_id, role, is_selected) values ($1::uuid, $2::uuid, 'member', false)",
@@ -409,12 +536,86 @@ it("enforces Household invitation lifecycle, authorization, rate limit and atomi
           invitationId: competingInvite.value.invitation.id,
           decision: "approved",
         }),
-      ).toEqual({ ok: false, error: "conflict" });
+      ).toEqual({ ok: true, value: { status: "approved" } });
       const unchangedSelection = await client.query<{ household_id: string }>(
         "select household_id::text as household_id from household_membership where application_user_id = $1::uuid and is_selected",
         [actorH],
       );
       expect(unchangedSelection.rows).toEqual([{ household_id: houseC }]);
+      const secondaryMember = await client.query<{
+        role: string;
+        is_selected: boolean;
+      }>(
+        `select role, is_selected from household_membership
+          where household_id = $1::uuid and application_user_id = $2::uuid`,
+        [houseA, actorH],
+      );
+      expect(secondaryMember.rows).toEqual([
+        { role: "member", is_selected: false },
+      ]);
+
+      const inconsistentInvite = await issueWith(principalA);
+      if (!inconsistentInvite.ok || !inconsistentInvite.value.code)
+        throw new Error("Expected an inconsistent-context invitation");
+      expect(
+        await new ClaimHouseholdInvitation(repoOne, codes, () => clock).execute(
+          { principal: principalI, code: inconsistentInvite.value.code },
+        ),
+      ).toMatchObject({ ok: true });
+      await client.query(
+        "insert into household_membership (household_id, application_user_id, role, is_selected) values ($1::uuid, $2::uuid, 'member', false)",
+        [houseC, actorI],
+      );
+      expect(
+        await new DecideAdmissionRequest(repoTwo, () => clock).execute({
+          principal: principalA,
+          invitationId: inconsistentInvite.value.invitation.id,
+          decision: "approved",
+        }),
+      ).toEqual({ ok: false, error: "conflict" });
+      const inconsistentSelection = await client.query<{ selected: boolean }>(
+        `select exists (select 1 from household_membership
+          where application_user_id = $1::uuid and is_selected) as selected`,
+        [actorI],
+      );
+      expect(inconsistentSelection.rows[0]?.selected).toBe(false);
+
+      const missingSelectionInvite = await issueWith(principalA);
+      if (!missingSelectionInvite.ok || !missingSelectionInvite.value.code)
+        throw new Error("Expected a missing-selection invitation");
+      await client.query(
+        "insert into household_membership (household_id, application_user_id, role, is_selected) values ($1::uuid, $2::uuid, 'member', false)",
+        [houseC, actorJ],
+      );
+      expect(
+        await new ClaimHouseholdInvitation(repoOne, codes, () => clock).execute(
+          { principal: principalJ, code: missingSelectionInvite.value.code },
+        ),
+      ).toEqual({ ok: false, error: "selection-conflict" });
+      expect(
+        await new GetMyHousehold(householdRepository).execute(principalJ),
+      ).toEqual({ status: "selection-unavailable" });
+      expect(
+        await new SelectMyHousehold(householdRepository).execute(
+          principalJ,
+          new Uuid(houseC),
+        ),
+      ).toMatchObject({ ok: true, value: { changed: true } });
+      await client.query(
+        "update application_user set active = false where id = $1::uuid",
+        [actorJ],
+      );
+      expect(
+        await new ListMyHouseholds(householdRepository).execute(principalJ),
+      ).toEqual({
+        status: "account-inactive",
+      });
+      expect(
+        await new SelectMyHousehold(householdRepository).execute(
+          principalJ,
+          new Uuid(houseC),
+        ),
+      ).toEqual({ ok: false, error: "account-inactive" });
 
       const inactiveRequesterInvite = await issueWith(principalA);
       if (!inactiveRequesterInvite.ok || !inactiveRequesterInvite.value.code)
@@ -550,11 +751,11 @@ it("enforces Household invitation lifecycle, authorization, rate limit and atomi
         throw new Error("Expected concurrent claim invitation");
       const concurrentClaims = await Promise.all([
         new ClaimHouseholdInvitation(repoOne, codes, () => clock).execute({
-          principal: principalI,
+          principal: principalG,
           code: concurrentClaimInvite.value.code,
         }),
         new ClaimHouseholdInvitation(repoTwo, codes, () => clock).execute({
-          principal: principalJ,
+          principal: principalF,
           code: concurrentClaimInvite.value.code,
         }),
       ]);

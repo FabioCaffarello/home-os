@@ -40,7 +40,7 @@ function RequestStatus({
     issued: "Este convite ainda não foi solicitado.",
     claimed: "Sua solicitação aguarda a decisão de um administrador.",
     approved:
-      "Seu ingresso foi aprovado. Atualize esta página para acessar a casa.",
+      "Seu ingresso foi aprovado. A casa está disponível no seletor de contexto no topo da página.",
     rejected: "Sua solicitação foi rejeitada.",
     revoked: "O convite foi revogado.",
     withdrawn: "Você retirou esta solicitação.",
