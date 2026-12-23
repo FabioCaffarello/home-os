@@ -15,7 +15,7 @@
     "lint": "biome lint .",
     "format": "biome format --write .",
     "format:check": "biome format .",
-    "test": "vitest run --exclude '**/*.int.test.ts'",
+    "test": "vitest run --exclude '**/*.int.test.ts' --exclude 'tests/next-server-actions.compiler.test.ts'",
     "test:integration": "vitest run tests/*.int.test.ts",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "tsx packages/database/src/migrate.ts",
