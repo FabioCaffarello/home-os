@@ -154,6 +154,34 @@ async function findApplicationUserId(subject: string): Promise<string> {
   }
 }
 
+async function hasActiveMembership(
+  subject: string,
+  householdName: string,
+): Promise<boolean> {
+  const adminUrl = process.env.HOME_OS_E2E_ADMIN_DATABASE_URL;
+  if (!adminUrl)
+    throw new Error("Isolated E2E database admin target is missing");
+  const target = new URL(adminUrl);
+  target.pathname = `/home_os_migration_${runId()}`;
+  const client = new pg.Client({ connectionString: target.toString() });
+  try {
+    await client.connect();
+    const result = await client.query<{ active: boolean }>(
+      `select exists (
+         select 1 from household_membership membership
+         join application_user account on account.id = membership.application_user_id
+         join household target on target.id = membership.household_id
+         where account.identity_subject = $1 and target.name = $2
+           and membership.ended_at is null
+       ) as active`,
+      [subject, householdName],
+    );
+    return result.rows[0]?.active ?? false;
+  } finally {
+    await client.end();
+  }
+}
+
 async function updateHouseholdNameFixture(
   householdId: string,
   name: string,
@@ -358,7 +386,7 @@ test("an approved first-time account creates and reloads its Household", async (
   await expect(page.getByText("Administrador", { exact: true })).toBeVisible();
   const directory = page.getByRole("region", { name: "Participantes" });
   await expect(directory.getByRole("listitem")).toHaveCount(1);
-  await expect(directory.getByText("Você")).toBeVisible();
+  await expect(directory.getByText("Você", { exact: true })).toBeVisible();
   const localAccountId = await findApplicationUserId(accountA.subject);
   const serializedPage = await page.content();
   expect(serializedPage).not.toContain(localAccountId);
@@ -458,7 +486,7 @@ test("an approved first-time account creates and reloads its Household", async (
 test("an invitation is claimed once, decided by an active admin and selects the new membership", async ({
   page,
 }, testInfo) => {
-  test.setTimeout(120_000);
+  test.setTimeout(240_000);
   const configuredA = account("A");
   const configuredB = account("B");
   test.skip(
@@ -539,6 +567,37 @@ test("an invitation is claimed once, decided by an active admin and selects the 
   await expect(
     page.getByRole("region", { name: "Participantes" }).getByRole("listitem"),
   ).toHaveCount(2);
+  const admittedMember = page
+    .getByRole("region", { name: "Participantes" })
+    .getByRole("listitem")
+    .filter({ hasText: "Home OS E2E Account B" });
+  const roleDisclosure = admittedMember.getByText("Alterar papel", {
+    exact: true,
+  });
+  await roleDisclosure.focus();
+  await page.keyboard.press("Enter");
+  const promote = admittedMember.getByRole("button", {
+    name: "Confirmar como administradora",
+  });
+  await promote.focus();
+  await page.keyboard.press("Enter");
+  await expect(
+    admittedMember.getByText("Administradora", { exact: true }),
+  ).toBeVisible();
+  await admittedMember.getByText("Alterar papel", { exact: true }).click();
+  const demote = admittedMember.getByRole("button", {
+    name: "Confirmar como membro",
+  });
+  await demote.focus();
+  await page.keyboard.press("Enter");
+  await expect(
+    admittedMember.getByText("Membro", { exact: true }),
+  ).toBeVisible();
+  await captureProductWidths(page, testInfo, "membership-role-administration");
+  const roleAccessibility = await new AxeBuilder({ page })
+    .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
+    .analyze();
+  expect(roleAccessibility.violations).toEqual([]);
   await signOut(page);
 
   await signIn(page, accountB);
@@ -556,8 +615,97 @@ test("an invitation is claimed once, decided by an active admin and selects the 
       { exact: true },
     ),
   ).toBeVisible();
-  expect(errors).toEqual([]);
+  await page.getByText("Sair desta casa", { exact: true }).click();
+  const leave = page.getByRole("button", { name: "Confirmar saída" });
+  await expect(leave).toBeVisible();
+  await leave.click();
+  await expect
+    .poll(() => hasActiveMembership(accountB.subject, household), {
+      timeout: 15000,
+    })
+    .toBe(false);
+  await expect(page).toHaveURL(/membershipStatus=left/u, { timeout: 15000 });
+  await expect(page.getByText(/^Você saiu desta casa\./u)).toBeVisible({
+    timeout: 15000,
+  });
   await signOut(page);
+
+  await signIn(page, accountA);
+  await page.goto("/app/household", { timeout: 10000 });
+  const reissue = page.getByRole("button", { name: "Gerar convite" });
+  await reissue.focus();
+  await page.keyboard.press("Enter");
+  const reissueCode = page.locator("code").filter({ hasText: /^HHI-/u });
+  await expect(reissueCode).toBeVisible({ timeout: 15000 });
+  const readmissionCode = await reissueCode.innerText();
+  await signOut(page);
+
+  await signIn(page, accountB);
+  await page.goto("/app/household", { timeout: 10000 });
+  await page
+    .getByRole("textbox", { name: "Código do convite" })
+    .fill(readmissionCode);
+  const readmit = page.getByRole("button", { name: "Solicitar ingresso" });
+  await readmit.focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByText(/^Solicitação enviada\./u)).toBeVisible({
+    timeout: 15000,
+  });
+  await signOut(page);
+
+  await signIn(page, accountA);
+  await page.goto("/app/household", { timeout: 10000 });
+  const approveReadmission = page.getByRole("button", {
+    name: "Aprovar ingresso",
+  });
+  await expect(approveReadmission).toBeVisible({ timeout: 15000 });
+  await approveReadmission.focus();
+  await page.keyboard.press("Enter");
+  await expect(
+    page.getByText("Ingresso aprovado.", { exact: true }),
+  ).toBeVisible({
+    timeout: 15000,
+  });
+  const readmittedMember = page
+    .getByRole("region", { name: "Participantes" })
+    .getByRole("listitem")
+    .filter({ hasText: "Home OS E2E Account B" });
+  await readmittedMember.getByText("Remover", { exact: true }).click();
+  const remove = readmittedMember.getByRole("button", {
+    name: "Confirmar remoção",
+  });
+  await remove.focus();
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/membershipStatus=removed/u, {
+    timeout: 15000,
+  });
+  await expect(
+    page.getByText("O acesso à casa foi encerrado.", { exact: true }),
+  ).toBeVisible({
+    timeout: 15000,
+  });
+  await expect(
+    page
+      .getByRole("region", { name: "Participantes" })
+      .getByRole("listitem")
+      .filter({ hasText: "Home OS E2E Account B" }),
+  ).toHaveCount(0);
+  await signOut(page);
+
+  await signIn(page, accountB);
+  await page.goto("/app/household", { timeout: 10000 });
+  await expect(
+    page.getByRole("heading", { name: "Entrar com um convite" }),
+  ).toBeVisible();
+  await expect(page.getByText(household, { exact: true })).toHaveCount(0);
+  await expect(page.getByRole("region", { name: "Participantes" })).toHaveCount(
+    0,
+  );
+  await expect(page.getByRole("button", { name: "Editar nome" })).toHaveCount(
+    0,
+  );
+  await signOut(page);
+  expect(errors).toEqual([]);
 });
 
 test("a requester may withdraw and an admin may reject an admission request", async ({
@@ -666,13 +814,25 @@ test("a separately authorized member sees the shared Household", async ({
   provisionMember(accountB.subject, householdId);
   await signIn(page, accountB);
   await page.goto("/app/household", { timeout: 10000 });
+  const contextSelector = page.getByRole("combobox", {
+    name: "Casa selecionada",
+  });
+  await expect(contextSelector).toContainText(
+    `${renamedHouseholdName()} · Membro`,
+  );
+  await contextSelector.selectOption(householdId);
+  await page.getByRole("button", { name: "Usar casa" }).click();
+  await expect(
+    page.getByText("Casa selecionada.", { exact: true }),
+  ).toBeVisible({ timeout: 15000 });
+  await page.goto("/app/household", { timeout: 10000 });
   await expect(
     page.getByText(renamedHouseholdName(), { exact: true }),
   ).toBeVisible();
   await expect(page.getByText("Membro", { exact: true })).toHaveCount(2);
   const directory = page.getByRole("region", { name: "Participantes" });
   await expect(directory.getByRole("listitem")).toHaveCount(2);
-  await expect(directory.getByText("Você")).toBeVisible();
+  await expect(directory.getByText("Você", { exact: true })).toBeVisible();
   const memberAccountId = await findApplicationUserId(accountB.subject);
   const serializedPage = await page.content();
   expect(serializedPage).not.toContain(memberAccountId);
@@ -724,7 +884,7 @@ test("a different account sees only its own selected Household", async ({
   const otherHouseholdId = await findHouseholdId(otherName);
   const otherDirectory = page.getByRole("region", { name: "Participantes" });
   await expect(otherDirectory.getByRole("listitem")).toHaveCount(1);
-  await expect(otherDirectory.getByText("Você")).toBeVisible();
+  await expect(otherDirectory.getByText("Você", { exact: true })).toBeVisible();
 
   const issue = page.getByRole("button", { name: "Gerar convite" });
   await issue.focus();
@@ -856,6 +1016,43 @@ test("a different account sees only its own selected Household", async ({
       .getByRole("option", { name: new RegExp(otherName) }),
   ).toHaveCount(0);
   expect(await page.locator("body").innerText()).not.toContain(otherName);
+  await signOut(page);
+
+  await updateAccountFixture(
+    (second as AuthenticatedAccount).subject,
+    "active",
+    false,
+  );
+  await signIn(page, first as AuthenticatedAccount);
+  await page.goto("/app/household", { timeout: 10000 });
+  const inactiveRow = page
+    .getByRole("region", { name: "Participantes" })
+    .getByRole("listitem")
+    .filter({ hasText: "Conta inativa" });
+  await expect(inactiveRow).toHaveCount(1);
+  await expect(inactiveRow.getByText("Remover", { exact: true })).toBeVisible();
+  await expect(
+    inactiveRow.getByText("Alterar papel", { exact: true }),
+  ).toHaveCount(0);
+  expect(await page.locator("body").innerText()).not.toContain(
+    "Home OS E2E Account B",
+  );
+  const inactiveDirectoryAccessibility = await new AxeBuilder({ page })
+    .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
+    .analyze();
+  expect(inactiveDirectoryAccessibility.violations).toEqual([]);
+  await inactiveRow.getByText("Remover", { exact: true }).click();
+  const removeInactive = inactiveRow.getByRole("button", {
+    name: "Confirmar remoção",
+  });
+  await removeInactive.focus();
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/membershipStatus=removed/u, {
+    timeout: 15000,
+  });
+  await expect(
+    page.getByRole("region", { name: "Participantes" }).getByRole("listitem"),
+  ).toHaveCount(1);
   await signOut(page);
 });
 

@@ -3,11 +3,7 @@ import { sql } from "drizzle-orm";
 import pg from "pg";
 import { describe, expect, it } from "vitest";
 import { PostgresHouseholdRepository } from "../apps/web/src/server/household/postgres-households";
-import {
-  Household,
-  HouseholdMembership,
-  HouseholdName,
-} from "../packages/core/src/index";
+import { Household, HouseholdName } from "../packages/core/src/index";
 import { openDatabase } from "../packages/database/src/index";
 import { provisionHouseholdMember } from "../packages/database/src/provision-household-member";
 import { Uuid } from "../packages/kernel/src/index";
@@ -46,13 +42,16 @@ describe("PostgreSQL Household repository", () => {
           created_at timestamptz not null default now()
         );
         create table ${pg.escapeIdentifier(schema)}.household_membership (
+          id uuid primary key default gen_random_uuid(),
           household_id uuid not null references ${pg.escapeIdentifier(schema)}.household(id),
           application_user_id uuid not null references ${pg.escapeIdentifier(schema)}.application_user(id),
+          ended_at timestamptz,
           role text not null check (role in ('administrator', 'member')),
+          role_version integer not null default 1 check (role_version > 0),
           creation_request_key text check (creation_request_key is null or length(creation_request_key) between 1 and 128),
           is_selected boolean not null default false,
           created_at timestamptz not null default now(),
-          primary key (household_id, application_user_id)
+          unique (household_id, application_user_id)
         );
         create unique index ${pg.escapeIdentifier(`request_${schema}`)}
           on ${pg.escapeIdentifier(schema)}.household_membership(application_user_id, creation_request_key)
@@ -143,13 +142,12 @@ describe("PostgreSQL Household repository", () => {
         status: "selected",
         access: {
           household: created.ok ? created.value : undefined,
-          membership: created.ok
-            ? new HouseholdMembership(
-                created.value.id,
-                new Uuid(userId),
-                "administrator",
-              )
-            : undefined,
+          membership: {
+            householdId: created.value.id,
+            applicationUserId: new Uuid(userId),
+            role: "administrator",
+            roleVersion: 1,
+          },
         },
       });
       if (access.status !== "selected")

@@ -32,11 +32,13 @@ describe("Household domain", () => {
 
   it("keeps administrator authority within the household membership", () => {
     const administrator = new HouseholdMembership(
+      new Uuid("123e4567-e89b-42d3-a456-426614174004"),
       householdId,
       applicationUserId,
       "administrator",
     );
     const member = new HouseholdMembership(
+      new Uuid("123e4567-e89b-42d3-a456-426614174005"),
       householdId,
       new Uuid("123e4567-e89b-42d3-a456-426614174003"),
       "member",
@@ -61,14 +63,17 @@ describe("Household domain", () => {
     });
     expect(
       new HouseholdMembership(
+        new Uuid("123e4567-e89b-42d3-a456-426614174006"),
         householdId,
         applicationUserId,
         "administrator",
       ).toJSON(),
     ).toEqual({
+      id: "123e4567-e89b-42d3-a456-426614174006",
       householdId: householdId.toString(),
       applicationUserId: applicationUserId.toString(),
       role: "administrator",
+      roleVersion: 1,
     });
   });
 

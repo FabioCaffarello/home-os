@@ -18,7 +18,9 @@ import {
   WithdrawAdmissionRequest,
 } from "../packages/core/src/index";
 import { PostgresHouseholdRepository } from "../apps/web/src/server/household/postgres-households";
+import { PostgresHouseholdMembershipAdministrationRepository } from "../apps/web/src/server/household/postgres-household-memberships";
 import { openDatabase } from "../packages/database/src/index";
+import { RemoveHouseholdMember } from "../packages/core/src/index";
 import { Uuid } from "../packages/kernel/src/index";
 
 const adminUrl = process.env.HOME_OS_TEST_DATABASE_URL;
@@ -251,14 +253,19 @@ it("enforces Household invitation lifecycle, authorization, rate limit and atomi
         { ok: true, value: { status: "approved" } },
       ]);
       const membership = await client.query<{
+        id: string;
         role: string;
         is_selected: boolean;
+        role_version: number;
+        created_at: Date;
       }>(
-        `select role, is_selected from household_membership
+        `select id::text as id, role, is_selected, role_version, created_at from household_membership
           where household_id = $1::uuid and application_user_id = $2::uuid`,
         [houseA, actorB],
       );
-      expect(membership.rows).toEqual([{ role: "member", is_selected: true }]);
+      expect(membership.rows).toMatchObject([
+        { role: "member", is_selected: true },
+      ]);
       const replayApproval = await new DecideAdmissionRequest(
         repoOne,
         () => clock,
@@ -271,6 +278,45 @@ it("enforces Household invitation lifecycle, authorization, rate limit and atomi
         ok: true,
         value: { status: "approved" },
       });
+      const admittedMembership = membership.rows[0];
+      if (!admittedMembership)
+        throw new Error("Expected approved member period");
+      const closedAt = new Date(admittedMembership.created_at.getTime() + 1000);
+      const membershipAdministration =
+        new PostgresHouseholdMembershipAdministrationRepository(databaseOne.db);
+      await expect(
+        new RemoveHouseholdMember(
+          membershipAdministration,
+          () => closedAt,
+        ).execute({
+          principal: principalA,
+          householdId: new Uuid(houseA),
+          targetUserId: new Uuid(actorB),
+          membershipId: new Uuid(admittedMembership.id),
+          expectedTargetRoleVersion: admittedMembership.role_version,
+          expectedActorRoleVersion: 1,
+        }),
+      ).resolves.toMatchObject({ ok: true, value: { changed: true } });
+      expect(
+        await new DecideAdmissionRequest(repoOne, () => clock).execute({
+          principal: principalA,
+          invitationId: issued.value.invitation.id,
+          decision: "approved",
+        }),
+      ).toEqual({ ok: true, value: { status: "approved" } });
+      const membershipAfterApprovalReplay = await client.query<{
+        active_periods: string;
+        total_periods: string;
+      }>(
+        `select count(*) filter (where ended_at is null)::text as active_periods,
+                count(*)::text as total_periods
+           from household_membership
+          where household_id = $1::uuid and application_user_id = $2::uuid`,
+        [houseA, actorB],
+      );
+      expect(membershipAfterApprovalReplay.rows).toEqual([
+        { active_periods: "0", total_periods: "1" },
+      ]);
       const onboarding = await client.query(
         "select 1 from household_onboarding where application_user_id = $1::uuid",
         [actorB],
@@ -392,7 +438,10 @@ it("enforces Household invitation lifecycle, authorization, rate limit and atomi
           principalA,
           new Uuid(houseA),
         ),
-      ).toMatchObject({ ok: true, value: { changed: true } });
+      ).toMatchObject({
+        ok: true,
+        value: { changed: selectedAfterRace.rows[0]?.household_id !== houseA },
+      });
 
       await client.query(
         "insert into household_membership (household_id, application_user_id, role, is_selected) values ($1::uuid, $2::uuid, 'member', false)",

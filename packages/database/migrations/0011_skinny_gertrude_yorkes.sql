@@ -1,0 +1,2 @@
+ALTER TABLE "household_membership" ADD COLUMN "role_version" integer DEFAULT 1 NOT NULL;--> statement-breakpoint
+ALTER TABLE "household_membership" ADD CONSTRAINT "household_membership_role_version_check" CHECK ("household_membership"."role_version" > 0);

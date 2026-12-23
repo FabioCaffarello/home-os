@@ -14,11 +14,28 @@ import { withAuthorizedPrincipal } from "../identity/with-authorized-principal";
 import { PostgresHouseholdRepository } from "./postgres-households";
 import {
   enrichHouseholdDirectory,
+  type HouseholdDirectoryView,
   householdProfileView,
   householdView,
 } from "./presentation";
 
 type Database = ReturnType<typeof openDatabase>["db"];
+
+type HouseholdDirectoryLoadResult =
+  | (Extract<HouseholdDirectoryView, { status: "selected" }> & {
+      membershipActionTargets: {
+        membershipId: string;
+        userId: string;
+        roleVersion: number;
+        actorRoleVersion: number;
+        active: boolean;
+      }[];
+      viewerMembershipId: string;
+      viewerRoleVersion: number;
+    })
+  | Exclude<HouseholdDirectoryView, { status: "selected" }>
+  | { status: "invalid-page" }
+  | { status: "unavailable" | "unauthenticated" | "forbidden" };
 
 function clerkConfigured(): boolean {
   return Boolean(
@@ -76,7 +93,9 @@ export async function loadHouseholdProfile() {
   return householdProfileView(result);
 }
 
-export async function loadHouseholdDirectory(page: number) {
+export async function loadHouseholdDirectory(
+  page: number,
+): Promise<HouseholdDirectoryLoadResult> {
   const result = await withHouseholdOperationPrincipal((principal, database) =>
     new ListMyHouseholdMembers(
       new PostgresHouseholdRepository(database),
@@ -85,7 +104,7 @@ export async function loadHouseholdDirectory(page: number) {
   if (result.status !== "authorized") return { status: result.status } as const;
   if (!result.value.ok) return { status: "invalid-page" } as const;
 
-  return enrichHouseholdDirectory(
+  const view = await enrichHouseholdDirectory(
     result.value.value,
     async (authorizedSubjects) => {
       const client = await clerkClient();
@@ -99,4 +118,19 @@ export async function loadHouseholdDirectory(page: number) {
       }));
     },
   );
+  const resolution = result.value.value;
+  if (view.status !== "selected") return view;
+  if (resolution.status !== "selected") return { status: "unavailable" };
+  return {
+    ...view,
+    membershipActionTargets: resolution.members.map((member) => ({
+      membershipId: member.membership.id.toString(),
+      userId: member.membership.applicationUserId.toString(),
+      roleVersion: member.membership.roleVersion,
+      actorRoleVersion: resolution.access.membership.roleVersion,
+      active: member.active,
+    })),
+    viewerMembershipId: resolution.access.membership.id.toString(),
+    viewerRoleVersion: resolution.access.membership.roleVersion,
+  };
 }

@@ -1,6 +1,10 @@
 import "server-only";
 
 import { renameHouseholdAction } from "./actions/rename-household.action";
+import {
+  leaveHouseholdAction,
+  removeHouseholdMemberAction,
+} from "./actions/membership.action";
 export { selectHouseholdAction } from "./actions/context.action";
 import {
   claimInvitationAction,
@@ -11,6 +15,7 @@ import {
 } from "./actions/invitation.action";
 import type {
   InvitationMutationAction,
+  HouseholdMembershipMutationAction,
   HouseholdRenameFormState,
   RenameHouseholdAction,
 } from "./contracts";
@@ -60,6 +65,51 @@ export function bindWithdrawAdmissionAction(
     "use server";
     void previous;
     return withdrawAdmissionAction(invitationId);
+  };
+}
+
+/** Actor identity comes from authenticated server composition; target data stays in the bound closure. */
+export function bindChangeHouseholdMemberRoleAction(input: {
+  householdId: string;
+  membershipId: string;
+  targetUserId: string;
+  expectedRoleVersion: number;
+  expectedActorRoleVersion: number;
+  role: "administrator" | "member";
+}): HouseholdMembershipMutationAction {
+  return async function changeRoleTarget(previous, _formData) {
+    "use server";
+    void previous;
+    const { changeHouseholdMemberRoleAction } = await import(
+      "./actions/membership.action"
+    );
+    return changeHouseholdMemberRoleAction(input);
+  };
+}
+
+export function bindRemoveHouseholdMemberAction(input: {
+  householdId: string;
+  membershipId: string;
+  targetUserId: string;
+  expectedTargetRoleVersion: number;
+  expectedActorRoleVersion: number;
+}): HouseholdMembershipMutationAction {
+  return async function removeTarget(previous, _formData) {
+    "use server";
+    void previous;
+    return removeHouseholdMemberAction(input);
+  };
+}
+
+export function bindLeaveHouseholdAction(input: {
+  householdId: string;
+  membershipId: string;
+  expectedRoleVersion: number;
+}): HouseholdMembershipMutationAction {
+  return async function leaveTarget(previous, _formData) {
+    "use server";
+    void previous;
+    return leaveHouseholdAction(input);
   };
 }
 

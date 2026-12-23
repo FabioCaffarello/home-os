@@ -25,6 +25,7 @@ describe("Household context use cases", () => {
             {
               household: new Household(firstId, name.value),
               membership: new HouseholdMembership(
+                new Uuid("123e4567-e89b-42d3-a456-426614174003"),
                 firstId,
                 applicationUserId,
                 "administrator",
@@ -34,6 +35,7 @@ describe("Household context use cases", () => {
             {
               household: new Household(secondId, name.value),
               membership: new HouseholdMembership(
+                new Uuid("123e4567-e89b-42d3-a456-426614174004"),
                 secondId,
                 applicationUserId,
                 "member",

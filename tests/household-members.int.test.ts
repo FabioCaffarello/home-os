@@ -16,7 +16,7 @@ if (
   throw new Error("An isolated local PostgreSQL 18 test database is required");
 
 describe("Household member directory persistence", () => {
-  it("returns active participants only for each caller's selected Household in stable pages", async () => {
+  it("shows inactive memberships only to administrators in stable Household pages", async () => {
     const adminId = randomUUID();
     const memberId = randomUUID();
     const inactiveId = randomUUID();
@@ -125,14 +125,17 @@ describe("Household member directory persistence", () => {
       expect(secondPage.ok).toBe(true);
       if (!secondPage.ok || secondPage.value.status !== "selected")
         throw new Error("Expected second Household directory page");
-      expect(secondPage.value.members).toHaveLength(2);
+      expect(secondPage.value.members).toHaveLength(3);
       expect(secondPage.value.hasMore).toBe(false);
       const adminIds = [
         ...firstPage.value.members,
         ...secondPage.value.members,
       ].map((member) => member.membership.applicationUserId.toString());
-      expect(new Set(adminIds).size).toBe(52);
-      expect(adminIds).toEqual([...adminIds].sort());
+      expect(new Set(adminIds).size).toBe(53);
+      expect(adminIds).toContain(inactiveId);
+      expect(adminIds.at(-1)).toBe(inactiveId);
+      const activeAdminIds = adminIds.filter((id) => id !== inactiveId);
+      expect(activeAdminIds).toEqual([...activeAdminIds].sort());
 
       const memberPage = await list.execute(
         { userId: new Uuid(memberId) },
@@ -153,6 +156,18 @@ describe("Household member directory persistence", () => {
           member.membership.applicationUserId.toString(),
         ),
       );
+      const memberSecondPage = await list.execute(
+        { userId: new Uuid(memberId) },
+        { page: 2 },
+      );
+      if (!memberSecondPage.ok || memberSecondPage.value.status !== "selected")
+        throw new Error("Expected second member Household directory page");
+      expect(memberSecondPage.value.members).toHaveLength(2);
+      expect(
+        memberSecondPage.value.members.some((member) =>
+          member.membership.applicationUserId.equals(new Uuid(inactiveId)),
+        ),
+      ).toBe(false);
 
       const otherPage = await list.execute(
         { userId: new Uuid(otherId) },

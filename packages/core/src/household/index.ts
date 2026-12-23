@@ -34,6 +34,20 @@ export type {
 } from "./household.repository";
 export type { HouseholdRole } from "./household-membership";
 export { HouseholdMembership } from "./household-membership";
+export { HouseholdMembershipPeriod } from "./household-membership-period";
+export type { HouseholdMembershipEndReason } from "./household-membership-period";
+export type {
+  HouseholdMembershipAdministrationError,
+  HouseholdMembershipAdministrationRepository,
+  HouseholdMembershipRoleChange,
+  HouseholdMembershipRemoval,
+  HouseholdMembershipExit,
+} from "./household-membership-administration.repository";
+export {
+  ChangeHouseholdMemberRole,
+  RemoveHouseholdMember,
+  LeaveHousehold,
+} from "./manage-household-memberships";
 export {
   ADMISSION_REQUEST_LIFETIME_MS,
   HouseholdInvitation,

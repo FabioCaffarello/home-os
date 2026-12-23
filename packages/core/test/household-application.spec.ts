@@ -31,6 +31,7 @@ describe("Household application use cases", () => {
               access: {
                 household: saved,
                 membership: new HouseholdMembership(
+                  new Uuid("123e4567-e89b-42d3-a456-426614174003"),
                   saved.id,
                   savedUser,
                   "administrator",
