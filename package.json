@@ -27,7 +27,7 @@
     "test:e2e": "playwright test",
     "test:clerk:live": "pnpm --dir apps/web exec playwright test --config ../../playwright.clerk.config.ts",
     "test:clerk:worker": "pnpm --dir apps/web exec playwright test --config ../../playwright.clerk-worker.config.ts",
-    "test:clerk:expiry": "CLERK_E2E_EXPIRY=1 pnpm --dir apps/web exec playwright test --config ../../playwright.clerk-worker.config.ts",
+    "test:clerk:expiry": "CLERK_E2E_EXPIRY=1 pnpm --dir apps/web exec playwright test --config ../../playwright.clerk-worker.config.ts --grep 'an authenticated development session expires at its session boundary'",
     "db:check": "drizzle-kit check"
   },
   "devDependencies": {
