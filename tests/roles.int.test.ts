@@ -175,7 +175,9 @@ it("provisions isolated least-privilege roles used by the migration runner", asy
                      'get_my_admission_requests', 'withdraw_admission_request',
                      'decide_household_admission', 'select_my_household',
                      'change_household_member_role', 'remove_household_member',
-                     'leave_household_membership'
+                     'leave_household_membership', 'propose_household_agreement',
+                     'decide_household_agreement', 'withdraw_household_agreement_proposal',
+                     'list_my_household_agreements'
                    ])) as runtime_admission_functions,
                 (select bool_and(p.prosecdef and p.proconfig = array['search_path=pg_catalog, pg_temp'])
                    from pg_proc p where p.proname = any(array[
@@ -184,7 +186,9 @@ it("provisions isolated least-privilege roles used by the migration runner", asy
                      'get_my_admission_requests', 'withdraw_admission_request',
                      'decide_household_admission', 'select_my_household',
                      'change_household_member_role', 'remove_household_member',
-                     'leave_household_membership'
+                     'leave_household_membership', 'propose_household_agreement',
+                     'decide_household_agreement', 'withdraw_household_agreement_proposal',
+                     'list_my_household_agreements'
                    ])) as hardened_admission_functions,
                 (select bool_or(acl.grantee = 0 and acl.privilege_type = 'EXECUTE')
                    from pg_proc p
@@ -195,13 +199,20 @@ it("provisions isolated least-privilege roles used by the migration runner", asy
                     'get_my_admission_requests', 'withdraw_admission_request',
                     'decide_household_admission', 'select_my_household',
                     'change_household_member_role', 'remove_household_member',
-                    'leave_household_membership'
+                    'leave_household_membership', 'propose_household_agreement',
+                    'decide_household_agreement', 'withdraw_household_agreement_proposal',
+                    'list_my_household_agreements'
                   ])) as public_admission_execute,
                 has_table_privilege($1, 'public.household_invitation', 'SELECT') as runtime_invitation_read,
                 has_table_privilege($1, 'public.household_invitation', 'INSERT') as runtime_invitation_insert,
                 has_table_privilege($1, 'public.household_invitation', 'UPDATE') as runtime_invitation_update,
                 has_table_privilege($1, 'public.household_claim_attempt', 'SELECT') as runtime_attempt_read,
                 has_table_privilege($1, 'public.household_claim_attempt', 'INSERT') as runtime_attempt_insert,
+                (select bool_or(has_table_privilege($1, format('public.%I', table_name), 'SELECT')
+                             or has_table_privilege($1, format('public.%I', table_name), 'INSERT')
+                             or has_table_privilege($1, format('public.%I', table_name), 'UPDATE')
+                             or has_table_privilege($1, format('public.%I', table_name), 'DELETE'))
+                   from unnest(array['household_agreement','household_agreement_version','household_agreement_participant']) as table_name) as runtime_agreement_table_access,
                 exists (
                   select 1 from pg_proc p
                   cross join lateral aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) acl
@@ -253,6 +264,7 @@ it("provisions isolated least-privilege roles used by the migration runner", asy
         runtime_invitation_update: false,
         runtime_attempt_read: false,
         runtime_attempt_insert: false,
+        runtime_agreement_table_access: false,
         public_account_lock: false,
         public_household_rename: false,
         runtime_household_read: true,

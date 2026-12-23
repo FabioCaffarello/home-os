@@ -313,7 +313,11 @@ BEGIN
     'public.claim_household_invitation(uuid,text,timestamptz)',
     'public.get_my_admission_requests(uuid,timestamptz)',
     'public.withdraw_admission_request(uuid,uuid,timestamptz)',
-    'public.decide_household_admission(uuid,uuid,text,timestamptz)'
+    'public.decide_household_admission(uuid,uuid,text,timestamptz)',
+    'public.propose_household_agreement(uuid,uuid,uuid,uuid,uuid,jsonb,timestamptz)',
+    'public.decide_household_agreement(uuid,uuid,text,timestamptz)',
+    'public.withdraw_household_agreement_proposal(uuid,uuid,timestamptz)',
+    'public.list_my_household_agreements(uuid)'
   ] LOOP
     IF to_regprocedure(household_function) IS NOT NULL THEN
       IF pg_get_userbyid((SELECT function.proowner FROM pg_proc function
@@ -385,7 +389,10 @@ BEGIN
 
   FOREACH household_table IN ARRAY ARRAY[
     'household_invitation',
-    'household_claim_attempt'
+    'household_claim_attempt',
+    'household_agreement',
+    'household_agreement_version',
+    'household_agreement_participant'
   ] LOOP
     IF to_regclass(format('public.%I', household_table)) IS NOT NULL THEN
       IF pg_get_userbyid((

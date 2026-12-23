@@ -7,6 +7,7 @@ import { cn } from "@/lib/utils";
 const items = [
   { href: "/app", label: "Visão geral" },
   { href: "/app/household", label: "Casa" },
+  { href: "/app/agreements", label: "Acordos" },
 ] as const;
 
 export function AppNavigation() {

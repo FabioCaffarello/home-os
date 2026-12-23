@@ -233,6 +233,9 @@ export class HouseholdWorkerE2eDatabase {
             "household_onboarding",
             "household_invitation",
             "household_claim_attempt",
+            "household_agreement",
+            "household_agreement_version",
+            "household_agreement_participant",
           ]) {
             await roleClient.query(
               `ALTER TABLE public.${pg.escapeIdentifier(table)} OWNER TO ${pg.escapeIdentifier(this.roleTarget.migrator)}`,
@@ -264,6 +267,10 @@ export class HouseholdWorkerE2eDatabase {
             "get_my_admission_requests(uuid, timestamptz)",
             "withdraw_admission_request(uuid, uuid, timestamptz)",
             "decide_household_admission(uuid, uuid, text, timestamptz)",
+            "propose_household_agreement(uuid, uuid, uuid, uuid, uuid, jsonb, timestamptz)",
+            "decide_household_agreement(uuid, uuid, text, timestamptz)",
+            "withdraw_household_agreement_proposal(uuid, uuid, timestamptz)",
+            "list_my_household_agreements(uuid)",
           ]) {
             await roleClient.query(
               `ALTER FUNCTION public.${signature} OWNER TO ${pg.escapeIdentifier(this.roleTarget.migrator)}`,

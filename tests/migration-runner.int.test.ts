@@ -50,7 +50,7 @@ it("applies ordered migrations once, reports status, and rejects schema drift", 
     );
     const first = simultaneous.find((result) => result.status === "fulfilled");
     expect(first?.status === "fulfilled" ? first.value.stdout : "").toMatch(
-      /"applied":(0|18)/,
+      /"applied":(0|23)/,
     );
     const second = await run(
       "pnpm",
@@ -77,7 +77,7 @@ it("applies ordered migrations once, reports status, and rejects schema drift", 
       const history = await targetClient.query(
         "select hash,created_at::text from drizzle.__drizzle_migrations order by created_at,id",
       );
-      expect(history.rows).toHaveLength(18);
+      expect(history.rows).toHaveLength(23);
       await targetClient.query(
         "update drizzle.__drizzle_migrations set hash=$1",
         ["0".repeat(64)],
@@ -251,7 +251,7 @@ it("continues from the verified baseline migration without rewriting it", async 
       ["exec", "tsx", "packages/database/src/migrate.ts"],
       { env, timeout: 30000 },
     );
-    expect(applied.stdout).toContain('"applied":17');
+    expect(applied.stdout).toContain('"applied":22');
     const status = await run(
       "pnpm",
       ["exec", "tsx", "packages/database/src/migrate.ts"],

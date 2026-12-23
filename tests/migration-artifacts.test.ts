@@ -14,7 +14,7 @@ const source = "packages/database/migrations";
 
 it("pins the authorized baseline, journal and snapshot identities", () => {
   const artifacts = readBaselineArtifacts(source);
-  expect(artifacts.entries).toHaveLength(18);
+  expect(artifacts.entries).toHaveLength(23);
   expect(artifacts.entries.map((entry) => entry.tag)).toEqual([
     "0000_last_wonder_man",
     "0001_application_identity",
@@ -34,6 +34,11 @@ it("pins the authorized baseline, journal and snapshot identities", () => {
     "0015_voluntary_household_exit",
     "0016_protect_last_admin_on_exit",
     "0017_household_membership_period_bounds",
+    "0018_oval_charles_xavier",
+    "0019_past_norman_osborn",
+    "0020_agreement_consent_replay",
+    "0021_agreement_history_projection",
+    "0022_agreement_period_immutability",
   ]);
   expect(artifacts.hash).toMatch(/^[a-f0-9]{64}$/);
   expect(artifacts.artifactSetHash).toMatch(/^[a-f0-9]{64}$/);
