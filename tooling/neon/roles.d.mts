@@ -10,12 +10,23 @@ export interface TemporaryRolePasswords {
   runtime: string;
 }
 
+export interface ExpectedRoleLoginState {
+  migrator: boolean;
+  runtime: boolean;
+}
+
 export function temporaryRolePasswords(): TemporaryRolePasswords;
 
 export function provisionRoles(
   client: import("pg").Client,
   target: RoleProvisioningTarget,
   passwords?: TemporaryRolePasswords,
+): Promise<void>;
+
+export function reconcileRolePrivileges(
+  client: import("pg").Client,
+  target: RoleProvisioningTarget,
+  expectedLoginState: ExpectedRoleLoginState,
 ): Promise<void>;
 
 export function enableProvisionedRoleLogins(

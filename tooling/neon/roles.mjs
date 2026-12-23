@@ -24,6 +24,92 @@ export async function provisionRoles(
   target,
   passwords = temporaryRolePasswords(),
 ) {
+  await applyRoleSql(client, target, passwords, "bootstrap", {
+    migrator: false,
+    runtime: false,
+  });
+}
+
+export async function reconcileRolePrivileges(
+  client,
+  target,
+  expectedLoginState,
+) {
+  if (
+    !expectedLoginState ||
+    typeof expectedLoginState.migrator !== "boolean" ||
+    typeof expectedLoginState.runtime !== "boolean"
+  )
+    throw new Error("Role reconciliation login state must be explicit");
+
+  const approvedRemoteTarget =
+    target?.database === "neondb" && target?.admin === "neondb_owner";
+  if (
+    !target ||
+    (!approvedRemoteTarget &&
+      !safeRole(target.database, /^home_os_[a-z0-9_]{1,48}$/)) ||
+    (!approvedRemoteTarget &&
+      !safeRole(target.admin, /^home_os_[a-z0-9_]{1,48}$/)) ||
+    !safeRole(target.migrator, /^home_os_(migrator|f0_m_[a-f0-9]+)$/) ||
+    !safeRole(target.runtime, /^home_os_(runtime|f0_r_[a-f0-9]+)$/)
+  )
+    throw new Error("Role reconciliation target rejected");
+
+  const identity = await client.query(
+    "select current_database() as database, current_user as admin, current_setting('server_version_num') as version",
+  );
+  const roles = await client.query(
+    "select rolname, rolcanlogin, rolinherit, rolsuper, rolcreatedb, rolcreaterole, rolreplication, rolbypassrls from pg_roles where rolname = any($1::text[]) order by rolname",
+    [[target?.migrator, target?.runtime]],
+  );
+  const memberships = await client.query(
+    "select member_role.rolname from pg_auth_members membership join pg_roles member_role on member_role.oid=membership.member where member_role.rolname=any($1::text[])",
+    [[target?.migrator, target?.runtime]],
+  );
+  const version = Number(identity.rows[0]?.version);
+  if (
+    identity.rows[0]?.database !== target.database ||
+    identity.rows[0]?.admin !== target.admin ||
+    !Number.isInteger(version) ||
+    version < 180000 ||
+    version >= 190000
+  )
+    throw new Error("Role reconciliation identity mismatch");
+  if (
+    roles.rows.length !== 2 ||
+    roles.rows.some(
+      (role) =>
+        role.rolinherit ||
+        role.rolsuper ||
+        role.rolcreatedb ||
+        role.rolcreaterole ||
+        role.rolreplication ||
+        role.rolbypassrls ||
+        role.rolcanlogin !==
+          expectedLoginState[
+            role.rolname === target.migrator ? "migrator" : "runtime"
+          ],
+    ) ||
+    memberships.rows.length !== 0
+  )
+    throw new Error("Role reconciliation preconditions failed");
+
+  await applyRoleSql(
+    client,
+    target,
+    { migrator: "", runtime: "" },
+    "reconcile",
+    expectedLoginState,
+  );
+}
+
+async function applyRoleSql(
+  client,
+  target,
+  passwords,
+  mode,
+  expectedLoginState = { migrator: false, runtime: false },
+) {
   const approvedRemoteTarget =
     target?.database === "neondb" && target?.admin === "neondb_owner";
   if (
@@ -38,8 +124,12 @@ export async function provisionRoles(
     throw new Error("Role provisioning target rejected");
   }
   if (
-    !/^[a-f0-9]{64}$/.test(passwords.migrator ?? "") ||
-    !/^[a-f0-9]{64}$/.test(passwords.runtime ?? "")
+    (mode === "bootstrap" &&
+      (!/^[a-f0-9]{64}$/.test(passwords.migrator ?? "") ||
+        !/^[a-f0-9]{64}$/.test(passwords.runtime ?? ""))) ||
+    (mode === "reconcile" &&
+      Boolean(passwords.migrator || passwords.runtime)) ||
+    !["bootstrap", "reconcile"].includes(mode)
   ) {
     throw new Error("One-time role bootstrap credentials rejected");
   }
@@ -59,14 +149,17 @@ export async function provisionRoles(
   }
 
   await client.query(
-    "select set_config('home_os.expected_database', $1, false), set_config('home_os.expected_admin', $2, false), set_config('home_os.migrator_role', $3, false), set_config('home_os.runtime_role', $4, false), set_config('home_os.migrator_temp_password', $5, false), set_config('home_os.runtime_temp_password', $6, false)",
+    "select set_config('home_os.role_mode', $1, false), set_config('home_os.expected_database', $2, false), set_config('home_os.expected_admin', $3, false), set_config('home_os.migrator_role', $4, false), set_config('home_os.runtime_role', $5, false), set_config('home_os.migrator_temp_password', $6, false), set_config('home_os.runtime_temp_password', $7, false), set_config('home_os.expected_migrator_login', $8, false), set_config('home_os.expected_runtime_login', $9, false)",
     [
+      mode,
       target.database,
       target.admin,
       target.migrator,
       target.runtime,
       passwords.migrator,
       passwords.runtime,
+      String(expectedLoginState.migrator),
+      String(expectedLoginState.runtime),
     ],
   );
   try {

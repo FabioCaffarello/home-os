@@ -143,3 +143,16 @@ it("fails remote provisioning closed without both explicit mutation selectors", 
   expect(result.status).toBe(1);
   expect(result.stderr).toContain("explicit mutation selectors");
 });
+
+it("fails post-migration remote reconciliation closed without explicit selectors", () => {
+  const result = spawnSync(
+    "pnpm",
+    ["exec", "tsx", "tooling/neon/reconcile-remote-roles.ts"],
+    {
+      encoding: "utf8",
+      env: { ...process.env, APPLY: "no", TARGET: "production" },
+    },
+  );
+  expect(result.status).toBe(1);
+  expect(result.stderr).toContain("requires TARGET=production APPLY=yes");
+});
