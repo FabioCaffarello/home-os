@@ -108,6 +108,10 @@ test("an authenticated development user can sign out", async ({ page }) => {
   await page.keyboard.press("Tab");
   await expect(householdLink).toBeFocused();
   await page.keyboard.press("Tab");
+  await expect(
+    page.getByRole("link", { name: "Acordos", exact: true }),
+  ).toBeFocused();
+  await page.keyboard.press("Tab");
   await expect(appShellSignOutButton).toBeFocused();
   expect(
     await appShellSignOutButton.evaluate((button) =>

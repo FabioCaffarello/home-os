@@ -71,3 +71,23 @@ export {
   authorizeApplicationUser,
   IdentitySubject,
 } from "./identity";
+export type {
+  AgreementConsent,
+  AgreementParticipant,
+  AgreementVersionState,
+} from "./agreements/household-agreement";
+export {
+  AgreementTerms,
+  AgreementVersion,
+  HouseholdAgreement,
+} from "./agreements/household-agreement";
+export type {
+  AgreementDecisionResult,
+  AgreementError,
+  HouseholdAgreementRepository,
+} from "./agreements/household-agreement.repository";
+export {
+  DecideHouseholdAgreement,
+  ProposeHouseholdAgreement,
+  WithdrawHouseholdAgreementProposal,
+} from "./agreements/manage-household-agreements";

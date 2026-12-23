@@ -127,6 +127,48 @@
       "when": 1798027544411,
       "tag": "0017_household_membership_period_bounds",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1798030260377,
+      "tag": "0018_oval_charles_xavier",
+      "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1798030342773,
+      "tag": "0019_past_norman_osborn",
+      "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1798031361032,
+      "tag": "0020_agreement_consent_replay",
+      "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1798031712419,
+      "tag": "0021_agreement_history_projection",
+      "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1798031712420,
+      "tag": "0022_agreement_period_immutability",
+      "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1798031800000,
+      "tag": "0023_agreement_final_consent_preflight",
+      "breakpoints": true
     }
   ]
 }

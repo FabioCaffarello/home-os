@@ -3,6 +3,7 @@ import {
   boolean,
   bigserial,
   check,
+  foreignKey,
   index,
   integer,
   pgTable,
@@ -69,6 +70,11 @@ export const householdMembership = pgTable(
       .defaultNow(),
   },
   (table) => [
+    uniqueIndex("household_membership_scope_identity_uidx").on(
+      table.id,
+      table.householdId,
+      table.applicationUserId,
+    ),
     index("household_membership_user_created_idx").on(
       table.applicationUserId,
       table.createdAt.desc(),
@@ -105,6 +111,137 @@ export const householdMembership = pgTable(
     check(
       "household_membership_ended_not_selected_check",
       sql`${table.endedAt} is null or not ${table.isSelected}`,
+    ),
+  ],
+);
+
+/** One shared-expense agreement per Household; terms live in immutable versions. */
+export const householdAgreement = pgTable(
+  "household_agreement",
+  {
+    id: uuid("id").primaryKey(),
+    householdId: uuid("household_id")
+      .notNull()
+      .unique()
+      .references(() => household.id),
+    createdByUserId: uuid("created_by_user_id")
+      .notNull()
+      .references(() => applicationUser.id),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull(),
+  },
+  (table) => [
+    uniqueIndex("household_agreement_scope_uidx").on(
+      table.id,
+      table.householdId,
+    ),
+  ],
+);
+
+export const householdAgreementVersion = pgTable(
+  "household_agreement_version",
+  {
+    id: uuid("id").primaryKey(),
+    agreementId: uuid("agreement_id")
+      .notNull()
+      .references(() => householdAgreement.id),
+    version: integer("version").notNull(),
+    state: text("state").notNull(),
+    proposedByUserId: uuid("proposed_by_user_id")
+      .notNull()
+      .references(() => applicationUser.id),
+    proposedAt: timestamp("proposed_at", { withTimezone: true }).notNull(),
+    effectiveFrom: timestamp("effective_from", { withTimezone: true }),
+    effectiveUntil: timestamp("effective_until", { withTimezone: true }),
+    terminalAt: timestamp("terminal_at", { withTimezone: true }),
+  },
+  (table) => [
+    uniqueIndex("household_agreement_version_number_uidx").on(
+      table.agreementId,
+      table.version,
+    ),
+    uniqueIndex("household_agreement_version_scope_uidx").on(
+      table.id,
+      table.agreementId,
+    ),
+    uniqueIndex("household_agreement_one_pending_uidx")
+      .on(table.agreementId)
+      .where(sql`${table.state} = 'proposed'`),
+    uniqueIndex("household_agreement_one_active_uidx")
+      .on(table.agreementId)
+      .where(sql`${table.state} = 'active'`),
+    check(
+      "household_agreement_version_state_check",
+      sql`${table.state} in ('proposed', 'active', 'superseded', 'rejected', 'withdrawn')`,
+    ),
+    check(
+      "household_agreement_version_effective_state_check",
+      sql`(${table.state} in ('active', 'superseded') and ${table.effectiveFrom} is not null) or (${table.state} in ('proposed', 'rejected', 'withdrawn') and ${table.effectiveFrom} is null)`,
+    ),
+    check(
+      "household_agreement_version_interval_check",
+      sql`${table.effectiveUntil} is null or (${table.state} = 'superseded' and ${table.effectiveFrom} < ${table.effectiveUntil})`,
+    ),
+    check(
+      "household_agreement_version_terminal_check",
+      sql`(${table.state} in ('rejected', 'withdrawn') and ${table.terminalAt} is not null) or (${table.state} not in ('rejected', 'withdrawn') and ${table.terminalAt} is null)`,
+    ),
+  ],
+);
+
+export const householdAgreementParticipant = pgTable(
+  "household_agreement_participant",
+  {
+    versionId: uuid("version_id").notNull(),
+    agreementId: uuid("agreement_id").notNull(),
+    householdId: uuid("household_id").notNull(),
+    membershipId: uuid("membership_id").notNull(),
+    applicationUserId: uuid("application_user_id").notNull(),
+    weightBasisPoints: integer("weight_basis_points").notNull(),
+    consent: text("consent").notNull().default("pending"),
+    decidedAt: timestamp("decided_at", { withTimezone: true }),
+  },
+  (table) => [
+    check(
+      "household_agreement_participant_weight_check",
+      sql`${table.weightBasisPoints} between 1 and 9999`,
+    ),
+    check(
+      "household_agreement_participant_consent_check",
+      sql`(${table.consent} = 'pending' and ${table.decidedAt} is null) or (${table.consent} in ('confirmed', 'rejected') and ${table.decidedAt} is not null)`,
+    ),
+    check(
+      "household_agreement_participant_consent_value_check",
+      sql`${table.consent} in ('pending', 'confirmed', 'rejected')`,
+    ),
+    foreignKey({
+      name: "household_agreement_participant_version_fk",
+      columns: [table.versionId, table.agreementId],
+      foreignColumns: [
+        householdAgreementVersion.id,
+        householdAgreementVersion.agreementId,
+      ],
+    }),
+    foreignKey({
+      name: "household_agreement_participant_membership_fk",
+      columns: [table.membershipId, table.householdId, table.applicationUserId],
+      foreignColumns: [
+        householdMembership.id,
+        householdMembership.householdId,
+        householdMembership.applicationUserId,
+      ],
+    }),
+    foreignKey({
+      name: "household_agreement_participant_agreement_fk",
+      columns: [table.agreementId, table.householdId],
+      foreignColumns: [householdAgreement.id, householdAgreement.householdId],
+    }),
+    uniqueIndex("household_agreement_participant_period_uidx").on(
+      table.versionId,
+      table.membershipId,
+    ),
+    index("household_agreement_participant_user_idx").on(
+      table.applicationUserId,
+      table.versionId,
     ),
   ],
 );

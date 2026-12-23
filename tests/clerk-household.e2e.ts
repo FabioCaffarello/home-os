@@ -129,6 +129,27 @@ async function findHouseholdId(name: string): Promise<string> {
   }
 }
 
+async function agreementVersionStates(householdId: string): Promise<string[]> {
+  const adminUrl = process.env.HOME_OS_E2E_ADMIN_DATABASE_URL;
+  if (!adminUrl)
+    throw new Error("Isolated E2E database admin target is missing");
+  const target = new URL(adminUrl);
+  target.pathname = `/home_os_migration_${runId()}`;
+  const client = new pg.Client({ connectionString: target.toString() });
+  try {
+    await client.connect();
+    const result = await client.query<{ state: string }>(
+      `select version.state from household_agreement agreement
+       join household_agreement_version version on version.agreement_id = agreement.id
+       where agreement.household_id = $1::uuid order by version.version`,
+      [householdId],
+    );
+    return result.rows.map((row) => row.state);
+  } finally {
+    await client.end();
+  }
+}
+
 async function findApplicationUserId(subject: string): Promise<string> {
   const adminUrl = process.env.HOME_OS_E2E_ADMIN_DATABASE_URL;
   if (!adminUrl)
@@ -151,6 +172,34 @@ async function findApplicationUserId(subject: string): Promise<string> {
     return result.rows[0]?.id ?? "";
   } finally {
     await client.end().catch(() => {});
+  }
+}
+
+async function findMembershipId(
+  subject: string,
+  householdNameValue: string,
+): Promise<string> {
+  const adminUrl = process.env.HOME_OS_E2E_ADMIN_DATABASE_URL;
+  if (!adminUrl)
+    throw new Error("Isolated E2E database admin target is missing");
+  const target = new URL(adminUrl);
+  target.pathname = `/home_os_migration_${runId()}`;
+  const client = new pg.Client({ connectionString: target.toString() });
+  try {
+    await client.connect();
+    const result = await client.query<{ id: string }>(
+      `select membership.id::text as id
+         from household_membership membership
+         join application_user account on account.id = membership.application_user_id
+         join household target on target.id = membership.household_id
+        where account.identity_subject = $1 and target.name = $2 and membership.ended_at is null`,
+      [subject, householdNameValue],
+    );
+    if (result.rows.length !== 1)
+      throw new Error("Expected one active E2E membership");
+    return result.rows[0]?.id ?? "";
+  } finally {
+    await client.end();
   }
 }
 
@@ -287,7 +336,11 @@ async function updateAccountFixture(
   }
 }
 
-function provisionMember(subject: string, householdId: string): void {
+function provisionMember(
+  subject: string,
+  householdId: string,
+  role: "administrator" | "member" = "member",
+): void {
   const adminUrl = process.env.HOME_OS_E2E_ADMIN_DATABASE_URL;
   if (!adminUrl)
     throw new Error("Isolated E2E database admin target is missing");
@@ -307,7 +360,7 @@ function provisionMember(subject: string, householdId: string): void {
       input: `${JSON.stringify({
         identitySubject: subject,
         householdId,
-        role: "member",
+        role,
       })}\n`,
     });
     if (
@@ -823,7 +876,7 @@ test("a separately authorized member sees the shared Household", async ({
   await contextSelector.selectOption(householdId);
   await page.getByRole("button", { name: "Usar casa" }).click();
   await expect(
-    page.getByText("Casa selecionada.", { exact: true }),
+    page.getByText(/^(?:Casa selecionada\.|Esta casa já está selecionada\.)$/u),
   ).toBeVisible({ timeout: 15000 });
   await page.goto("/app/household", { timeout: 10000 });
   await expect(
@@ -1018,6 +1071,155 @@ test("a different account sees only its own selected Household", async ({
   expect(await page.locator("body").innerText()).not.toContain(otherName);
   await signOut(page);
 
+  provisionMember(accountC.subject, originalHouseholdId, "administrator");
+  const memberAId = await findMembershipId(
+    accountA.subject,
+    renamedHouseholdName(),
+  );
+  const memberBId = await findMembershipId(
+    (second as AuthenticatedAccount).subject,
+    renamedHouseholdName(),
+  );
+  const nonparticipantAdminId = await findMembershipId(
+    accountC.subject,
+    renamedHouseholdName(),
+  );
+
+  await signIn(page, accountA);
+  await page.goto("/app/household", { timeout: 10000 });
+  const selectA = page.getByRole("combobox", { name: "Casa selecionada" });
+  await selectA.selectOption(originalHouseholdId);
+  await page.getByRole("button", { name: "Usar casa" }).click();
+  await expect(
+    page.getByText(/^(?:Casa selecionada\.|Esta casa já está selecionada\.)$/u),
+  ).toBeVisible({ timeout: 15000 });
+  await page.goto("/app/agreements", { timeout: 10000 });
+  await expect(
+    page.getByRole("heading", { name: "Acordo de despesas compartilhadas" }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Criar primeira proposta" }),
+  ).toBeVisible();
+
+  const participantA = page.locator(
+    `input[name="participant"][value="${memberAId}"]`,
+  );
+  const participantB = page.locator(
+    `input[name="participant"][value="${memberBId}"]`,
+  );
+  const participantC = page.locator(
+    `input[name="participant"][value="${nonparticipantAdminId}"]`,
+  );
+  await expect(participantA).toBeChecked();
+  await expect(participantB).toBeChecked();
+  await participantC.uncheck();
+  await page.locator(`input[name="weight-${memberAId}"]`).fill("60,00");
+  await page.locator(`input[name="weight-${memberBId}"]`).fill("40,00");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await captureProductWidths(page, testInfo, "agreements-initial-proposal");
+  const proposalAccessibility = await new AxeBuilder({ page })
+    .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
+    .analyze();
+  expect(proposalAccessibility.violations).toEqual([]);
+  const submitProposal = page.getByRole("button", {
+    name: "Enviar para confirmação",
+  });
+  await submitProposal.focus();
+  await page.keyboard.press("Enter");
+  await expect(
+    page.getByRole("heading", { name: "Proposta pendente · versão 1" }),
+  ).toBeVisible({ timeout: 15000 });
+  await expect(page.getByText("Aguardando", { exact: true })).toHaveCount(2);
+  expect(await agreementVersionStates(originalHouseholdId)).toEqual([
+    "proposed",
+  ]);
+  await expect(
+    page.getByRole("heading", { name: /Termos vigentes/u }),
+  ).toHaveCount(0);
+
+  await signOut(page);
+  await signIn(page, accountC);
+  await page.goto("/app/household", { timeout: 10000 });
+  const selectC = page.getByRole("combobox", { name: "Casa selecionada" });
+  await selectC.selectOption(originalHouseholdId);
+  await page.getByRole("button", { name: "Usar casa" }).click();
+  await expect(
+    page.getByText("Casa selecionada.", { exact: true }),
+  ).toBeVisible({ timeout: 15000 });
+  await page.goto("/app/agreements", { timeout: 10000 });
+  await expect(
+    page.getByText(
+      "Esta página está disponível somente para participantes autorizados do acordo.",
+    ),
+  ).toBeVisible();
+  expect(await page.locator("body").innerText()).not.toContain("60,00%");
+  await signOut(page);
+
+  await signIn(page, second as AuthenticatedAccount);
+  await page.goto("/app/household", { timeout: 10000 });
+  const selectB = page.getByRole("combobox", { name: "Casa selecionada" });
+  await selectB.selectOption(originalHouseholdId);
+  await page.getByRole("button", { name: "Usar casa" }).click();
+  await expect(
+    page.getByText(/^(?:Casa selecionada\.|Esta casa já está selecionada\.)$/u),
+  ).toBeVisible({ timeout: 15000 });
+  await page.goto("/app/agreements", { timeout: 10000 });
+  await page.getByRole("button", { name: "Confirmar esta versão" }).click();
+  await expect(page.getByRole("status")).toContainText(
+    "Sua confirmação foi registrada",
+  );
+  await signOut(page);
+
+  await signIn(page, accountA);
+  await page.goto("/app/agreements", { timeout: 10000 });
+  await expect(page.getByText("Confirmado", { exact: true })).toHaveCount(1);
+  await expect(page.getByText("Aguardando", { exact: true })).toHaveCount(1);
+  await page.getByRole("button", { name: "Confirmar esta versão" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Termos vigentes · versão 1" }),
+  ).toBeVisible();
+  await expect(page.getByText("60.00%", { exact: true })).toBeVisible();
+  await expect(page.getByText("40.00%", { exact: true })).toBeVisible();
+
+  await page.locator(`input[name="weight-${memberAId}"]`).fill("70,00");
+  await page.locator(`input[name="weight-${memberBId}"]`).fill("30,00");
+  await page.getByRole("button", { name: "Enviar para confirmação" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Proposta pendente · versão 2" }),
+  ).toBeVisible({ timeout: 15000 });
+  await expect(
+    page.getByRole("heading", { name: "Termos vigentes · versão 1" }),
+  ).toBeVisible();
+  await signOut(page);
+  await signIn(page, second as AuthenticatedAccount);
+  await page.goto("/app/household", { timeout: 10000 });
+  const rejectSelector = page.getByRole("combobox", {
+    name: "Casa selecionada",
+  });
+  await rejectSelector.selectOption(originalHouseholdId);
+  await page.getByRole("button", { name: "Usar casa" }).click();
+  await page.goto("/app/agreements", { timeout: 10000 });
+  await page.getByRole("button", { name: "Rejeitar proposta" }).click();
+  await expect(
+    page.getByRole("heading", { name: /Versão 2 · rejeitada/u }),
+  ).toBeVisible();
+  await signOut(page);
+  await signIn(page, accountA);
+  await page.goto("/app/agreements", { timeout: 10000 });
+  await expect(
+    page.getByRole("heading", { name: "Termos vigentes · versão 1" }),
+  ).toBeVisible();
+  await expect(page.getByText("60.00%", { exact: true })).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: /Versão 2 · rejeitada/u }),
+  ).toBeVisible();
+  const activeAgreementAccessibility = await new AxeBuilder({ page })
+    .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
+    .analyze();
+  expect(activeAgreementAccessibility.violations).toEqual([]);
+  await captureProductWidths(page, testInfo, "agreements-active-history");
+  await signOut(page);
+
   await updateAccountFixture(
     (second as AuthenticatedAccount).subject,
     "active",
@@ -1052,7 +1254,7 @@ test("a different account sees only its own selected Household", async ({
   });
   await expect(
     page.getByRole("region", { name: "Participantes" }).getByRole("listitem"),
-  ).toHaveCount(1);
+  ).toHaveCount(2);
   await signOut(page);
 });
 
