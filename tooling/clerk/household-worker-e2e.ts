@@ -231,6 +231,8 @@ export class HouseholdWorkerE2eDatabase {
             "household",
             "household_membership",
             "household_onboarding",
+            "household_invitation",
+            "household_claim_attempt",
           ]) {
             await roleClient.query(
               `ALTER TABLE public.${pg.escapeIdentifier(table)} OWNER TO ${pg.escapeIdentifier(this.roleTarget.migrator)}`,
@@ -242,6 +244,19 @@ export class HouseholdWorkerE2eDatabase {
           await roleClient.query(
             `ALTER FUNCTION public.rename_selected_household(uuid, uuid, text, text) OWNER TO ${pg.escapeIdentifier(this.roleTarget.migrator)}`,
           );
+          for (const signature of [
+            "issue_household_invitation(uuid, uuid, uuid, text, timestamptz)",
+            "list_household_invitations(uuid, timestamptz)",
+            "revoke_household_invitation(uuid, uuid, timestamptz)",
+            "claim_household_invitation(uuid, text, timestamptz)",
+            "get_my_admission_requests(uuid, timestamptz)",
+            "withdraw_admission_request(uuid, uuid, timestamptz)",
+            "decide_household_admission(uuid, uuid, text, timestamptz)",
+          ]) {
+            await roleClient.query(
+              `ALTER FUNCTION public.${signature} OWNER TO ${pg.escapeIdentifier(this.roleTarget.migrator)}`,
+            );
+          }
           await roleClient.query("COMMIT");
         } catch (error) {
           await roleClient.query("ROLLBACK").catch(() => {});

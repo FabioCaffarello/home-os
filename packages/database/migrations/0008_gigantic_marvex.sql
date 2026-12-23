@@ -1,0 +1,1 @@
+ALTER TABLE "household_invitation" ADD CONSTRAINT "household_invitation_digest_check" CHECK ("household_invitation"."secret_digest" ~ '^[0-9a-f]{64}$');

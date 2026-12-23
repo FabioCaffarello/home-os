@@ -16,6 +16,7 @@ DECLARE
   runtime_temp_password text := nullif(current_setting('home_os.runtime_temp_password', true), '');
   item record;
   household_table text;
+  household_function text;
   found_role record;
   temporary_password text;
 BEGIN
@@ -301,6 +302,45 @@ BEGIN
     END IF;
   END IF;
 
+  FOREACH household_function IN ARRAY ARRAY[
+    'public.issue_household_invitation(uuid,uuid,uuid,text,timestamptz)',
+    'public.list_household_invitations(uuid,timestamptz)',
+    'public.revoke_household_invitation(uuid,uuid,timestamptz)',
+    'public.claim_household_invitation(uuid,text,timestamptz)',
+    'public.get_my_admission_requests(uuid,timestamptz)',
+    'public.withdraw_admission_request(uuid,uuid,timestamptz)',
+    'public.decide_household_admission(uuid,uuid,text,timestamptz)'
+  ] LOOP
+    IF to_regprocedure(household_function) IS NOT NULL THEN
+      IF pg_get_userbyid((SELECT function.proowner FROM pg_proc function
+                           WHERE function.oid = to_regprocedure(household_function))) <> migrator THEN
+        RAISE EXCEPTION 'Household admission function is not owned by the migration role';
+      END IF;
+      IF NOT EXISTS (
+        SELECT 1 FROM pg_proc function
+         WHERE function.oid = to_regprocedure(household_function)
+           AND function.prosecdef
+           AND function.proconfig = ARRAY['search_path=pg_catalog, pg_temp']
+      ) THEN
+        RAISE EXCEPTION 'Household admission function hardening does not match the approved contract';
+      END IF;
+      IF EXISTS (
+        SELECT 1 FROM pg_proc function
+        CROSS JOIN LATERAL aclexplode(coalesce(
+          function.proacl, acldefault('f', function.proowner)
+        )) acl
+         WHERE function.oid = to_regprocedure(household_function)
+           AND acl.grantee = 0 AND acl.privilege_type = 'EXECUTE'
+      ) THEN
+        RAISE EXCEPTION 'PUBLIC has unexpected EXECUTE on a Household admission function';
+      END IF;
+      EXECUTE format('GRANT EXECUTE ON FUNCTION %s TO %I', household_function, runtime);
+      IF NOT has_function_privilege(runtime, household_function, 'EXECUTE') THEN
+        RAISE EXCEPTION 'Household admission function EXECUTE grant did not become effective';
+      END IF;
+    END IF;
+  END LOOP;
+
   FOREACH household_table IN ARRAY ARRAY[
     'household',
     'household_membership',
@@ -335,6 +375,31 @@ BEGIN
       EXECUTE format('GRANT SELECT, INSERT ON TABLE public.%I TO %I', household_table, runtime);
       IF NOT has_table_privilege(runtime, format('public.%I', household_table), 'SELECT, INSERT') THEN
         RAISE EXCEPTION 'Household runtime grants did not become effective';
+      END IF;
+    END IF;
+  END LOOP;
+
+  FOREACH household_table IN ARRAY ARRAY[
+    'household_invitation',
+    'household_claim_attempt'
+  ] LOOP
+    IF to_regclass(format('public.%I', household_table)) IS NOT NULL THEN
+      IF pg_get_userbyid((
+        SELECT relowner FROM pg_class
+         WHERE oid = to_regclass(format('public.%I', household_table))
+      )) <> migrator THEN
+        RAISE EXCEPTION 'Household admission tables must be owned by the migration role';
+      END IF;
+      IF EXISTS (
+        SELECT 1
+          FROM pg_class table_row
+          CROSS JOIN LATERAL aclexplode(coalesce(
+            table_row.relacl, acldefault('r', table_row.relowner)
+          )) acl
+         WHERE table_row.oid = to_regclass(format('public.%I', household_table))
+           AND (acl.grantee = 0 OR acl.grantee = (SELECT oid FROM pg_roles WHERE rolname = runtime))
+      ) THEN
+        RAISE EXCEPTION 'Household admission tables must not be directly accessible to PUBLIC or runtime';
       END IF;
     END IF;
   END LOOP;

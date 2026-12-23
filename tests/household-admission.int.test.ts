@@ -1,0 +1,566 @@
+import { createHash, randomUUID } from "node:crypto";
+import { drizzle } from "drizzle-orm/node-postgres";
+import { migrate } from "drizzle-orm/node-postgres/migrator";
+import pg from "pg";
+import { expect, it } from "vitest";
+import {
+  ClaimHouseholdInvitation,
+  DecideAdmissionRequest,
+  ListMyAdmissionRequests,
+  IssueHouseholdInvitation,
+  ListHouseholdInvitations,
+  RevokeHouseholdInvitation,
+  WithdrawAdmissionRequest,
+  type InvitationCodeService,
+} from "../packages/core/src/index";
+import { PostgresHouseholdInvitationRepository } from "../apps/web/src/server/household/postgres-household-invitations";
+import { openDatabase } from "../packages/database/src/index";
+import { Uuid } from "../packages/kernel/src/index";
+
+const adminUrl = process.env.HOME_OS_TEST_DATABASE_URL;
+if (
+  !adminUrl ||
+  !/^postgres(?:ql)?:\/\/[^@]+@(?:127\.0\.0\.1|localhost):55432\/home_os_f0_test$/.test(
+    adminUrl,
+  )
+)
+  throw new Error("A dedicated local PostgreSQL 18 test database is required");
+
+class TestInvitationCodes implements InvitationCodeService {
+  private index = 0;
+
+  async issue() {
+    this.index += 1;
+    const code = `HHI-${this.index.toString(16).padStart(64, "0")}`;
+    return { code, digest: await this.digest(code) };
+  }
+
+  async digest(code: string) {
+    return createHash("sha256").update(code).digest("hex");
+  }
+}
+
+it("enforces Household invitation lifecycle, authorization, rate limit and atomic approval in isolated PostgreSQL", async () => {
+  const database = `home_os_migration_${randomUUID().replaceAll("-", "")}`;
+  const admin = new pg.Client({ connectionString: adminUrl });
+  let created = false;
+  await admin.connect();
+  try {
+    await admin.query(`CREATE DATABASE ${pg.escapeIdentifier(database)}`);
+    created = true;
+    const target = new URL(adminUrl);
+    target.pathname = `/${database}`;
+    const migrator = new pg.Client({ connectionString: target.toString() });
+    await migrator.connect();
+    try {
+      await migrate(drizzle(migrator), {
+        migrationsFolder: "packages/database/migrations",
+      });
+    } finally {
+      await migrator.end();
+    }
+
+    const client = new pg.Client({ connectionString: target.toString() });
+    await client.connect();
+    const databaseOne = openDatabase(target.toString());
+    const databaseTwo = openDatabase(target.toString());
+    try {
+      const actorA = randomUUID();
+      const actorB = randomUUID();
+      const actorC = randomUUID();
+      const actorD = randomUUID();
+      const actorE = randomUUID();
+      const actorF = randomUUID();
+      const actorG = randomUUID();
+      const actorH = randomUUID();
+      const actorI = randomUUID();
+      const actorJ = randomUUID();
+      const houseA = randomUUID();
+      const houseC = randomUUID();
+      await client.query(
+        `insert into application_user (id, identity_subject, active) values
+          ($1, 'admission-A', true), ($2, 'admission-B', true), ($3, 'admission-C', true),
+          ($4, 'admission-D', true), ($5, 'admission-E', true), ($6, 'admission-F', true),
+          ($7, 'admission-G', true), ($8, 'admission-H', true),
+          ($9, 'admission-I', true), ($10, 'admission-J', true)`,
+        [
+          actorA,
+          actorB,
+          actorC,
+          actorD,
+          actorE,
+          actorF,
+          actorG,
+          actorH,
+          actorI,
+          actorJ,
+        ],
+      );
+      await client.query(
+        `insert into household (id, name) values ($1, 'Admission A'), ($2, 'Admission C')`,
+        [houseA, houseC],
+      );
+      await client.query(
+        `insert into household_membership (household_id, application_user_id, role, is_selected) values
+          ($1, $2, 'administrator', true), ($1, $3, 'administrator', false),
+          ($4, $5, 'administrator', true)`,
+        [houseA, actorA, actorE, houseC, actorC],
+      );
+
+      const principalA = { userId: new Uuid(actorA) };
+      const principalB = { userId: new Uuid(actorB) };
+      const principalC = { userId: new Uuid(actorC) };
+      const principalD = { userId: new Uuid(actorD) };
+      const principalE = { userId: new Uuid(actorE) };
+      const principalF = { userId: new Uuid(actorF) };
+      const principalG = { userId: new Uuid(actorG) };
+      const principalH = { userId: new Uuid(actorH) };
+      const principalI = { userId: new Uuid(actorI) };
+      const principalJ = { userId: new Uuid(actorJ) };
+      const repoOne = new PostgresHouseholdInvitationRepository(databaseOne.db);
+      const repoTwo = new PostgresHouseholdInvitationRepository(databaseTwo.db);
+      const codes = new TestInvitationCodes();
+      let clock = new Date("2026-12-22T12:00:00.000Z");
+      const issue = new IssueHouseholdInvitation(
+        repoOne,
+        codes,
+        randomUUID,
+        () => clock,
+      );
+      const issueWith = async (
+        principal: typeof principalA,
+        requestKey = randomUUID(),
+      ) => {
+        return issue.execute({ principal, requestKey: new Uuid(requestKey) });
+      };
+
+      const issued = await issueWith(principalA);
+      expect(issued.ok).toBe(true);
+      if (!issued.ok) throw new Error("Expected invitation issuance");
+      expect(issued.value.code).toMatch(/^HHI-[0-9a-f]{64}$/u);
+      const replayed = await issue.execute({
+        principal: principalA,
+        requestKey: new Uuid(
+          (
+            await client.query<{ issue_request_key: string }>(
+              "select issue_request_key::text as issue_request_key from household_invitation where id = $1::uuid",
+              [issued.value.invitation.id.toString()],
+            )
+          ).rows[0]!.issue_request_key,
+        ),
+      });
+      expect(replayed).toMatchObject({
+        ok: true,
+        value: { replayed: true, code: null },
+      });
+      const digest = await client.query<{ secret_digest: string }>(
+        "select secret_digest from household_invitation where id = $1::uuid",
+        [issued.value.invitation.id.toString()],
+      );
+      expect(digest.rows[0]?.secret_digest).toBe(
+        await codes.digest(issued.value.code!),
+      );
+      expect(digest.rows[0]?.secret_digest).not.toBe(issued.value.code);
+
+      const foreignList = await new ListHouseholdInvitations(repoOne).execute({
+        principal: principalC,
+      });
+      expect(foreignList).toMatchObject({
+        ok: true,
+        value: { invitations: [] },
+      });
+      const foreignDecision = await new DecideAdmissionRequest(
+        repoOne,
+        () => clock,
+      ).execute({
+        principal: principalC,
+        invitationId: issued.value.invitation.id,
+        decision: "approved",
+      });
+      expect(foreignDecision).toEqual({ ok: false, error: "not-authorized" });
+
+      const claim = await new ClaimHouseholdInvitation(
+        repoOne,
+        codes,
+        () => clock,
+      ).execute({
+        principal: principalB,
+        code: issued.value.code!,
+      });
+      expect(claim.ok).toBe(true);
+      if (!claim.ok) throw new Error("Expected B to claim the invitation");
+      expect(
+        await new DecideAdmissionRequest(repoOne, () => clock).execute({
+          principal: principalC,
+          invitationId: issued.value.invitation.id,
+          decision: "approved",
+        }),
+      ).toEqual({ ok: false, error: "not-authorized" });
+      const ownStatus = await new ListMyAdmissionRequests(
+        repoOne,
+        () => clock,
+      ).execute({ principal: principalB });
+      expect(ownStatus.value).toMatchObject([{ state: "claimed" }]);
+      expect(JSON.stringify(ownStatus)).not.toContain(houseA);
+      const adminList = await new ListHouseholdInvitations(repoOne).execute({
+        principal: principalA,
+      });
+      expect(adminList.ok && adminList.value.invitations[0]?.state).toBe(
+        "claimed",
+      );
+
+      const secondClaim = await new ClaimHouseholdInvitation(
+        repoOne,
+        codes,
+        () => clock,
+      ).execute({
+        principal: principalB,
+        code: issued.value.code!,
+      });
+      expect(secondClaim).toEqual({ ok: false, error: "unavailable" });
+
+      const decisionOne = new DecideAdmissionRequest(
+        repoOne,
+        () => clock,
+      ).execute({
+        principal: principalA,
+        invitationId: issued.value.invitation.id,
+        decision: "approved",
+      });
+      const decisionTwo = new DecideAdmissionRequest(
+        repoTwo,
+        () => clock,
+      ).execute({
+        principal: principalE,
+        invitationId: issued.value.invitation.id,
+        decision: "approved",
+      });
+      await expect(Promise.all([decisionOne, decisionTwo])).resolves.toEqual([
+        { ok: true, value: { status: "approved" } },
+        { ok: true, value: { status: "approved" } },
+      ]);
+      const membership = await client.query<{
+        role: string;
+        is_selected: boolean;
+      }>(
+        `select role, is_selected from household_membership
+          where household_id = $1::uuid and application_user_id = $2::uuid`,
+        [houseA, actorB],
+      );
+      expect(membership.rows).toEqual([{ role: "member", is_selected: true }]);
+      const replayApproval = await new DecideAdmissionRequest(
+        repoOne,
+        () => clock,
+      ).execute({
+        principal: principalA,
+        invitationId: issued.value.invitation.id,
+        decision: "approved",
+      });
+      expect(replayApproval).toEqual({
+        ok: true,
+        value: { status: "approved" },
+      });
+      const onboarding = await client.query(
+        "select 1 from household_onboarding where application_user_id = $1::uuid",
+        [actorB],
+      );
+      expect(onboarding.rows).toHaveLength(0);
+
+      await client.query(
+        "insert into household_membership (household_id, application_user_id, role, is_selected) values ($1::uuid, $2::uuid, 'member', false)",
+        [houseC, actorB],
+      );
+      const membershipCount = await client.query<{ count: string }>(
+        "select count(*)::text as count from household_membership where application_user_id = $1::uuid",
+        [actorB],
+      );
+      expect(membershipCount.rows[0]?.count).toBe("2");
+
+      const authorityInvite = await issueWith(principalA);
+      if (!authorityInvite.ok || !authorityInvite.value.code)
+        throw new Error("Expected authority revalidation invitation");
+      expect(
+        await new ClaimHouseholdInvitation(repoOne, codes, () => clock).execute(
+          {
+            principal: principalI,
+            code: authorityInvite.value.code,
+          },
+        ),
+      ).toMatchObject({ ok: true });
+      await client.query(
+        "update household_membership set role = 'member' where household_id = $1::uuid and application_user_id = $2::uuid",
+        [houseA, actorE],
+      );
+      expect(
+        await new DecideAdmissionRequest(repoOne, () => clock).execute({
+          principal: principalE,
+          invitationId: authorityInvite.value.invitation.id,
+          decision: "rejected",
+        }),
+      ).toEqual({ ok: false, error: "not-authorized" });
+      await client.query(
+        "update application_user set active = false where id = $1::uuid",
+        [actorE],
+      );
+      expect(
+        await new DecideAdmissionRequest(repoOne, () => clock).execute({
+          principal: principalE,
+          invitationId: authorityInvite.value.invitation.id,
+          decision: "rejected",
+        }),
+      ).toEqual({ ok: false, error: "account-inactive" });
+
+      const withdrawnInvite = await issueWith(principalA);
+      if (!withdrawnInvite.ok)
+        throw new Error("Expected withdrawal invitation");
+      const claimD = await new ClaimHouseholdInvitation(
+        repoOne,
+        codes,
+        () => clock,
+      ).execute({
+        principal: principalD,
+        code: withdrawnInvite.value.code!,
+      });
+      expect(claimD.ok).toBe(true);
+      const withdrawn = await new WithdrawAdmissionRequest(
+        repoOne,
+        () => clock,
+      ).execute({
+        principal: principalD,
+        invitationId: withdrawnInvite.value.invitation.id,
+      });
+      expect(withdrawn).toMatchObject({
+        ok: true,
+        value: { status: "withdrawn" },
+      });
+      expect(
+        await new WithdrawAdmissionRequest(repoOne, () => clock).execute({
+          principal: principalD,
+          invitationId: withdrawnInvite.value.invitation.id,
+        }),
+      ).toMatchObject({
+        ok: true,
+        value: { status: "withdrawn" },
+      });
+
+      const rejectedInvite = await issueWith(principalA);
+      if (!rejectedInvite.ok || !rejectedInvite.value.code)
+        throw new Error("Expected rejection invitation");
+      expect(
+        await new ClaimHouseholdInvitation(repoOne, codes, () => clock).execute(
+          {
+            principal: principalD,
+            code: rejectedInvite.value.code,
+          },
+        ),
+      ).toMatchObject({ ok: true });
+      const rejected = await new DecideAdmissionRequest(
+        repoOne,
+        () => clock,
+      ).execute({
+        principal: principalA,
+        invitationId: rejectedInvite.value.invitation.id,
+        decision: "rejected",
+      });
+      expect(rejected).toEqual({ ok: true, value: { status: "rejected" } });
+      expect(
+        await new ListMyAdmissionRequests(repoOne, () => clock).execute({
+          principal: principalD,
+        }),
+      ).toMatchObject({
+        value: expect.arrayContaining([
+          expect.objectContaining({ state: "rejected" }),
+        ]),
+      });
+      expect(
+        await new DecideAdmissionRequest(repoOne, () => clock).execute({
+          principal: principalA,
+          invitationId: rejectedInvite.value.invitation.id,
+          decision: "approved",
+        }),
+      ).toEqual({ ok: false, error: "terminal" });
+
+      const competingInvite = await issueWith(principalA);
+      if (!competingInvite.ok || !competingInvite.value.code)
+        throw new Error("Expected competing admission invitation");
+      expect(
+        await new ClaimHouseholdInvitation(repoOne, codes, () => clock).execute(
+          {
+            principal: principalH,
+            code: competingInvite.value.code,
+          },
+        ),
+      ).toMatchObject({ ok: true });
+      await client.query(
+        "insert into household_membership (household_id, application_user_id, role, is_selected) values ($1::uuid, $2::uuid, 'member', true)",
+        [houseC, actorH],
+      );
+      expect(
+        await new DecideAdmissionRequest(repoOne, () => clock).execute({
+          principal: principalA,
+          invitationId: competingInvite.value.invitation.id,
+          decision: "approved",
+        }),
+      ).toEqual({ ok: false, error: "conflict" });
+      const unchangedSelection = await client.query<{ household_id: string }>(
+        "select household_id::text as household_id from household_membership where application_user_id = $1::uuid and is_selected",
+        [actorH],
+      );
+      expect(unchangedSelection.rows).toEqual([{ household_id: houseC }]);
+
+      const inactiveRequesterInvite = await issueWith(principalA);
+      if (!inactiveRequesterInvite.ok || !inactiveRequesterInvite.value.code)
+        throw new Error("Expected inactive requester invitation");
+      expect(
+        await new ClaimHouseholdInvitation(repoOne, codes, () => clock).execute(
+          {
+            principal: principalD,
+            code: inactiveRequesterInvite.value.code,
+          },
+        ),
+      ).toMatchObject({ ok: true });
+      await client.query(
+        "update application_user set active = false where id = $1::uuid",
+        [actorD],
+      );
+      expect(
+        await new DecideAdmissionRequest(repoOne, () => clock).execute({
+          principal: principalA,
+          invitationId: inactiveRequesterInvite.value.invitation.id,
+          decision: "approved",
+        }),
+      ).toEqual({ ok: false, error: "requester-inactive" });
+
+      const expiringRequestInvite = await issueWith(principalA);
+      if (!expiringRequestInvite.ok || !expiringRequestInvite.value.code)
+        throw new Error("Expected request expiry invitation");
+      expect(
+        await new ClaimHouseholdInvitation(repoOne, codes, () => clock).execute(
+          {
+            principal: principalG,
+            code: expiringRequestInvite.value.code,
+          },
+        ),
+      ).toMatchObject({ ok: true });
+      const requestExpiredAt = new Date(
+        clock.getTime() + 7 * 24 * 60 * 60 * 1000,
+      );
+      expect(
+        await new DecideAdmissionRequest(
+          repoOne,
+          () => requestExpiredAt,
+        ).execute({
+          principal: principalA,
+          invitationId: expiringRequestInvite.value.invitation.id,
+          decision: "approved",
+        }),
+      ).toEqual({ ok: false, error: "expired" });
+      expect(
+        await new ListMyAdmissionRequests(
+          repoOne,
+          () => requestExpiredAt,
+        ).execute({ principal: principalG }),
+      ).toMatchObject({
+        value: expect.arrayContaining([
+          expect.objectContaining({ state: "expired" }),
+        ]),
+      });
+
+      const revokedInvite = await issueWith(principalA);
+      if (!revokedInvite.ok) throw new Error("Expected revocation invitation");
+      const revoked = await new RevokeHouseholdInvitation(
+        repoOne,
+        () => clock,
+      ).execute({
+        principal: principalA,
+        invitationId: revokedInvite.value.invitation.id,
+      });
+      expect(revoked).toMatchObject({ ok: true, value: { status: "revoked" } });
+      const revokedClaim = await new ClaimHouseholdInvitation(
+        repoOne,
+        codes,
+        () => clock,
+      ).execute({
+        principal: principalG,
+        code: revokedInvite.value.code!,
+      });
+      expect(revokedClaim).toEqual({ ok: false, error: "unavailable" });
+
+      const invalidAttempts = await Promise.all(
+        Array.from({ length: 8 }, (_, attempt) =>
+          new ClaimHouseholdInvitation(repoOne, codes, () => clock).execute({
+            principal: principalF,
+            code: `invalid-${attempt}`,
+          }),
+        ),
+      );
+      expect(
+        invalidAttempts.filter(
+          (result) => !result.ok && result.error === "unavailable",
+        ),
+      ).toHaveLength(5);
+      expect(
+        invalidAttempts.filter(
+          (result) => !result.ok && result.error === "rate-limited",
+        ),
+      ).toHaveLength(3);
+      clock = new Date(clock.getTime() + 15 * 60 * 1000 + 1);
+      expect(
+        await new ClaimHouseholdInvitation(repoOne, codes, () => clock).execute(
+          {
+            principal: principalF,
+            code: "invalid-after-window",
+          },
+        ),
+      ).toEqual({ ok: false, error: "unavailable" });
+
+      const expiryInvite = await issueWith(principalA);
+      if (!expiryInvite.ok) throw new Error("Expected expiry invitation");
+      const expiredAt = new Date(
+        expiryInvite.value.invitation.expiresAt.getTime(),
+      );
+      const expiredClaim = await new ClaimHouseholdInvitation(
+        repoOne,
+        codes,
+        () => expiredAt,
+      ).execute({
+        principal: principalG,
+        code: expiryInvite.value.code!,
+      });
+      expect(expiredClaim).toEqual({ ok: false, error: "unavailable" });
+
+      const concurrentClaimInvite = await issueWith(principalA);
+      if (!concurrentClaimInvite.ok || !concurrentClaimInvite.value.code)
+        throw new Error("Expected concurrent claim invitation");
+      const concurrentClaims = await Promise.all([
+        new ClaimHouseholdInvitation(repoOne, codes, () => clock).execute({
+          principal: principalI,
+          code: concurrentClaimInvite.value.code,
+        }),
+        new ClaimHouseholdInvitation(repoTwo, codes, () => clock).execute({
+          principal: principalJ,
+          code: concurrentClaimInvite.value.code,
+        }),
+      ]);
+      expect(concurrentClaims.filter((result) => result.ok)).toHaveLength(1);
+      expect(
+        concurrentClaims.filter(
+          (result) => !result.ok && result.error === "unavailable",
+        ),
+      ).toHaveLength(1);
+    } finally {
+      await client.end();
+      await databaseOne.close();
+      await databaseTwo.close();
+    }
+  } finally {
+    if (created) {
+      await admin.query(
+        "select pg_terminate_backend(pid) from pg_stat_activity where datname=$1 and pid<>pg_backend_pid()",
+        [database],
+      );
+      await admin.query(`DROP DATABASE ${pg.escapeIdentifier(database)}`);
+    }
+    await admin.end();
+  }
+}, 60000);

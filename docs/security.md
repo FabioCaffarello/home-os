@@ -6,7 +6,7 @@ The GitHub repository is public; household information, operational evidence and
 
 Browser state and route guards are attacker-controlled; private API handlers authenticate the Clerk session and check `application_user` on the server. Deployment checks treat the landing and health metadata as public, verify readiness through the private Hyperdrive binding, and ensure the anonymous application session endpoint remains denied.
 
-Only operator-created Clerk accounts are permitted. A Clerk identity subject must also have an active local account row. The runtime database role can read that table but cannot insert, update, delete, create objects or inspect migration history. Account provisioning and deactivation are administrative operations. Do not add public signup, user-controlled authorization changes or self-service invitations. Household membership and its roles belong to the future Household context.
+Only operator-created Clerk accounts are permitted. A Clerk identity subject must also have an active local account row. Household admission does not create an identity: an operator-provisioned active local account may claim a manually shared, temporary invitation and must be approved by a current Household administrator. The runtime database role can read the identity table but cannot insert, update, delete, create objects or inspect migration history. Account provisioning and deactivation remain administrative operations. Do not add public signup, email-based discovery or user-controlled authorization changes.
 
 ## Data and secrets
 
