@@ -25,9 +25,9 @@
     "check:workspace-boundaries": "node tooling/architecture/workspace-boundaries.mjs",
     "dev:worker": "tooling/open-next-local.sh sh -c 'pnpm --filter @home-os/web cloudflare:build && wrangler dev --local --ip 127.0.0.1 --config apps/web/wrangler.local.jsonc'",
     "test:e2e": "playwright test",
-    "test:clerk:live": "pnpm --dir apps/web exec playwright test --config ../../playwright.clerk.config.ts",
-    "test:clerk:worker": "pnpm --dir apps/web exec playwright test --config ../../playwright.clerk-worker.config.ts",
-    "test:clerk:expiry": "CLERK_E2E_EXPIRY=1 pnpm --dir apps/web exec playwright test --config ../../playwright.clerk-worker.config.ts --grep 'an authenticated development session expires at its session boundary'",
+    "test:clerk:live": "node tooling/clerk/sanitized-runner.mjs pnpm --dir apps/web exec playwright test --config ../../playwright.clerk.config.ts",
+    "test:clerk:worker": "node tooling/clerk/sanitized-runner.mjs pnpm --dir apps/web exec playwright test --config ../../playwright.clerk-worker.config.ts",
+    "test:clerk:expiry": "node tooling/clerk/sanitized-runner.mjs env CLERK_E2E_EXPIRY=1 pnpm --dir apps/web exec playwright test --config ../../playwright.clerk-worker.config.ts --grep 'an authenticated development session expires at its session boundary'",
     "db:check": "drizzle-kit check"
   },
   "devDependencies": {
