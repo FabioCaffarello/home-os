@@ -20,12 +20,13 @@ import type {
 const initialState: InvitationActionState = {};
 
 function when(value: string | null): string | null {
-  return value
-    ? new Intl.DateTimeFormat("pt-BR", {
-        dateStyle: "medium",
-        timeStyle: "short",
-      }).format(new Date(value))
-    : null;
+  if (!value) return null;
+  const formatted = new Intl.DateTimeFormat("pt-BR", {
+    dateStyle: "medium",
+    timeStyle: "short",
+    timeZone: "UTC",
+  }).format(new Date(value));
+  return `${formatted} UTC`;
 }
 
 function RequestStatus({

@@ -37,10 +37,12 @@ function stateLabel(state: InvitationPresentation["state"]): string {
 
 function localDate(value: string | null): string {
   if (!value) return "";
-  return new Intl.DateTimeFormat("pt-BR", {
+  const formatted = new Intl.DateTimeFormat("pt-BR", {
     dateStyle: "medium",
     timeStyle: "short",
+    timeZone: "UTC",
   }).format(new Date(value));
+  return `${formatted} UTC`;
 }
 
 function CopyOnce({ code }: { code: string }) {
