@@ -60,6 +60,8 @@ jobs:
       - uses: ./.github/actions/setup-project
       - name: Install Chromium
         run: pnpm exec playwright install --with-deps chromium
+      - name: Test server action compilation on a local Worker
+        run: pnpm exec vitest run tests/next-server-actions.compiler.test.ts
       - name: Build OpenNext and validate the Worker bundle
         run: make build
       - name: Run browser tests using the build from this job
