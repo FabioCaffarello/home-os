@@ -1,8 +1,25 @@
 import { randomBytes, randomUUID } from "node:crypto";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import pg from "pg";
 import { expect, it } from "vitest";
+import {
+  inspectMigrationHistory,
+  readBaselineArtifacts,
+} from "../packages/database/src/migration-safety.js";
+import {
+  inspectReleaseReaderPrivileges,
+  verifyReleaseReaderPrivileges,
+} from "../tooling/neon/release-reader-contract.js";
 import {
   enableProvisionedRoleLogins,
   provisionRoles,
@@ -22,10 +39,14 @@ it("provisions isolated least-privilege roles used by the migration runner", asy
   const database = `home_os_roles_${suffix}`;
   const migrator = `home_os_f0_m_${suffix}`;
   const runtime = `home_os_f0_r_${suffix}`;
+  const releaseReader = `home_os_f0_reader_${suffix}`;
   const password = randomBytes(32).toString("hex");
+  const releaseReaderPassword = randomBytes(32).toString("hex");
+  const prefixFolder = mkdtempSync(join(tmpdir(), "home-os-role-prefix-"));
   const admin = new pg.Client({ connectionString: input });
   let databaseCreated = false;
   let rolesCreated = false;
+  let releaseReaderCreated = false;
 
   await admin.connect();
   try {
@@ -84,16 +105,30 @@ it("provisions isolated least-privilege roles used by the migration runner", asy
     });
     await migratorClient.connect();
     try {
+      const journal = JSON.parse(
+        readFileSync("packages/database/migrations/meta/_journal.json", "utf8"),
+      );
+      journal.entries = journal.entries.slice(0, 4);
+      mkdirSync(join(prefixFolder, "meta"));
+      writeFileSync(
+        join(prefixFolder, "meta", "_journal.json"),
+        JSON.stringify(journal),
+      );
+      for (const entry of journal.entries)
+        writeFileSync(
+          join(prefixFolder, `${entry.tag}.sql`),
+          readFileSync(`packages/database/migrations/${entry.tag}.sql`),
+        );
+      await migrate(drizzle(migratorClient), {
+        migrationsFolder: prefixFolder,
+      });
+      const prefixState = await migratorClient.query(
+        "select count(*)::int as applied from drizzle.__drizzle_migrations",
+      );
+      expect(prefixState.rows[0]?.applied).toBe(4);
       await migrate(drizzle(migratorClient), {
         migrationsFolder: "packages/database/migrations",
       });
-      await migratorClient.query("CREATE SCHEMA f0_migration_probe");
-      await migratorClient.query(
-        `CREATE TABLE public.f0_role_probe (id integer PRIMARY KEY)`,
-      );
-      await migratorClient.query(
-        `CREATE TABLE drizzle.f0_default_privilege_probe (id integer PRIMARY KEY)`,
-      );
     } finally {
       await migratorClient.end();
     }
@@ -103,6 +138,10 @@ it("provisions isolated least-privilege roles used by the migration runner", asy
     });
     await grantClient.connect();
     try {
+      await grantClient.query("ALTER SCHEMA public OWNER TO pg_database_owner");
+      await grantClient.query(
+        `ALTER SCHEMA drizzle OWNER TO ${pg.escapeIdentifier(migrator)}`,
+      );
       await provisionRoles(grantClient, {
         database,
         admin: "home_os_local",
@@ -113,6 +152,145 @@ it("provisions isolated least-privilege roles used by the migration runner", asy
       await grantClient.end();
     }
 
+    await admin.query(
+      `CREATE ROLE ${pg.escapeIdentifier(releaseReader)} LOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD ${pg.escapeLiteral(releaseReaderPassword)}`,
+    );
+    releaseReaderCreated = true;
+    await admin.query(
+      `GRANT CONNECT ON DATABASE ${pg.escapeIdentifier(database)} TO ${pg.escapeIdentifier(releaseReader)}`,
+    );
+    const historyGrant = new pg.Client({
+      connectionString: targetUrl.toString(),
+    });
+    await historyGrant.connect();
+    try {
+      await historyGrant.query(
+        `GRANT USAGE ON SCHEMA public TO ${pg.escapeIdentifier(releaseReader)}`,
+      );
+      await historyGrant.query(
+        `GRANT USAGE ON SCHEMA drizzle TO ${pg.escapeIdentifier(releaseReader)}`,
+      );
+      await historyGrant.query(
+        `GRANT SELECT ON TABLE drizzle.__drizzle_migrations TO ${pg.escapeIdentifier(releaseReader)}`,
+      );
+    } finally {
+      await historyGrant.end();
+    }
+
+    const releaseReaderUrl = new URL(input);
+    releaseReaderUrl.pathname = `/${database}`;
+    releaseReaderUrl.username = releaseReader;
+    releaseReaderUrl.password = releaseReaderPassword;
+    const releaseReaderClient = new pg.Client({
+      connectionString: releaseReaderUrl.toString(),
+      connectionTimeoutMillis: 3000,
+    });
+    await releaseReaderClient.connect();
+    try {
+      const readerProbe = await releaseReaderClient.query(`
+        select current_user as role,
+               has_schema_privilege(current_user, namespace.oid, 'USAGE') as schema_usage,
+               has_table_privilege(current_user, relation.oid, 'SELECT') as history_select
+          from pg_namespace namespace
+          join pg_class relation on relation.relnamespace = namespace.oid
+         where namespace.nspname = 'drizzle'
+           and relation.relname = '__drizzle_migrations'
+      `);
+      expect(readerProbe.rows[0]).toMatchObject({
+        role: releaseReader,
+        schema_usage: true,
+        history_select: true,
+      });
+      await releaseReaderClient.query(
+        "BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY",
+      );
+      const expectReaderPermissionDenied = async (query: string) => {
+        await releaseReaderClient.query("SAVEPOINT reader_permission_probe");
+        try {
+          await expect(releaseReaderClient.query(query)).rejects.toMatchObject({
+            code: "42501",
+          });
+        } finally {
+          await releaseReaderClient.query(
+            "ROLLBACK TO SAVEPOINT reader_permission_probe",
+          );
+          await releaseReaderClient.query(
+            "RELEASE SAVEPOINT reader_permission_probe",
+          );
+        }
+      };
+      expect(await inspectReleaseReaderPrivileges(releaseReaderClient)).toEqual(
+        {
+          roleAttributes: true,
+          noRoleMemberships: true,
+          migrationHistoryReadable: true,
+          migrationHistoryReadOnly: true,
+          publicSchemaResolvable: true,
+          noDatabaseCreate: true,
+          noSchemaCreate: true,
+          noBusinessTableAccess: true,
+          noBusinessSequenceAccess: true,
+          noBusinessFunctionExecution: true,
+        },
+      );
+      await expect(
+        verifyReleaseReaderPrivileges(releaseReaderClient),
+      ).resolves.toBe(true);
+      const artifacts = readBaselineArtifacts("packages/database/migrations");
+      await expect(
+        inspectMigrationHistory(releaseReaderClient, artifacts, migrator),
+      ).resolves.toBe("UP_TO_DATE");
+      await expect(
+        releaseReaderClient.query(
+          "select id, hash from drizzle.__drizzle_migrations order by id",
+        ),
+      ).resolves.toMatchObject({ rowCount: artifacts.entries.length });
+      await releaseReaderClient.query("ROLLBACK");
+      await releaseReaderClient.query("BEGIN");
+      await expectReaderPermissionDenied(
+        "select id from public.application_user",
+      );
+      await expectReaderPermissionDenied(
+        "select public.lock_active_application_user('123e4567-e89b-42d3-a456-426614174000')",
+      );
+      await expectReaderPermissionDenied(
+        "insert into drizzle.__drizzle_migrations (hash, created_at) values ('blocked', 1)",
+      );
+    } finally {
+      await releaseReaderClient.query("ROLLBACK").catch(() => {});
+      await releaseReaderClient.end();
+    }
+
+    const privilegeAdmin = new pg.Client({
+      connectionString: targetUrl.toString(),
+    });
+    await privilegeAdmin.connect();
+    try {
+      await privilegeAdmin.query(
+        "GRANT SELECT ON TABLE public.application_user TO PUBLIC",
+      );
+      const inheritedReader = new pg.Client({
+        connectionString: releaseReaderUrl.toString(),
+        connectionTimeoutMillis: 3000,
+      });
+      await inheritedReader.connect();
+      try {
+        const inheritedReport =
+          await inspectReleaseReaderPrivileges(inheritedReader);
+        expect(inheritedReport.noBusinessTableAccess).toBe(false);
+        await expect(
+          verifyReleaseReaderPrivileges(inheritedReader),
+        ).resolves.toBe(false);
+      } finally {
+        await inheritedReader.end();
+      }
+    } finally {
+      await privilegeAdmin.query(
+        "REVOKE SELECT ON TABLE public.application_user FROM PUBLIC",
+      );
+      await privilegeAdmin.end();
+    }
+
     const adminUrl = new URL(input);
     adminUrl.pathname = `/${database}`;
     const targetAgain = new pg.Client({
@@ -120,6 +298,13 @@ it("provisions isolated least-privilege roles used by the migration runner", asy
     });
     await targetAgain.connect();
     try {
+      await targetAgain.query("CREATE SCHEMA f0_migration_probe");
+      await targetAgain.query(
+        `CREATE TABLE public.f0_role_probe (id integer PRIMARY KEY)`,
+      );
+      await targetAgain.query(
+        `CREATE TABLE drizzle.f0_default_privilege_probe (id integer PRIMARY KEY)`,
+      );
       await targetAgain.query(
         `ALTER ROLE ${pg.escapeIdentifier(runtime)} CREATEDB`,
       );
@@ -358,6 +543,19 @@ it("provisions isolated least-privilege roles used by the migration runner", asy
       });
       await runtimeClient.connect();
       try {
+        await expect(
+          runtimeClient.query(`
+            select has_schema_privilege(current_user, namespace.oid, 'USAGE') as history_usage,
+                   coalesce(has_table_privilege(current_user, relation.oid, 'SELECT'), false) as history_read
+              from pg_namespace namespace
+              left join pg_class relation
+                on relation.relnamespace = namespace.oid
+               and relation.relname = '__drizzle_migrations'
+             where namespace.nspname = 'drizzle'
+          `),
+        ).resolves.toMatchObject({
+          rows: [{ history_usage: false, history_read: false }],
+        });
         await targetAgain.query(
           "insert into public.application_user (id, identity_subject) values ('123e4567-e89b-42d3-a456-426614174000', 'user_household_role_test')",
         );
@@ -533,6 +731,11 @@ it("provisions isolated least-privilege roles used by the migration runner", asy
       await admin.query(`DROP ROLE IF EXISTS ${pg.escapeIdentifier(runtime)}`);
       await admin.query(`DROP ROLE IF EXISTS ${pg.escapeIdentifier(migrator)}`);
     }
+    if (releaseReaderCreated)
+      await admin.query(
+        `DROP ROLE IF EXISTS ${pg.escapeIdentifier(releaseReader)}`,
+      );
+    rmSync(prefixFolder, { recursive: true, force: true });
     await admin.end();
   }
 }, 60000);

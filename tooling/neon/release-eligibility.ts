@@ -3,6 +3,7 @@ import {
   inspectMigrationHistory,
   readBaselineArtifacts,
 } from "../../packages/database/src/migration-safety.js";
+import { verifyReleaseReaderPrivileges } from "./release-reader-contract.js";
 import { orgId, projectId } from "./target.mjs";
 
 const expectedHost =
@@ -122,20 +123,8 @@ async function main(): Promise<void> {
       "select hash,created_at::text from drizzle.__drizzle_migrations order by created_at,id",
     );
     const firstPending = artifacts.entries[history.rows.length]?.tag ?? null;
-    const releaseReader = await client.query<{ valid: boolean }>(`
-      select
-        not has_database_privilege(current_user,current_database(),'CREATE') and
-        not has_schema_privilege(current_user,'public','CREATE') and
-        not has_schema_privilege(current_user,'drizzle','CREATE') and
-        has_schema_privilege(current_user,'drizzle','USAGE') and
-        has_table_privilege(current_user,'drizzle.__drizzle_migrations','SELECT') and
-        not has_table_privilege(current_user,'drizzle.__drizzle_migrations','INSERT') and
-        not has_table_privilege(current_user,'drizzle.__drizzle_migrations','UPDATE') and
-        not has_table_privilege(current_user,'drizzle.__drizzle_migrations','DELETE') and
-        not has_table_privilege(current_user,'drizzle.__drizzle_migrations','TRUNCATE') and
-        not has_table_privilege(current_user,'drizzle.__drizzle_migrations','REFERENCES') and
-        not has_table_privilege(current_user,'drizzle.__drizzle_migrations','TRIGGER') as valid
-    `);
+    const releaseReaderPrivilegesVerified =
+      await verifyReleaseReaderPrivileges(client);
     let runtimePrivilegesVerified: boolean | null = null;
     let runtimeRoleMemberships: number | null = null;
     if (state === "UP_TO_DATE") {
@@ -173,8 +162,6 @@ async function main(): Promise<void> {
       runtimeRoleMemberships = runtimeContract.rows[0]?.memberships ?? null;
     }
     await client.query("ROLLBACK");
-    const releaseReaderPrivilegesVerified =
-      releaseReader.rows[0]?.valid === true;
     const result = {
       target: "production",
       database: "neondb",

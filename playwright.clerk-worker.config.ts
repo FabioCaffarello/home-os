@@ -117,6 +117,7 @@ export default defineConfig({
       : "tooling/open-next-local.sh sh -c 'pnpm --filter @home-os/web cloudflare:build && pnpm exec wrangler dev --local --ip 127.0.0.1 --port 8792 --config apps/web/wrangler.local.jsonc'",
     url: "http://localhost:8792/",
     reuseExistingServer: false,
+    gracefulShutdown: { signal: "SIGTERM", timeout: 5000 },
     timeout: 90000,
   },
 });
