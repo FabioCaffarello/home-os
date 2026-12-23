@@ -14,10 +14,19 @@ import {
   HouseholdNameEditor,
   HouseholdMemberList,
   HouseholdOverview,
+  AdmissionRequestPanel,
+  InvitationAdminPanel,
 } from "@/features/household";
 import {
+  bindDecisionInvitationAction,
+  bindRevokeInvitationAction,
+  bindWithdrawAdmissionAction,
   bindRenameHouseholdAction,
+  claimInvitationAction,
   createHouseholdAction,
+  issueInvitationAction,
+  loadHouseholdInvitations,
+  loadMyAdmissionRequests,
 } from "@/features/household/server";
 import { loadHouseholdDirectory } from "@/server/household/access";
 import { PageHeader } from "@/components/patterns/page-header";
@@ -79,6 +88,19 @@ export default async function HouseholdPage({
   if (result.status === "forbidden") return <Denied />;
   if (result.status === "unavailable") return <Unavailable />;
 
+  const admission =
+    result.status === "onboarding" || result.status === "selection-unavailable"
+      ? await loadMyAdmissionRequests()
+      : null;
+  const ownRequest =
+    admission?.status === "authorized" && admission.value.ok
+      ? admission.value.value
+      : null;
+  const householdInvitations =
+    result.status === "selected" && result.household.role === "administrator"
+      ? await loadHouseholdInvitations()
+      : null;
+
   return (
     <section className="max-w-3xl">
       <PageHeader eyebrow="Casa" title="Sua casa" />
@@ -112,10 +134,44 @@ export default async function HouseholdPage({
               profiles: result.profiles,
             }}
           />
+          {result.household.role === "administrator" ? (
+            <InvitationAdminPanel
+              invitations={(householdInvitations?.status === "authorized" &&
+              householdInvitations.value.ok
+                ? householdInvitations.value.value
+                : []
+              ).map((invitation) => ({
+                ...invitation,
+                revokeAction: bindRevokeInvitationAction(invitation.id),
+                approveAction: bindDecisionInvitationAction(
+                  invitation.id,
+                  "approved",
+                ),
+                rejectAction: bindDecisionInvitationAction(
+                  invitation.id,
+                  "rejected",
+                ),
+              }))}
+              requestKey={crypto.randomUUID()}
+              issueAction={issueInvitationAction}
+            />
+          ) : null}
         </div>
       ) : result.status === "onboarding" ? (
         <div className="mt-7">
-          <Card>
+          <AdmissionRequestPanel
+            requests={(ownRequest ?? []).map((item) => ({
+              request: {
+                id: item.id.toString(),
+                state: item.state,
+                claimedAt: item.claimedAt?.toISOString() ?? null,
+                requestExpiresAt: item.requestExpiresAt?.toISOString() ?? null,
+              },
+              withdrawAction: bindWithdrawAdmissionAction(item.id.toString()),
+            }))}
+            claimAction={claimInvitationAction}
+          />
+          <Card className="mt-5">
             <CardHeader>
               <CardTitle>Crie sua casa</CardTitle>
               <CardDescription>
@@ -132,6 +188,18 @@ export default async function HouseholdPage({
         </div>
       ) : (
         <div className="mt-7 max-w-2xl">
+          <AdmissionRequestPanel
+            requests={(ownRequest ?? []).map((item) => ({
+              request: {
+                id: item.id.toString(),
+                state: item.state,
+                claimedAt: item.claimedAt?.toISOString() ?? null,
+                requestExpiresAt: item.requestExpiresAt?.toISOString() ?? null,
+              },
+              withdrawAction: bindWithdrawAdmissionAction(item.id.toString()),
+            }))}
+            claimAction={claimInvitationAction}
+          />
           <Alert role="alert">
             <h2 className="font-semibold">A casa precisa de atenção</h2>
             <p className="mt-1 text-muted-foreground">

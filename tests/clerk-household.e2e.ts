@@ -447,6 +447,196 @@ test("an approved first-time account creates and reloads its Household", async (
   expect(browserErrors).toEqual([]);
 });
 
+test("an invitation is claimed once, decided by an active admin and selects the new membership", async ({
+  page,
+}, testInfo) => {
+  test.setTimeout(120_000);
+  const configuredA = account("A");
+  const configuredB = account("B");
+  test.skip(
+    !configured(configuredA) || !configured(configuredB),
+    "Two approved Clerk development identities are required",
+  );
+  const accountA = configuredA as AuthenticatedAccount;
+  const accountB = configuredB as AuthenticatedAccount;
+  const household = renamedHouseholdName();
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+
+  await signIn(page, accountA);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/app/household", { timeout: 10000 });
+  await expect(
+    page.getByRole("heading", { name: "Convites e solicitações" }),
+  ).toBeVisible();
+  await captureProductWidths(page, testInfo, "admission-admin-before-issue");
+  await page.keyboard.press("Tab");
+  const issueButton = page.getByRole("button", { name: "Gerar convite" });
+  await expect(issueButton).toBeVisible();
+  await issueButton.focus();
+  await expect(issueButton).toBeFocused();
+  await page.keyboard.press("Enter");
+  const issuedCode = page.locator("code").filter({ hasText: /^HHI-/u });
+  await expect(issuedCode).toBeVisible({ timeout: 15000 });
+  const code = await issuedCode.innerText();
+  expect(code).toMatch(/^HHI-[0-9a-f]{64}$/u);
+  await expect(
+    page.getByRole("button", { name: "Copiar código" }),
+  ).toBeVisible();
+  await page.reload();
+  await expect(page.locator("code").filter({ hasText: /^HHI-/u })).toHaveCount(
+    0,
+  );
+
+  await signOut(page);
+  await signIn(page, accountB);
+  await page.goto("/app/household", { timeout: 10000 });
+  const codeInput = page.getByRole("textbox", { name: "Código do convite" });
+  await codeInput.fill(code);
+  const claimButton = page.getByRole("button", { name: "Solicitar ingresso" });
+  await claimButton.focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByText(/^Solicitação enviada\./u)).toBeVisible({
+    timeout: 15000,
+  });
+  await expect(
+    page.getByRole("heading", { name: "Sua solicitação" }),
+  ).toBeVisible();
+  await expect(
+    page.getByText("Sua solicitação aguarda a decisão de um administrador."),
+  ).toBeVisible();
+  expect(await page.locator("body").innerText()).not.toContain(household);
+  const requestAccessibility = await new AxeBuilder({ page })
+    .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
+    .analyze();
+  expect(requestAccessibility.violations).toEqual([]);
+  await captureProductWidths(page, testInfo, "admission-request-pending");
+  await signOut(page);
+
+  await signIn(page, accountA);
+  await page.goto("/app/household", { timeout: 10000 });
+  await expect(
+    page.getByRole("button", { name: "Aprovar ingresso" }),
+  ).toBeVisible({ timeout: 15000 });
+  const adminAccessibility = await new AxeBuilder({ page })
+    .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
+    .analyze();
+  expect(adminAccessibility.violations).toEqual([]);
+  const approveButton = page.getByRole("button", { name: "Aprovar ingresso" });
+  await approveButton.focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("status")).toContainText("Ingresso aprovado.", {
+    timeout: 15000,
+  });
+  await expect(
+    page.getByRole("region", { name: "Participantes" }).getByRole("listitem"),
+  ).toHaveCount(2);
+  const householdId = await findHouseholdId(household);
+  await signOut(page);
+
+  await signIn(page, accountB);
+  await page.goto("/app/household", { timeout: 10000 });
+  await expect(page.getByText(household, { exact: true })).toBeVisible({
+    timeout: 15000,
+  });
+  await expect(page.getByText("Membro", { exact: true })).toHaveCount(2);
+  expect(await page.content()).not.toContain(householdId);
+  await expect(
+    page.getByRole("heading", { name: "Entrar com um convite" }),
+  ).toHaveCount(0);
+  expect(errors).toEqual([]);
+  await signOut(page);
+});
+
+test("a requester may withdraw and an admin may reject an admission request", async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  const configuredA = account("A");
+  const configuredC = account("C");
+  test.skip(
+    !configured(configuredA) || !configured(configuredC),
+    "Two approved Clerk development identities are required",
+  );
+  const accountA = configuredA as AuthenticatedAccount;
+  const accountC = configuredC as AuthenticatedAccount;
+
+  await signIn(page, accountA);
+  await page.goto("/app/household", { timeout: 10000 });
+  const issue = async () => {
+    const issueButton = page.getByRole("button", { name: "Gerar convite" });
+    await issueButton.focus();
+    await page.keyboard.press("Enter");
+    const code = page.locator("code").filter({ hasText: /^HHI-/u });
+    await expect(code).toBeVisible({ timeout: 15000 });
+    return code.innerText();
+  };
+
+  const withdrawalCode = await issue();
+  await signOut(page);
+  await signIn(page, accountC);
+  await page.goto("/app/household", { timeout: 10000 });
+  await page
+    .getByRole("textbox", { name: "Código do convite" })
+    .fill(withdrawalCode);
+  const firstClaim = page.getByRole("button", { name: "Solicitar ingresso" });
+  await firstClaim.focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByText(/^Solicitação enviada\./u)).toBeVisible({
+    timeout: 15000,
+  });
+  const withdraw = page.getByRole("button", {
+    name: "Desistir da solicitação",
+  });
+  await withdraw.focus();
+  await page.keyboard.press("Enter");
+  await expect(
+    page.getByText("Solicitação retirada.", { exact: true }),
+  ).toBeVisible({
+    timeout: 15000,
+  });
+
+  await signOut(page);
+  await signIn(page, accountA);
+  await page.goto("/app/household", { timeout: 10000 });
+  const rejectionCode = await issue();
+  await signOut(page);
+  await signIn(page, accountC);
+  await page.goto("/app/household", { timeout: 10000 });
+  await page
+    .getByRole("textbox", { name: "Código do convite" })
+    .fill(rejectionCode);
+  const secondClaim = page.getByRole("button", { name: "Solicitar ingresso" });
+  await secondClaim.focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByText(/^Solicitação enviada\./u)).toBeVisible({
+    timeout: 15000,
+  });
+
+  await signOut(page);
+  await signIn(page, accountA);
+  await page.goto("/app/household", { timeout: 10000 });
+  const rejectButton = page.getByRole("button", {
+    name: "Rejeitar solicitação",
+  });
+  await expect(rejectButton).toBeVisible({ timeout: 15000 });
+  await rejectButton.focus();
+  await page.keyboard.press("Enter");
+  await expect(
+    page.getByText("Solicitação rejeitada.", { exact: true }),
+  ).toBeVisible({
+    timeout: 15000,
+  });
+
+  await signOut(page);
+  await signIn(page, accountC);
+  await page.goto("/app/household", { timeout: 10000 });
+  await expect(
+    page.getByText("Sua solicitação foi rejeitada.", { exact: true }),
+  ).toBeVisible();
+  await signOut(page);
+});
+
 test("a separately authorized member sees the shared Household", async ({
   page,
 }) => {
