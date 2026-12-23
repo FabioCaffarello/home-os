@@ -47,10 +47,25 @@ function originUrl(value) {
   return url.origin;
 }
 
-async function request(url, fetchImpl) {
+function serviceTokenHeaders(serviceToken) {
+  const clientId = serviceToken?.clientId?.trim() ?? "";
+  const clientSecret = serviceToken?.clientSecret?.trim() ?? "";
+  if (!clientId && !clientSecret) return undefined;
+  if (!clientId || !clientSecret)
+    throw new Error(
+      "Cloudflare Access service-token configuration is incomplete",
+    );
+  return {
+    "CF-Access-Client-Id": clientId,
+    "CF-Access-Client-Secret": clientSecret,
+  };
+}
+
+async function request(url, fetchImpl, headers) {
   return fetchImpl(url, {
     method: "GET",
     redirect: "manual",
+    ...(headers ? { headers } : {}),
     signal: AbortSignal.timeout(timeout),
   });
 }
@@ -63,12 +78,17 @@ async function verifyRevision({
   origin,
   revision,
   fetchImpl,
+  headers,
   attempts,
   delayMs,
   sleepImpl,
 }) {
   for (let attempt = 0; attempt < attempts; attempt += 1) {
-    const meta = await request(new URL("/api/meta", origin), fetchImpl);
+    const meta = await request(
+      new URL("/api/meta", origin),
+      fetchImpl,
+      headers,
+    );
     if (!meta.ok) throw new Error("Application metadata smoke check failed");
     const metadata = await meta.json();
     if (metadata.revision === revision) return;
@@ -77,9 +97,14 @@ async function verifyRevision({
   throw new Error("Deployed revision does not match the validated revision");
 }
 
-export async function verifyPublicLanding({ publicUrl, fetchImpl = fetch }) {
+export async function verifyPublicLanding({
+  publicUrl,
+  accessServiceToken,
+  fetchImpl = fetch,
+}) {
   const origin = originUrl(publicUrl);
-  const landing = await request(new URL("/", origin), fetchImpl);
+  const headers = serviceTokenHeaders(accessServiceToken);
+  const landing = await request(new URL("/", origin), fetchImpl, headers);
   if (
     !landing.ok ||
     !landing.headers.get("content-type")?.includes("text/html")
@@ -92,11 +117,13 @@ export async function verifyDeployedApplication({
   publicUrl,
   workersDevUrl,
   revision,
+  accessServiceToken,
   fetchImpl = fetch,
   revisionPoll = {},
 }) {
   const origin = originUrl(publicUrl);
   const workersDevOrigin = originUrl(workersDevUrl);
+  const headers = serviceTokenHeaders(accessServiceToken);
   const poll = { ...revisionPollDefaults, ...revisionPoll };
   if (
     !Number.isInteger(poll.attempts) ||
@@ -110,31 +137,50 @@ export async function verifyDeployedApplication({
   const sleepImpl = poll.sleepImpl ?? wait;
   if (typeof sleepImpl !== "function")
     throw new Error("Revision smoke retry policy is invalid");
-  const landing = await request(new URL("/", origin), fetchImpl);
+  const landing = await request(new URL("/", origin), fetchImpl, headers);
   if (
     !landing.ok ||
     !landing.headers.get("content-type")?.includes("text/html")
   )
     throw new Error("Landing page smoke check failed");
 
-  const live = await request(new URL("/api/health/live", origin), fetchImpl);
+  const live = await request(
+    new URL("/api/health/live", origin),
+    fetchImpl,
+    headers,
+  );
   if (!live.ok || (await live.json()).status !== "healthy")
     throw new Error("Liveness smoke check failed");
 
-  await verifyRevision({ origin, revision, fetchImpl, ...poll, sleepImpl });
+  await verifyRevision({
+    origin,
+    revision,
+    fetchImpl,
+    headers,
+    ...poll,
+    sleepImpl,
+  });
 
-  const ready = await request(new URL("/api/health/ready", origin), fetchImpl);
+  const ready = await request(
+    new URL("/api/health/ready", origin),
+    fetchImpl,
+    headers,
+  );
   if (!ready.ok || (await ready.json()).status !== "healthy")
     throw new Error("Application readiness smoke check failed");
 
-  const session = await request(new URL("/api/app/session", origin), fetchImpl);
+  const session = await request(
+    new URL("/api/app/session", origin),
+    fetchImpl,
+    headers,
+  );
   if (
     session.status !== 401 ||
     session.headers.get("cache-control") !== "no-store"
   )
     throw new Error("Application identity smoke check failed");
 
-  const signIn = await request(new URL("/sign-in", origin), fetchImpl);
+  const signIn = await request(new URL("/sign-in", origin), fetchImpl, headers);
   const signInPolicy = signIn.headers.get("content-security-policy") ?? "";
   const signInHtml = await signIn.text();
   if (
@@ -173,6 +219,10 @@ async function runtimeConfig() {
     publicUrl: config.HOME_OS_PUBLIC_URL,
     workersDevUrl: config.HOME_OS_WORKERS_DEV_URL,
     revision: process.env.GITHUB_SHA,
+    accessServiceToken: {
+      clientId: process.env.CLOUDFLARE_ACCESS_SERVICE_CLIENT_ID,
+      clientSecret: process.env.CLOUDFLARE_ACCESS_SERVICE_CLIENT_SECRET,
+    },
   };
 }
 
