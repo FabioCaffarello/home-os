@@ -114,6 +114,8 @@ jobs:
           HOME_OS_WORKERS_DEV_URL: ${{ vars.HOME_OS_WORKERS_DEV_URL }}
           HOME_OS_NEON_ENDPOINT_HOST: ${{ vars.HOME_OS_NEON_ENDPOINT_HOST }}
           CLERK_PUBLISHABLE_KEY: ${{ vars.CLERK_PUBLISHABLE_KEY }}
+          CLOUDFLARE_ACCESS_SERVICE_CLIENT_ID: ${{ secrets.CLOUDFLARE_ACCESS_SERVICE_CLIENT_ID }}
+          CLOUDFLARE_ACCESS_SERVICE_CLIENT_SECRET: ${{ secrets.CLOUDFLARE_ACCESS_SERVICE_CLIENT_SECRET }}
         run: node tooling/cloudflare/smoke.mjs predeploy
       - name: Deployment preflight
         if: steps.release_control.outputs.enabled == 'true'
@@ -154,6 +156,8 @@ jobs:
           HOME_OS_WORKERS_DEV_URL: ${{ vars.HOME_OS_WORKERS_DEV_URL }}
           HOME_OS_NEON_ENDPOINT_HOST: ${{ vars.HOME_OS_NEON_ENDPOINT_HOST }}
           CLERK_PUBLISHABLE_KEY: ${{ vars.CLERK_PUBLISHABLE_KEY }}
+          CLOUDFLARE_ACCESS_SERVICE_CLIENT_ID: ${{ secrets.CLOUDFLARE_ACCESS_SERVICE_CLIENT_ID }}
+          CLOUDFLARE_ACCESS_SERVICE_CLIENT_SECRET: ${{ secrets.CLOUDFLARE_ACCESS_SERVICE_CLIENT_SECRET }}
         run: make worker-deploy
       - name: Record deployment evidence
         if: steps.release_control.outputs.enabled == 'true' && success()

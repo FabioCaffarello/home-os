@@ -55,6 +55,8 @@ function wrangler(args, env) {
     "HOME_OS_RUNTIME_DATABASE_URL",
     "NEON_API_KEY",
     "DIRECT_URL",
+    "CLOUDFLARE_ACCESS_SERVICE_CLIENT_ID",
+    "CLOUDFLARE_ACCESS_SERVICE_CLIENT_SECRET",
   ])
     delete childEnv[key];
   const result = spawnSync("pnpm", ["exec", "wrangler", ...args], {
@@ -143,6 +145,10 @@ async function main() {
       publicUrl: config.HOME_OS_PUBLIC_URL,
       workersDevUrl: config.HOME_OS_WORKERS_DEV_URL,
       revision,
+      accessServiceToken: {
+        clientId: process.env.CLOUDFLARE_ACCESS_SERVICE_CLIENT_ID,
+        clientSecret: process.env.CLOUDFLARE_ACCESS_SERVICE_CLIENT_SECRET,
+      },
     });
     const deploymentResponse = await fetch(
       `https://api.cloudflare.com/client/v4/accounts/${config.CLOUDFLARE_ACCOUNT_ID}/workers/scripts/${config.CLOUDFLARE_WORKER_NAME}/deployments`,
@@ -154,7 +160,7 @@ async function main() {
     const deploymentBody = await deploymentResponse.json();
     if (!deploymentResponse.ok || deploymentBody?.success !== true)
       throw new Error("Cloudflare deployment evidence is unavailable");
-    const activeDeployment = deploymentBody.result?.[0];
+    const activeDeployment = deploymentBody.result?.deployments?.[0];
     if (!activeDeployment?.id || !Array.isArray(activeDeployment.versions))
       throw new Error("Cloudflare active deployment identity is unavailable");
     const activeVersion = activeDeployment.versions.find(
