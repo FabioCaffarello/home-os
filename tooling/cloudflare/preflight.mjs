@@ -58,7 +58,7 @@ export function checkPreflight(mode, config, context = {}) {
     revision: input.revision,
     bindings: ["ASSETS", "HYPERDRIVE", "OBJECTS"],
     infrastructure: "externally verified",
-    schemaBaseline: "verified",
+    schemaCompatibility: "not checked by Cloudflare preflight",
   };
 }
 

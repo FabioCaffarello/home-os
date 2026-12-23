@@ -1,18 +1,20 @@
-import { randomUUID } from "node:crypto";
 import { spawnSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { existsSync, rmSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { artifactDigest } from "./artifact-digest.mjs";
 import { loadConfig } from "./config.mjs";
 import {
   renderProductionConfig,
   validateProductionInputs,
 } from "./production-config.mjs";
-import { verifyCloudflareResources } from "./verify-infrastructure.mjs";
 import {
   deployedSmokeFailureStage,
   verifyDeployedApplication,
 } from "./smoke.mjs";
+import { assertTrustedRevision, verifyTrustedCi } from "./trusted-ci.mjs";
+import { verifyCloudflareResources } from "./verify-infrastructure.mjs";
 
 const root = resolve(fileURLToPath(new URL("../..", import.meta.url)));
 
@@ -108,6 +110,7 @@ async function main() {
     ".wrangler",
     `production-dry-run-${randomUUID()}`,
   );
+  const digestBeforeDryRun = artifactDigest(root, artifacts);
   try {
     renderProductionConfig({
       config,
@@ -120,6 +123,15 @@ async function main() {
       ["deploy", "--dry-run", "--outdir", outdir, "--config", configPath],
       process.env,
     );
+    if (artifactDigest(root, artifacts) !== digestBeforeDryRun)
+      throw new Error("Release artifacts changed during production dry-run");
+    const trustedCi = await verifyTrustedCi({
+      repository: process.env.GH_REPOSITORY,
+      expectedSha: revision,
+      workflowRunId: process.env.HOME_OS_CI_RUN_ID || undefined,
+      token: process.env.GH_TOKEN,
+    });
+    assertTrustedRevision(trustedCi, revision, process.env.HOME_OS_CI_RUN_ID);
     wrangler(["deploy", "--config", configPath], process.env);
   } finally {
     rmSync(configPath, { force: true });
@@ -132,11 +144,33 @@ async function main() {
       workersDevUrl: config.HOME_OS_WORKERS_DEV_URL,
       revision,
     });
+    const deploymentResponse = await fetch(
+      `https://api.cloudflare.com/client/v4/accounts/${config.CLOUDFLARE_ACCOUNT_ID}/workers/scripts/${config.CLOUDFLARE_WORKER_NAME}/deployments`,
+      {
+        headers: { Authorization: `Bearer ${config.CLOUDFLARE_API_TOKEN}` },
+        signal: AbortSignal.timeout(10_000),
+      },
+    );
+    const deploymentBody = await deploymentResponse.json();
+    if (!deploymentResponse.ok || deploymentBody?.success !== true)
+      throw new Error("Cloudflare deployment evidence is unavailable");
+    const activeDeployment = deploymentBody.result?.[0];
+    if (!activeDeployment?.id || !Array.isArray(activeDeployment.versions))
+      throw new Error("Cloudflare active deployment identity is unavailable");
+    const activeVersion = activeDeployment.versions.find(
+      (item) => item.percentage === 100,
+    );
+    if (!activeVersion?.version_id)
+      throw new Error("Cloudflare active version identity is unavailable");
     console.log(
       JSON.stringify({
         worker: "home-os",
         environment: "production",
         revision,
+        ciRunId: process.env.HOME_OS_CI_RUN_ID,
+        artifactSha256: digestBeforeDryRun,
+        deploymentId: activeDeployment.id,
+        versionId: activeVersion.version_id,
         state: "DEPLOYED_AND_VERIFIED",
         smoke,
       }),
