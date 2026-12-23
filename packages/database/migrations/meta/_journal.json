@@ -120,6 +120,13 @@
       "when": 1797999764225,
       "tag": "0016_protect_last_admin_on_exit",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1798027544411,
+      "tag": "0017_household_membership_period_bounds",
+      "breakpoints": true
     }
   ]
 }

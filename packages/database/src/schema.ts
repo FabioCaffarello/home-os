@@ -99,6 +99,10 @@ export const householdMembership = pgTable(
       sql`(${table.endedAt} is null and ${table.endedByUserId} is null and ${table.endReason} is null) or (${table.endedAt} is not null and ${table.endedByUserId} is not null and ${table.endReason} is not null and ${table.endReason} in ('admin-removed', 'voluntary-exit'))`,
     ),
     check(
+      "household_membership_period_bounds_check",
+      sql`${table.endedAt} is null or ${table.endedAt} >= ${table.createdAt}`,
+    ),
+    check(
       "household_membership_ended_not_selected_check",
       sql`${table.endedAt} is null or not ${table.isSelected}`,
     ),

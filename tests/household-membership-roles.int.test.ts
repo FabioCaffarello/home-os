@@ -53,6 +53,7 @@ it("serializes Household role changes and protects the last active administrator
       const houseB = randomUUID();
       const houseC = randomUUID();
       const houseD = randomUUID();
+      const houseE = randomUUID();
       await client.query(
         `insert into application_user (id, identity_subject, active) values
           ($1, 'roles-A', true), ($2, 'roles-C', true),
@@ -72,8 +73,9 @@ it("serializes Household role changes and protects the last active administrator
       );
       await client.query(
         `insert into household (id, name) values
-          ($1, 'Roles A'), ($2, 'Roles B'), ($3, 'Roles C'), ($4, 'Roles D')`,
-        [houseA, houseB, houseC, houseD],
+          ($1, 'Roles A'), ($2, 'Roles B'), ($3, 'Roles C'),
+          ($4, 'Roles D'), ($5, 'Roles E')`,
+        [houseA, houseB, houseC, houseD, houseE],
       );
       await client.query(
         `insert into household_membership
@@ -171,6 +173,12 @@ it("serializes Household role changes and protects the last active administrator
         value: { role: "member", changed: true },
       });
 
+      const memberBClosure = await client.query<{ at: Date }>(
+        "select clock_timestamp() + interval '1 second' as at",
+      );
+      const memberBClosedAt = memberBClosure.rows[0]?.at;
+      if (!memberBClosedAt)
+        throw new Error("Expected a deterministic closure timestamp");
       await expect(
         first.removeMember({
           actorUserId: new Uuid(actorA),
@@ -179,7 +187,7 @@ it("serializes Household role changes and protects the last active administrator
           membershipId: memberBMembershipId,
           expectedTargetRoleVersion: 3,
           expectedActorRoleVersion: 1,
-          now: new Date("2026-12-23T12:00:00.000Z"),
+          now: memberBClosedAt,
         }),
       ).resolves.toEqual({ ok: true, value: { changed: true } });
       await expect(
@@ -190,15 +198,16 @@ it("serializes Household role changes and protects the last active administrator
           membershipId: memberBMembershipId,
           expectedTargetRoleVersion: 3,
           expectedActorRoleVersion: 1,
-          now: new Date("2026-12-23T12:00:00.000Z"),
+          now: memberBClosedAt,
         }),
       ).resolves.toEqual({ ok: true, value: { changed: false } });
       const removed = await client.query<{
+        created_at: Date;
         ended_at: Date | null;
         end_reason: string | null;
         is_selected: boolean;
       }>(
-        `select ended_at, end_reason, is_selected from household_membership
+        `select created_at, ended_at, end_reason, is_selected from household_membership
           where id = $1::uuid`,
         [memberBMembershipId.toString()],
       );
@@ -206,11 +215,21 @@ it("serializes Household role changes and protects the last active administrator
         end_reason: "admin-removed",
         is_selected: false,
       });
+      const endedAt = removed.rows[0]?.ended_at;
+      if (!endedAt) throw new Error("Expected closed membership period");
+      await expect(
+        client.query(
+          `insert into household_membership
+             (household_id, application_user_id, role, is_selected, created_at)
+           values ($1::uuid, $2::uuid, 'member', false, $3::timestamptz - interval '1 millisecond')`,
+          [houseA, memberB, endedAt],
+        ),
+      ).rejects.toMatchObject({ code: "23P01" });
       await client.query(
         `insert into household_membership
-           (household_id, application_user_id, role, is_selected)
-         values ($1::uuid, $2::uuid, 'member', false)`,
-        [houseA, memberB],
+           (household_id, application_user_id, role, is_selected, created_at)
+         values ($1::uuid, $2::uuid, 'member', false, $3::timestamptz)`,
+        [houseA, memberB, endedAt],
       );
       const newPeriodId = await membershipIdFor(houseA, memberB);
       expect(newPeriodId.equals(memberBMembershipId)).toBe(false);
@@ -238,13 +257,19 @@ it("serializes Household role changes and protects the last active administrator
         [houseB, actorA],
       );
       await client.query("commit");
+      const actorBClosure = await client.query<{ at: Date }>(
+        "select clock_timestamp() + interval '1 second' as at",
+      );
+      const actorBClosedAt = actorBClosure.rows[0]?.at;
+      if (!actorBClosedAt)
+        throw new Error("Expected a deterministic voluntary-exit timestamp");
       await expect(
         first.leaveHousehold({
           actorUserId: new Uuid(actorA),
           householdId: new Uuid(houseB),
           membershipId: actorBHouseholdMembershipId,
           expectedRoleVersion: 1,
-          now: new Date("2026-12-23T12:00:00.000Z"),
+          now: actorBClosedAt,
         }),
       ).resolves.toEqual({ ok: true, value: { changed: true } });
       await expect(
@@ -253,7 +278,7 @@ it("serializes Household role changes and protects the last active administrator
           householdId: new Uuid(houseB),
           membershipId: actorBHouseholdMembershipId,
           expectedRoleVersion: 1,
-          now: new Date("2026-12-23T12:00:00.000Z"),
+          now: actorBClosedAt,
         }),
       ).resolves.toEqual({ ok: true, value: { changed: false } });
       const selectionAfterExit = await client.query<{ count: string }>(
@@ -265,9 +290,11 @@ it("serializes Household role changes and protects the last active administrator
       expect(selectionAfterExit.rows[0]?.count).toBe("0");
       await client.query(
         `insert into household_membership
-           (household_id, application_user_id, role, is_selected)
-         values ($1::uuid, $2::uuid, 'member', false)`,
-        [houseB, actorA],
+           (household_id, application_user_id, role, is_selected, created_at)
+         values ($1::uuid, $2::uuid, 'member', false, (
+           select ended_at from household_membership where id = $3::uuid
+         ))`,
+        [houseB, actorA, actorBHouseholdMembershipId.toString()],
       );
       actorBHouseholdMembershipId = await membershipIdFor(houseB, actorA);
       await client.query(
@@ -512,6 +539,52 @@ it("serializes Household role changes and protects the last active administrator
         [houseD],
       );
       expect(remainingAfterRemoval.rows[0]?.count).toBe("1");
+
+      const overlappingPeriodStart = new Date(Date.now() + 2000);
+      const overlapInsert = `insert into household_membership
+        (household_id, application_user_id, role, is_selected, created_at,
+         ended_at, ended_by_user_id, end_reason)
+        values ($1::uuid, $2::uuid, 'member', false, $3::timestamptz,
+                $3::timestamptz + interval '1 second', $4::uuid, 'admin-removed')`;
+      const overlapClients = [
+        new pg.Client({ connectionString: target.toString() }),
+        new pg.Client({ connectionString: target.toString() }),
+      ];
+      await Promise.all(
+        overlapClients.map((connection) => connection.connect()),
+      );
+      try {
+        const overlappingWrites = await Promise.allSettled(
+          overlapClients.map((connection) =>
+            connection.query(overlapInsert, [
+              houseE,
+              memberB,
+              overlappingPeriodStart,
+              actorA,
+            ]),
+          ),
+        );
+        expect(
+          overlappingWrites.filter((result) => result.status === "fulfilled"),
+        ).toHaveLength(1);
+        expect(
+          overlappingWrites.filter((result) => result.status === "rejected"),
+        ).toHaveLength(1);
+        const rejectedWrite = overlappingWrites.find(
+          (result) => result.status === "rejected",
+        );
+        expect(
+          rejectedWrite?.status === "rejected" ? rejectedWrite.reason : null,
+        ).toMatchObject({ code: "23P01" });
+        const persistedPeriods = await client.query<{ count: string }>(
+          `select count(*)::text as count from household_membership
+            where household_id = $1::uuid and application_user_id = $2::uuid`,
+          [houseE, memberB],
+        );
+        expect(persistedPeriods.rows[0]?.count).toBe("1");
+      } finally {
+        await Promise.all(overlapClients.map((connection) => connection.end()));
+      }
     } finally {
       await firstDatabase.close();
       await secondDatabase.close();
