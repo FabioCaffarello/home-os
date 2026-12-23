@@ -23,6 +23,7 @@ import {
 import {
   enableProvisionedRoleLogins,
   provisionRoles,
+  reconcileRolePrivileges,
 } from "../tooling/neon/roles.mjs";
 
 const input = process.env.HOME_OS_TEST_DATABASE_URL;
@@ -142,12 +143,138 @@ it("provisions isolated least-privilege roles used by the migration runner", asy
       await grantClient.query(
         `ALTER SCHEMA drizzle OWNER TO ${pg.escapeIdentifier(migrator)}`,
       );
-      await provisionRoles(grantClient, {
+      const runtimeUrl = new URL(input);
+      runtimeUrl.pathname = `/${database}`;
+      runtimeUrl.username = runtime;
+      runtimeUrl.password = password;
+      const existingRuntimeSession = new pg.Client({
+        connectionString: runtimeUrl.toString(),
+      });
+      await existingRuntimeSession.connect();
+      existingRuntimeSession.on("error", () => {});
+      const existingRuntimePid = await existingRuntimeSession.query(
+        "select pg_backend_pid() as pid",
+      );
+      await grantClient.query(
+        `ALTER ROLE ${pg.escapeIdentifier(runtime)} NOLOGIN`,
+      );
+      await expect(
+        existingRuntimeSession.query("select 1"),
+      ).resolves.toMatchObject({
+        rowCount: 1,
+      });
+      const fencedRuntime = new pg.Client({
+        connectionString: runtimeUrl.toString(),
+        connectionTimeoutMillis: 1000,
+      });
+      await expect(fencedRuntime.connect()).rejects.toMatchObject({
+        code: "28000",
+      });
+      await fencedRuntime.end().catch(() => {});
+      await expect(
+        grantClient.query("select pg_terminate_backend($1)", [
+          existingRuntimePid.rows[0]?.pid,
+        ]),
+      ).resolves.toMatchObject({ rows: [{ pg_terminate_backend: true }] });
+      await existingRuntimeSession.end().catch(() => {});
+      const drained = await grantClient.query(
+        "select count(*)::int as count from pg_stat_activity where datname=current_database() and usename=$1 and pid<>pg_backend_pid()",
+        [runtime],
+      );
+      expect(drained.rows[0]?.count).toBe(0);
+
+      const lockFunction = await grantClient.query(
+        "select to_regprocedure('public.lock_active_application_user(uuid)') is not null as present",
+      );
+      expect(lockFunction.rows[0]?.present).toBe(true);
+      await grantClient.query(
+        `REVOKE EXECUTE ON FUNCTION public.lock_active_application_user(uuid) FROM ${pg.escapeIdentifier(runtime)}`,
+      );
+      await expect(
+        grantClient.query(
+          "select has_function_privilege($1,'public.lock_active_application_user(uuid)','EXECUTE') as allowed",
+          [runtime],
+        ),
+      ).resolves.toMatchObject({ rows: [{ allowed: false }] });
+      await grantClient.query(
+        "GRANT SELECT ON TABLE public.application_user TO PUBLIC",
+      );
+      await expect(
+        reconcileRolePrivileges(
+          grantClient,
+          { database, admin: "home_os_local", migrator, runtime },
+          { migrator: true, runtime: false },
+        ),
+      ).rejects.toThrow("PUBLIC has unexpected privileges on application_user");
+      await grantClient.query(
+        "REVOKE SELECT ON TABLE public.application_user FROM PUBLIC",
+      );
+      const failedReconcileLoginState = await grantClient.query(
+        "select rolcanlogin from pg_roles where rolname=$1",
+        [runtime],
+      );
+      expect(failedReconcileLoginState.rows[0]?.rolcanlogin).toBe(false);
+      await expect(
+        grantClient.query(
+          "select has_function_privilege($1,'public.lock_active_application_user(uuid)','EXECUTE') as allowed",
+          [runtime],
+        ),
+      ).resolves.toMatchObject({ rows: [{ allowed: false }] });
+      await reconcileRolePrivileges(
+        grantClient,
+        { database, admin: "home_os_local", migrator, runtime },
+        { migrator: true, runtime: false },
+      );
+      await expect(
+        grantClient.query(
+          "select has_function_privilege($1,'public.lock_active_application_user(uuid)','EXECUTE') as allowed",
+          [runtime],
+        ),
+      ).resolves.toMatchObject({ rows: [{ allowed: true }] });
+      const reconciledLoginState = await grantClient.query(
+        "select (select rolcanlogin from pg_roles where rolname=$1) as runtime_login, (select rolcanlogin from pg_roles where rolname=$2) as migrator_login",
+        [runtime, migrator],
+      );
+      expect(reconciledLoginState.rows[0]).toEqual({
+        runtime_login: false,
+        migrator_login: true,
+      });
+      await reconcileRolePrivileges(
+        grantClient,
+        { database, admin: "home_os_local", migrator, runtime },
+        { migrator: true, runtime: false },
+      );
+      const idempotentLoginState = await grantClient.query(
+        "select (select rolcanlogin from pg_roles where rolname=$1) as runtime_login, (select rolcanlogin from pg_roles where rolname=$2) as migrator_login",
+        [runtime, migrator],
+      );
+      expect(idempotentLoginState.rows[0]).toEqual({
+        runtime_login: false,
+        migrator_login: true,
+      });
+
+      await enableProvisionedRoleLogins(grantClient, {
         database,
         admin: "home_os_local",
         migrator,
         runtime,
       });
+      const runtimeClient = new pg.Client({
+        connectionString: runtimeUrl.toString(),
+        connectionTimeoutMillis: 3000,
+      });
+      await runtimeClient.connect();
+      try {
+        const authenticated = await runtimeClient.query(
+          "select current_user as role, has_schema_privilege(current_user,'drizzle','USAGE') as history_usage",
+        );
+        expect(authenticated.rows[0]).toEqual({
+          role: runtime,
+          history_usage: false,
+        });
+      } finally {
+        await runtimeClient.end();
+      }
     } finally {
       await grantClient.end();
     }

@@ -8,18 +8,24 @@ SELECT pg_advisory_xact_lock(
 
 DO $home_os_roles$
 DECLARE
+  role_mode text := current_setting('home_os.role_mode');
   expected_database text := current_setting('home_os.expected_database');
   expected_admin text := current_setting('home_os.expected_admin');
   migrator text := current_setting('home_os.migrator_role');
   runtime text := current_setting('home_os.runtime_role');
   migrator_temp_password text := nullif(current_setting('home_os.migrator_temp_password', true), '');
   runtime_temp_password text := nullif(current_setting('home_os.runtime_temp_password', true), '');
+  expected_migrator_login boolean := current_setting('home_os.expected_migrator_login')::boolean;
+  expected_runtime_login boolean := current_setting('home_os.expected_runtime_login')::boolean;
   item record;
   household_table text;
   household_function text;
   found_role record;
   temporary_password text;
 BEGIN
+  IF role_mode NOT IN ('bootstrap', 'reconcile') THEN
+    RAISE EXCEPTION 'Unsupported role provisioning mode';
+  END IF;
   IF current_database() <> expected_database THEN
     RAISE EXCEPTION 'Database identity mismatch';
   END IF;
@@ -46,6 +52,9 @@ BEGIN
      WHERE rolname = item.role_name;
 
     IF NOT FOUND THEN
+      IF role_mode = 'reconcile' THEN
+        RAISE EXCEPTION 'Post-migration reconciliation requires existing roles';
+      END IF;
       temporary_password := CASE item.role_name
         WHEN migrator THEN migrator_temp_password
         WHEN runtime THEN runtime_temp_password
@@ -63,6 +72,12 @@ BEGIN
        OR found_role.rolcreaterole OR found_role.rolreplication
        OR found_role.rolbypassrls THEN
       RAISE EXCEPTION 'Existing role attributes do not match the least-privilege contract';
+    ELSIF role_mode = 'reconcile' AND found_role.rolcanlogin IS DISTINCT FROM (
+      CASE item.role_name
+        WHEN migrator THEN expected_migrator_login
+        WHEN runtime THEN expected_runtime_login
+      END) THEN
+      RAISE EXCEPTION 'Role login state changed during reconciliation preflight';
     END IF;
   END LOOP;
 
