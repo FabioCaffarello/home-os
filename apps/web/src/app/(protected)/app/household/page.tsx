@@ -23,6 +23,7 @@ import {
   bindRevokeInvitationAction,
   bindWithdrawAdmissionAction,
   bindRenameHouseholdAction,
+  bindChangeHouseholdMemberRoleAction,
   claimInvitationAction,
   createHouseholdAction,
   loadHouseholdInvitations,
@@ -120,6 +121,26 @@ export default async function HouseholdPage({
             </p>
           )}
           <HouseholdMemberList
+            roleActions={
+              result.household.role === "administrator"
+                ? result.membershipActionTargets.map((target) => ({
+                    promote: bindChangeHouseholdMemberRoleAction({
+                      householdId: result.household.id,
+                      targetUserId: target.userId,
+                      expectedRoleVersion: target.roleVersion,
+                      expectedActorRoleVersion: target.actorRoleVersion,
+                      role: "administrator",
+                    }),
+                    demote: bindChangeHouseholdMemberRoleAction({
+                      householdId: result.household.id,
+                      targetUserId: target.userId,
+                      expectedRoleVersion: target.roleVersion,
+                      expectedActorRoleVersion: target.actorRoleVersion,
+                      role: "member",
+                    }),
+                  }))
+                : undefined
+            }
             directory={{
               household: {
                 name: result.household.name,

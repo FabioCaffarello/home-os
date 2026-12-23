@@ -22,6 +22,10 @@ export type {
   HouseholdInvitationState,
   HouseholdInvitationViewState,
   InvitationTransitionError,
+  HouseholdMembershipAdministrationError,
+  HouseholdMembershipAdministrationRepository,
+  HouseholdMembershipRoleChange,
+  HouseholdRole as HouseholdMembershipRole,
   ListMyHouseholdMembersError,
   InvalidHouseholdName,
   RenameHouseholdError,
@@ -49,6 +53,7 @@ export {
   ListHouseholdInvitations,
   RevokeHouseholdInvitation,
   WithdrawAdmissionRequest,
+  ChangeHouseholdMemberRole,
 } from "./household";
 export type {
   ApplicationUserRepository,

@@ -305,6 +305,7 @@ BEGIN
   FOREACH household_function IN ARRAY ARRAY[
     'public.issue_household_invitation(uuid,uuid,uuid,uuid,text,timestamptz)',
     'public.select_my_household(uuid,uuid)',
+    'public.change_household_member_role(uuid,uuid,uuid,text,integer,integer)',
     'public.list_household_invitations(uuid,timestamptz)',
     'public.revoke_household_invitation(uuid,uuid,timestamptz)',
     'public.claim_household_invitation(uuid,text,timestamptz)',

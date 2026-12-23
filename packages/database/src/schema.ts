@@ -56,6 +56,7 @@ export const householdMembership = pgTable(
       .notNull()
       .references(() => applicationUser.id),
     role: text("role").notNull(),
+    roleVersion: integer("role_version").notNull().default(1),
     creationRequestKey: text("creation_request_key"),
     isSelected: boolean("is_selected").notNull().default(false),
     createdAt: timestamp("created_at", { withTimezone: true })
@@ -77,6 +78,10 @@ export const householdMembership = pgTable(
     check(
       "household_membership_role_check",
       sql`${table.role} in ('administrator', 'member')`,
+    ),
+    check(
+      "household_membership_role_version_check",
+      sql`${table.roleVersion} > 0`,
     ),
     check(
       "household_membership_request_key_check",

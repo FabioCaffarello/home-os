@@ -49,6 +49,7 @@ describe("PostgreSQL Household repository", () => {
           household_id uuid not null references ${pg.escapeIdentifier(schema)}.household(id),
           application_user_id uuid not null references ${pg.escapeIdentifier(schema)}.application_user(id),
           role text not null check (role in ('administrator', 'member')),
+          role_version integer not null default 1 check (role_version > 0),
           creation_request_key text check (creation_request_key is null or length(creation_request_key) between 1 and 128),
           is_selected boolean not null default false,
           created_at timestamptz not null default now(),

@@ -127,10 +127,11 @@ export class PostgresHouseholdRepository
       id: string;
       name: string;
       role: "administrator" | "member";
+      role_version: number;
       has_membership: boolean;
       onboarding_complete: boolean;
     }>(sql`
-      select h.id::text as id, h.name, m.role,
+      select h.id::text as id, h.name, m.role, m.role_version,
              exists (
                select 1 from household_membership all_memberships
                where all_memberships.application_user_id = u.id
@@ -162,6 +163,7 @@ export class PostgresHouseholdRepository
           household.id,
           applicationUserId,
           row.role,
+          row.role_version,
         ),
       },
     };
@@ -176,6 +178,7 @@ export class PostgresHouseholdRepository
       household_id: string | null;
       household_name: string | null;
       role: "administrator" | "member" | null;
+      role_version: number | null;
       is_selected: boolean | null;
     }>(sql`
       select account.active,
@@ -192,6 +195,7 @@ export class PostgresHouseholdRepository
              household.id::text as household_id,
              household.name as household_name,
              membership.role,
+             membership.role_version,
              membership.is_selected
         from public.application_user account
         left join public.household_membership membership
@@ -225,6 +229,7 @@ export class PostgresHouseholdRepository
             householdId,
             applicationUserId,
             row.role as "administrator" | "member",
+            row.role_version as number,
           ),
           selected: row.is_selected === true,
         };
@@ -323,8 +328,10 @@ export class PostgresHouseholdRepository
       household_id: string | null;
       household_name: string | null;
       viewer_role: "administrator" | "member" | null;
+      viewer_role_version: number | null;
       member_user_id: string | null;
       member_role: "administrator" | "member" | null;
+      member_role_version: number | null;
       identity_subject: string | null;
     }>(sql`
       with viewer as materialized (
@@ -341,10 +348,12 @@ export class PostgresHouseholdRepository
                ) as onboarding_complete,
                selected.household_id,
                selected.role as viewer_role,
+               selected.role_version as viewer_role_version,
                household.name as household_name
           from public.application_user account
           left join lateral (
-            select membership.household_id, membership.role
+            select membership.household_id, membership.role,
+                   membership.role_version
               from public.household_membership membership
              where membership.application_user_id = account.id
                and membership.is_selected
@@ -356,6 +365,7 @@ export class PostgresHouseholdRepository
       ), directory_page as (
         select membership.application_user_id,
                membership.role,
+               membership.role_version,
                account.identity_subject
           from viewer
           join public.household_membership membership
@@ -373,8 +383,10 @@ export class PostgresHouseholdRepository
              viewer.household_id::text as household_id,
              viewer.household_name,
              viewer.viewer_role,
+             viewer.viewer_role_version,
              directory_page.application_user_id::text as member_user_id,
              directory_page.role as member_role,
+             directory_page.role_version as member_role_version,
              directory_page.identity_subject
         from viewer
         left join directory_page on true
@@ -398,6 +410,7 @@ export class PostgresHouseholdRepository
         householdId,
         input.applicationUserId,
         row.viewer_role,
+        row.viewer_role_version as number,
       ),
     };
 
@@ -426,6 +439,7 @@ export class PostgresHouseholdRepository
               householdId,
               new Uuid(member.member_user_id as string),
               member.member_role as "administrator" | "member",
+              member.member_role_version as number,
             ),
             identitySubject: identitySubject.value,
           };

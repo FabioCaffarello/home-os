@@ -11,6 +11,7 @@ import {
 } from "./actions/invitation.action";
 import type {
   InvitationMutationAction,
+  HouseholdMembershipMutationAction,
   HouseholdRenameFormState,
   RenameHouseholdAction,
 } from "./contracts";
@@ -60,6 +61,24 @@ export function bindWithdrawAdmissionAction(
     "use server";
     void previous;
     return withdrawAdmissionAction(invitationId);
+  };
+}
+
+/** Actor identity comes from authenticated server composition; target data stays in the bound closure. */
+export function bindChangeHouseholdMemberRoleAction(input: {
+  householdId: string;
+  targetUserId: string;
+  expectedRoleVersion: number;
+  expectedActorRoleVersion: number;
+  role: "administrator" | "member";
+}): HouseholdMembershipMutationAction {
+  return async function changeRoleTarget(previous, _formData) {
+    "use server";
+    void previous;
+    const { changeHouseholdMemberRoleAction } = await import(
+      "./actions/membership.action"
+    );
+    return changeHouseholdMemberRoleAction(input);
   };
 }
 

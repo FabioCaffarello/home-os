@@ -69,6 +69,7 @@ describe("Household domain", () => {
       householdId: householdId.toString(),
       applicationUserId: applicationUserId.toString(),
       role: "administrator",
+      roleVersion: 1,
     });
   });
 

@@ -8,8 +8,13 @@ export class HouseholdMembership extends ValueObject {
     readonly householdId: Uuid,
     readonly applicationUserId: Uuid,
     readonly role: HouseholdRole,
+    readonly roleVersion = 1,
   ) {
     super();
+    if (!Number.isSafeInteger(roleVersion) || roleVersion < 1)
+      throw new RangeError(
+        "Household membership role version must be positive",
+      );
     Object.freeze(this);
   }
 
@@ -28,6 +33,7 @@ export class HouseholdMembership extends ValueObject {
       householdId: this.householdId.toString(),
       applicationUserId: this.applicationUserId.toString(),
       role: this.role,
+      roleVersion: this.roleVersion,
     };
   }
 }

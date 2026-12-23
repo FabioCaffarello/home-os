@@ -2,6 +2,8 @@ import Link from "next/link";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import type { HouseholdDirectoryPresentation } from "../contracts";
+import type { HouseholdMemberRoleActions } from "../contracts";
+import { HouseholdMemberRoleControl } from "./household-member-role-control";
 
 function pageHref(page: number): string {
   return page === 1 ? "/app/household" : `/app/household?membersPage=${page}`;
@@ -9,8 +11,10 @@ function pageHref(page: number): string {
 
 export function HouseholdMemberList({
   directory,
+  roleActions,
 }: {
   directory: HouseholdDirectoryPresentation;
+  roleActions?: HouseholdMemberRoleActions | undefined;
 }) {
   let administratorPosition = 0;
   let memberPosition = 0;
@@ -47,7 +51,8 @@ export function HouseholdMemberList({
 
       {directory.participants.length > 0 ? (
         <ul className="mt-4 divide-y divide-border rounded-lg border border-border px-4">
-          {directory.participants.map((participant) => {
+          {directory.participants.map((participant, index) => {
+            const actions = roleActions?.[index];
             const rolePosition =
               participant.role === "administrator"
                 ? administratorPosition++
@@ -79,6 +84,14 @@ export function HouseholdMemberList({
                   <Badge className="shrink-0" variant="secondary">
                     Você
                   </Badge>
+                ) : null}
+                {actions ? (
+                  <HouseholdMemberRoleControl
+                    currentRole={participant.role}
+                    demoteAction={actions.demote}
+                    displayName={participant.displayName}
+                    promoteAction={actions.promote}
+                  />
                 ) : null}
               </li>
             );
