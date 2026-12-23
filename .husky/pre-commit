@@ -1,2 +1,3 @@
 . tooling/node/require-project-node.sh
-make format-check lint typecheck
+node tooling/git/validate-staged-biome.mjs
+make typecheck
