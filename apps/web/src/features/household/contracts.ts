@@ -46,3 +46,39 @@ export type RenameHouseholdActionForTarget = (
   previousState: HouseholdRenameFormState,
   formData: FormData,
 ) => Promise<HouseholdRenameFormState>;
+
+export type InvitationPresentation = {
+  id: string;
+  state:
+    | "issued"
+    | "claimed"
+    | "approved"
+    | "rejected"
+    | "revoked"
+    | "withdrawn"
+    | "expired";
+  issuedAt: string;
+  expiresAt: string;
+  claimedAt: string | null;
+  requestExpiresAt: string | null;
+  requesterName: string | null;
+};
+
+export type InvitationActionState = {
+  status?: "success" | "error" | "conflict";
+  message?: string;
+  code?: string;
+  replayed?: boolean;
+};
+
+export type AdmissionRequestPresentation = {
+  id: string;
+  state: InvitationPresentation["state"];
+  claimedAt: string | null;
+  requestExpiresAt: string | null;
+}[];
+
+export type InvitationMutationAction = (
+  previous: InvitationActionState,
+  formData: FormData,
+) => Promise<InvitationActionState>;

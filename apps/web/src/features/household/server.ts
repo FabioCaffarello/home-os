@@ -1,13 +1,57 @@
 import "server-only";
 
 import { renameHouseholdAction } from "./actions/rename-household.action";
+import {
+  claimInvitationAction,
+  decideInvitationAction,
+  issueInvitationAction,
+  revokeInvitationAction,
+  withdrawAdmissionAction,
+} from "./actions/invitation.action";
 import type {
+  InvitationMutationAction,
   HouseholdRenameFormState,
   RenameHouseholdAction,
 } from "./contracts";
 
 export { createHouseholdAction } from "./actions/create-household.action";
 export { renameHouseholdAction };
+export { claimInvitationAction, issueInvitationAction };
+export {
+  loadHouseholdInvitations,
+  loadMyAdmissionRequests,
+} from "@/server/household/invitations";
+
+export function bindRevokeInvitationAction(
+  invitationId: string,
+): InvitationMutationAction {
+  return async function revokeTarget(previous, _formData) {
+    "use server";
+    void previous;
+    return revokeInvitationAction(invitationId);
+  };
+}
+
+export function bindDecisionInvitationAction(
+  invitationId: string,
+  decision: "approved" | "rejected",
+): InvitationMutationAction {
+  return async function decideTarget(previous, _formData) {
+    "use server";
+    void previous;
+    return decideInvitationAction(invitationId, decision);
+  };
+}
+
+export function bindWithdrawAdmissionAction(
+  invitationId: string,
+): InvitationMutationAction {
+  return async function withdrawTarget(previous, _formData) {
+    "use server";
+    void previous;
+    return withdrawAdmissionAction(invitationId);
+  };
+}
 
 /** Keeps the explicit target in an encrypted Server Action closure, not a form field. */
 export function bindRenameHouseholdAction(

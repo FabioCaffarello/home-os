@@ -23,5 +23,33 @@ export type {
 } from "./household.repository";
 export type { HouseholdRole } from "./household-membership";
 export { HouseholdMembership } from "./household-membership";
+export {
+  ADMISSION_REQUEST_LIFETIME_MS,
+  HouseholdInvitation,
+  INVITATION_LIFETIME_MS,
+} from "./household-invitation";
+export type {
+  HouseholdInvitationDecision,
+  HouseholdInvitationState,
+  HouseholdInvitationViewState,
+  InvitationTransitionError,
+} from "./household-invitation";
+export type {
+  AdmissionRequestStatus,
+  HouseholdInvitationPresentation,
+  HouseholdInvitationRepository,
+  InvitationAdmissionError,
+  InvitationCodeService,
+} from "./household-invitation.repository";
+export { presentInvitation } from "./household-invitation.repository";
+export {
+  ClaimHouseholdInvitation,
+  DecideAdmissionRequest,
+  ListMyAdmissionRequests,
+  IssueHouseholdInvitation,
+  ListHouseholdInvitations,
+  RevokeHouseholdInvitation,
+  WithdrawAdmissionRequest,
+} from "./manage-household-invitations";
 export type { InvalidHouseholdName } from "./household-name";
 export { HouseholdName } from "./household-name";

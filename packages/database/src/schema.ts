@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import {
   boolean,
+  bigserial,
   check,
   index,
   integer,
@@ -108,6 +109,82 @@ export const householdOnboarding = pgTable(
     check(
       "household_onboarding_name_length_check",
       sql`char_length(${table.householdName}) between 1 and 80`,
+    ),
+  ],
+);
+
+/** Secret-bearing invitation lifecycle; plaintext codes are never persisted. */
+export const householdInvitation = pgTable(
+  "household_invitation",
+  {
+    id: uuid("id").primaryKey(),
+    householdId: uuid("household_id")
+      .notNull()
+      .references(() => household.id),
+    issuerUserId: uuid("issuer_user_id")
+      .notNull()
+      .references(() => applicationUser.id),
+    issueRequestKey: uuid("issue_request_key").notNull(),
+    claimantUserId: uuid("claimant_user_id").references(
+      () => applicationUser.id,
+    ),
+    secretDigest: text("secret_digest").notNull().unique(),
+    state: text("state").notNull(),
+    issuedAt: timestamp("issued_at", { withTimezone: true }).notNull(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    claimedAt: timestamp("claimed_at", { withTimezone: true }),
+    decidedAt: timestamp("decided_at", { withTimezone: true }),
+    decidedByUserId: uuid("decided_by_user_id").references(
+      () => applicationUser.id,
+    ),
+  },
+  (table) => [
+    uniqueIndex("household_invitation_issuer_request_uidx").on(
+      table.issuerUserId,
+      table.issueRequestKey,
+    ),
+    check(
+      "household_invitation_digest_check",
+      sql`${table.secretDigest} ~ '^[0-9a-f]{64}$'`,
+    ),
+    index("household_invitation_household_state_idx").on(
+      table.householdId,
+      table.state,
+      table.issuedAt.desc(),
+    ),
+    index("household_invitation_claimant_state_idx").on(
+      table.claimantUserId,
+      table.state,
+    ),
+    check(
+      "household_invitation_state_check",
+      sql`${table.state} in ('issued', 'claimed', 'approved', 'rejected', 'revoked', 'withdrawn')`,
+    ),
+    check(
+      "household_invitation_dates_check",
+      sql`${table.expiresAt} > ${table.issuedAt} and (${table.claimedAt} is null or ${table.claimedAt} >= ${table.issuedAt}) and (${table.decidedAt} is null or ${table.claimedAt} is not null)`,
+    ),
+    check(
+      "household_invitation_lifecycle_check",
+      sql`(${table.state} = 'issued' and ${table.claimantUserId} is null and ${table.claimedAt} is null and ${table.decidedAt} is null and ${table.decidedByUserId} is null) or (${table.state} = 'claimed' and ${table.claimantUserId} is not null and ${table.claimedAt} is not null and ${table.decidedAt} is null and ${table.decidedByUserId} is null) or (${table.state} in ('approved', 'rejected') and ${table.claimantUserId} is not null and ${table.claimedAt} is not null and ${table.decidedAt} is not null and ${table.decidedByUserId} is not null) or (${table.state} = 'revoked' and ${table.claimantUserId} is null and ${table.claimedAt} is null and ${table.decidedAt} is null and ${table.decidedByUserId} is null) or (${table.state} = 'withdrawn' and ${table.claimantUserId} is not null and ${table.claimedAt} is not null and ${table.decidedAt} is null and ${table.decidedByUserId} is null)`,
+    ),
+  ],
+);
+
+/** Recent invalid claims; capped by persistence after each account-serialized attempt. */
+export const householdClaimAttempt = pgTable(
+  "household_claim_attempt",
+  {
+    id: bigserial("id", { mode: "number" }).primaryKey(),
+    applicationUserId: uuid("application_user_id")
+      .notNull()
+      .references(() => applicationUser.id),
+    attemptedAt: timestamp("attempted_at", { withTimezone: true }).notNull(),
+  },
+  (table) => [
+    index("household_claim_attempt_user_time_idx").on(
+      table.applicationUserId,
+      table.attemptedAt.desc(),
     ),
   ],
 );

@@ -167,6 +167,34 @@ it("provisions isolated least-privilege roles used by the migration runner", asy
                 has_table_privilege($1, 'public.application_user', 'INSERT') as runtime_user_write,
                 has_function_privilege($1, 'public.lock_active_application_user(uuid)', 'EXECUTE') as runtime_account_lock,
                 has_function_privilege($1, 'public.rename_selected_household(uuid,uuid,text,text)', 'EXECUTE') as runtime_household_rename,
+                (select bool_and(has_function_privilege($1, p.oid, 'EXECUTE'))
+                   from pg_proc p where p.proname = any(array[
+                     'issue_household_invitation', 'list_household_invitations',
+                     'revoke_household_invitation', 'claim_household_invitation',
+                     'get_my_admission_requests', 'withdraw_admission_request',
+                     'decide_household_admission'
+                   ])) as runtime_admission_functions,
+                (select bool_and(p.prosecdef and p.proconfig = array['search_path=pg_catalog, pg_temp'])
+                   from pg_proc p where p.proname = any(array[
+                     'issue_household_invitation', 'list_household_invitations',
+                     'revoke_household_invitation', 'claim_household_invitation',
+                     'get_my_admission_requests', 'withdraw_admission_request',
+                     'decide_household_admission'
+                   ])) as hardened_admission_functions,
+                (select bool_or(acl.grantee = 0 and acl.privilege_type = 'EXECUTE')
+                   from pg_proc p
+                   cross join lateral aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) acl
+                  where p.proname = any(array[
+                    'issue_household_invitation', 'list_household_invitations',
+                    'revoke_household_invitation', 'claim_household_invitation',
+                    'get_my_admission_requests', 'withdraw_admission_request',
+                    'decide_household_admission'
+                  ])) as public_admission_execute,
+                has_table_privilege($1, 'public.household_invitation', 'SELECT') as runtime_invitation_read,
+                has_table_privilege($1, 'public.household_invitation', 'INSERT') as runtime_invitation_insert,
+                has_table_privilege($1, 'public.household_invitation', 'UPDATE') as runtime_invitation_update,
+                has_table_privilege($1, 'public.household_claim_attempt', 'SELECT') as runtime_attempt_read,
+                has_table_privilege($1, 'public.household_claim_attempt', 'INSERT') as runtime_attempt_insert,
                 exists (
                   select 1 from pg_proc p
                   cross join lateral aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) acl
@@ -209,6 +237,14 @@ it("provisions isolated least-privilege roles used by the migration runner", asy
         runtime_user_write: false,
         runtime_account_lock: true,
         runtime_household_rename: true,
+        runtime_admission_functions: true,
+        hardened_admission_functions: true,
+        public_admission_execute: false,
+        runtime_invitation_read: false,
+        runtime_invitation_insert: false,
+        runtime_invitation_update: false,
+        runtime_attempt_read: false,
+        runtime_attempt_insert: false,
         public_account_lock: false,
         public_household_rename: false,
         runtime_household_read: true,
