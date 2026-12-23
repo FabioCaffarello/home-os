@@ -18,6 +18,7 @@ export function deployedSmokeFailureStage(error) {
     ],
     ["Application readiness smoke check failed", "readiness"],
     ["Application identity smoke check failed", "application-identity"],
+    ["Configured Clerk sign-in smoke check failed", "clerk-sign-in"],
     ["workers.dev ingress smoke check failed", "workers-dev-ingress"],
   ]);
   if (failures.has(message)) return failures.get(message);
@@ -133,6 +134,18 @@ export async function verifyDeployedApplication({
   )
     throw new Error("Application identity smoke check failed");
 
+  const signIn = await request(new URL("/sign-in", origin), fetchImpl);
+  const signInPolicy = signIn.headers.get("content-security-policy") ?? "";
+  const signInHtml = await signIn.text();
+  if (
+    !signIn.ok ||
+    !signIn.headers.get("content-type")?.includes("text/html") ||
+    !signInPolicy.includes("strict-dynamic") ||
+    !/script-src[^;]*'nonce-[^']+'/.test(signInPolicy) ||
+    signInHtml.includes("Login indisponível")
+  )
+    throw new Error("Configured Clerk sign-in smoke check failed");
+
   const workersDev = await request(
     new URL("/api/meta", workersDevOrigin),
     fetchImpl,
@@ -144,6 +157,7 @@ export async function verifyDeployedApplication({
     liveness: "healthy",
     readiness: "healthy",
     applicationIdentity: "anonymous-denied",
+    clerkSignIn: "configured-with-nonce-csp",
     publicLanding: "verified",
     workersDevIngress: "disabled",
   };

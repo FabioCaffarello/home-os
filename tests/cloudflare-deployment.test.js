@@ -12,8 +12,8 @@ import {
 } from "../tooling/cloudflare/production-config.mjs";
 import {
   deployedSmokeFailureStage,
-  verifyPublicLanding,
   verifyDeployedApplication,
+  verifyPublicLanding,
 } from "../tooling/cloudflare/smoke.mjs";
 import { verifyCloudflareResources } from "../tooling/cloudflare/verify-infrastructure.mjs";
 
@@ -367,6 +367,13 @@ it("checks public health, exact deployed revision and anonymous application deni
         { status: "unauthenticated" },
         { status: 401, headers: { "cache-control": "no-store" } },
       );
+    if (path === "/sign-in")
+      return new Response("<html>configured sign in</html>", {
+        headers: {
+          "content-type": "text/html",
+          "content-security-policy": "script-src 'nonce-test' 'strict-dynamic'",
+        },
+      });
     if (path.endsWith("/api/meta")) return Response.json({ revision });
     return Response.json({ status: "healthy" });
   };
@@ -381,8 +388,9 @@ it("checks public health, exact deployed revision and anonymous application deni
     liveness: "healthy",
     readiness: "healthy",
     applicationIdentity: "anonymous-denied",
+    clerkSignIn: "configured-with-nonce-csp",
   });
-  expect(calls).toHaveLength(6);
+  expect(calls).toHaveLength(7);
   expect(calls.every(({ options }) => options.headers === undefined)).toBe(
     true,
   );
@@ -415,6 +423,17 @@ it("checks public health, exact deployed revision and anonymous application deni
           : fetchImpl(url, {}),
     }),
   ).rejects.toThrow("identity");
+  await expect(
+    verifyDeployedApplication({
+      ...args,
+      fetchImpl: async (url) =>
+        new URL(url).pathname === "/sign-in"
+          ? new Response("<h1>Login indisponível</h1>", {
+              headers: { "content-type": "text/html" },
+            })
+          : fetchImpl(url, {}),
+    }),
+  ).rejects.toThrow("Clerk sign-in");
   await expect(
     verifyDeployedApplication({
       ...args,
