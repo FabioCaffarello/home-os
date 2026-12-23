@@ -67,6 +67,8 @@ neon-inspect: runtime-check ## Inspect the specified Neon project and branch (re
 .PHONY: neon-verify
 neon-verify: runtime-check ## Verify Neon target and owner connectivity read-only
 	node tooling/neon/verify.mjs
-.PHONY: neon-verify-app-roles
+.PHONY: neon-verify-app-roles neon-release-eligibility
 neon-verify-app-roles: runtime-check ## Verify Home OS migrator and runtime roles read-only
 	node tooling/neon/verify-application-roles.mjs
+neon-release-eligibility: runtime-check ## Require a compatible production schema and runtime privileges for release
+	pnpm exec tsx tooling/neon/release-eligibility.ts

@@ -1,9 +1,8 @@
-import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
 import { spawnSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import pg from "pg";
 import { loadConfig } from "../cloudflare/config.mjs";
+import { verifyMigrationPrefix } from "./migration-prefix.mjs";
 import { orgId, projectId } from "./target.mjs";
 
 let stage = "initialization";
@@ -62,6 +61,10 @@ async function main() {
     throw new Error("Neon endpoint identity unavailable");
 
   const results = [];
+  let migrationState = "UNKNOWN";
+  let appliedMigrationCount = 0;
+  let expectedMigrationCount = 0;
+  let firstPendingMigration = null;
   for (const [roleName, key] of [
     ["home_os_migrator", "HOME_OS_ADMIN_DATABASE_URL"],
     ["home_os_runtime", "HOME_OS_RUNTIME_DATABASE_URL"],
@@ -141,28 +144,34 @@ async function main() {
           ),
         );
         const history = await client.query(
-          "select hash,created_at::text from drizzle.__drizzle_migrations order by created_at,id",
+          "select id,hash,created_at::text from drizzle.__drizzle_migrations order by created_at,id",
         );
-        if (
-          !Array.isArray(journal.entries) ||
-          history.rows.length !== journal.entries.length ||
-          journal.entries.some((entry, index) => {
-            const sql = readFileSync(
-              resolve("packages/database/migrations", `${entry.tag}.sql`),
-            );
-            return (
-              history.rows[index]?.hash !==
-                createHash("sha256").update(sql).digest("hex") ||
-              history.rows[index]?.created_at !== String(entry.when)
-            );
-          })
-        )
-          throw new Error("Migration history differs from versioned artifacts");
+        const migration = verifyMigrationPrefix({
+          journal,
+          rows: history.rows,
+          migrationFolder: "packages/database/migrations",
+        });
+        migrationState = migration.state;
+        appliedMigrationCount = migration.applied;
+        expectedMigrationCount = migration.expected;
+        firstPendingMigration = migration.firstPending;
         const owner = await client.query(
           "select pg_get_userbyid(relowner) as owner from pg_class where oid='drizzle.__drizzle_migrations'::regclass",
         );
         if (owner.rows[0]?.owner !== "home_os_migrator")
           throw new Error("Migration history ownership mismatch");
+        results.push({
+          role: roleName,
+          authenticated: true,
+          clientTlsVerified: true,
+          targetVerified: true,
+          privilegesVerified: true,
+          migrationState,
+          appliedMigrations: history.rows.length,
+          expectedMigrations: expectedMigrationCount,
+          firstPendingMigration: migration.firstPending,
+        });
+        continue;
       } else {
         stage = "runtime-privilege-verification";
         const access = await client.query(`
@@ -179,9 +188,9 @@ async function main() {
                  has_table_privilege(current_user,'public.household_onboarding','SELECT') as onboarding_select,
                  has_table_privilege(current_user,'public.household_onboarding','INSERT') as onboarding_insert,
                  (has_table_privilege(current_user,'public.household_onboarding','UPDATE') or has_table_privilege(current_user,'public.household_onboarding','DELETE') or has_table_privilege(current_user,'public.household_onboarding','TRUNCATE')) as onboarding_write,
-                 has_function_privilege(current_user,'public.lock_active_application_user(uuid)','EXECUTE') as account_lock_execute,
-                 (select pg_get_userbyid(p.proowner)='home_os_migrator' and p.prosecdef and p.proconfig=ARRAY['search_path=pg_catalog, pg_temp'] from pg_proc p where p.oid='public.lock_active_application_user(uuid)'::regprocedure) as account_lock_hardened,
-                 exists (select 1 from pg_proc p cross join lateral aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) acl where p.oid='public.lock_active_application_user(uuid)'::regprocedure and acl.grantee=0 and acl.privilege_type='EXECUTE') as account_lock_public_execute,
+                 has_function_privilege(current_user,to_regprocedure('public.lock_active_application_user(uuid)'),'EXECUTE') as account_lock_execute,
+                 (select pg_get_userbyid(p.proowner)='home_os_migrator' and p.prosecdef and p.proconfig=ARRAY['search_path=pg_catalog, pg_temp'] from pg_proc p where p.oid=to_regprocedure('public.lock_active_application_user(uuid)')) as account_lock_hardened,
+                 exists (select 1 from pg_proc p cross join lateral aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) acl where p.oid=to_regprocedure('public.lock_active_application_user(uuid)') and acl.grantee=0 and acl.privilege_type='EXECUTE') as account_lock_public_execute,
                  (select has_table_privilege(current_user,c.oid,'SELECT') from pg_class c join pg_namespace n on n.oid=c.relnamespace where n.nspname='drizzle' and c.relname='__drizzle_migrations') as history_read,
                  has_database_privilege(current_user,current_database(),'CREATE') as database_create
         `);
@@ -200,9 +209,12 @@ async function main() {
           access.rows[0]?.onboarding_select !== true ||
           access.rows[0]?.onboarding_insert !== true ||
           access.rows[0]?.onboarding_write !== false ||
-          access.rows[0]?.account_lock_execute !== true ||
-          access.rows[0]?.account_lock_hardened !== true ||
-          access.rows[0]?.account_lock_public_execute !== false ||
+          (migrationState === "UP_TO_DATE" &&
+            access.rows[0]?.account_lock_execute !== true) ||
+          (migrationState === "UP_TO_DATE" &&
+            access.rows[0]?.account_lock_hardened !== true) ||
+          (migrationState === "UP_TO_DATE" &&
+            access.rows[0]?.account_lock_public_execute !== false) ||
           access.rows[0]?.history_read !== false ||
           access.rows[0]?.database_create !== false ||
           actual.public_create !== false ||
@@ -211,10 +223,11 @@ async function main() {
           throw new Error(
             "Runtime effective privileges differ from the approved contract",
           );
-        stage = "runtime-read-only-table-probe";
+        stage = "runtime-metadata-read-probe";
         await client.query(
           "select key,format_version from public.application_metadata limit 0",
         );
+        stage = "runtime-user-read-probe";
         await client.query(
           "select id,identity_subject,active from public.application_user limit 0",
         );
@@ -224,7 +237,18 @@ async function main() {
         authenticated: true,
         clientTlsVerified: true,
         targetVerified: true,
-        privilegesVerified: true,
+        basePrivilegesVerified: true,
+        privilegesVerified: migrationState === "UP_TO_DATE",
+        migrationState,
+        appliedMigrations: appliedMigrationCount,
+        expectedMigrations: expectedMigrationCount,
+        privilegeVerificationState:
+          migrationState === "PENDING" ? "BLOCKED_BY_SCHEMA" : "VERIFIED",
+        schemaDependentPrivileges:
+          migrationState === "PENDING"
+            ? "NOT_VERIFIABLE_PENDING_SCHEMA"
+            : "VERIFIED",
+        firstPendingMigration,
       });
     } finally {
       await client.end();
@@ -245,8 +269,22 @@ main().catch((error) => {
     typeof error?.code === "string" && /^[0-9A-Z]{5}$/.test(error.code)
       ? ` (SQLSTATE ${error.code})`
       : "";
+  const category =
+    typeof error?.code === "string" &&
+    /^(ECONN|EHOST|ENET|ETIMEDOUT|ERR_TLS)/.test(error.code)
+      ? "network-or-tls"
+      : error instanceof TypeError
+        ? "local-type-error"
+        : error?.name === "Error"
+          ? "operation-failed"
+          : "unclassified";
+  const errorKind =
+    typeof error?.constructor?.name === "string" &&
+    /^[A-Za-z]{1,40}$/.test(error.constructor.name)
+      ? error.constructor.name
+      : typeof error;
   console.error(
-    `Neon application role verification failed during ${stage}${code}; credential and database details withheld.`,
+    `Neon application role verification failed during ${stage}${code} (${category}; ${errorKind}); credential and database details withheld.`,
   );
   process.exitCode = 1;
 });
