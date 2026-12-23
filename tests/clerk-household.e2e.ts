@@ -698,6 +698,7 @@ test("a separately authorized member sees the shared Household", async ({
 
 test("a different account sees only its own selected Household", async ({
   page,
+  browser,
 }, testInfo) => {
   test.setTimeout(180_000);
   const third = account("C");
@@ -711,6 +712,7 @@ test("a different account sees only its own selected Household", async ({
   const accountA = first as AuthenticatedAccount;
 
   const otherName = householdName("C");
+  const originalHouseholdId = await findHouseholdId(renamedHouseholdName());
   await signIn(page, accountC);
   await page.goto("/app/household", { timeout: 10000 });
   await expect(
@@ -736,6 +738,14 @@ test("a different account sees only its own selected Household", async ({
 
   await signIn(page, accountA);
   await page.goto("/app/household", { timeout: 10000 });
+  const initialSelector = page.getByRole("combobox", {
+    name: "Casa selecionada",
+  });
+  await initialSelector.selectOption(originalHouseholdId);
+  await page.getByRole("button", { name: "Usar casa" }).click();
+  await expect(
+    page.getByText(/^(?:Casa selecionada\.|Esta casa já está selecionada\.)$/u),
+  ).toBeVisible({ timeout: 15000 });
   await page
     .getByRole("textbox", { name: "Código do convite" })
     .fill(invitationCode);
@@ -767,6 +777,16 @@ test("a different account sees only its own selected Household", async ({
     `${renamedHouseholdName()} · Admin · Atual`,
   );
 
+  const staleContext = await browser.newContext();
+  const stalePage = await staleContext.newPage();
+  stalePage.setDefaultTimeout(15000);
+  await signIn(stalePage, accountA);
+  await stalePage.goto("/app/household", { timeout: 10000 });
+  await stalePage.getByRole("button", { name: "Editar nome" }).click();
+  await stalePage
+    .getByRole("textbox", { name: "Novo nome da casa" })
+    .fill(`Nome stale ${runId()}`);
+
   await selector.selectOption(otherHouseholdId);
   const useHousehold = page.getByRole("button", { name: "Usar casa" });
   await useHousehold.focus();
@@ -789,13 +809,23 @@ test("a different account sees only its own selected Household", async ({
   await expect(
     page.getByRole("heading", { name: renamedHouseholdName(), exact: true }),
   ).toHaveCount(0);
+  await stalePage.getByRole("button", { name: "Salvar nome" }).click();
+  await expect(
+    stalePage.getByText("A casa selecionada mudou.", { exact: false }),
+  ).toBeVisible({ timeout: 15000 });
+  await expect(
+    page.getByRole("heading", { name: otherName, exact: true }),
+  ).toBeVisible();
+  await expect(page.getByRole("button", { name: "Editar nome" })).toHaveCount(
+    0,
+  );
+  await staleContext.close();
 
   await selector.selectOption(otherHouseholdId);
   await page.getByRole("button", { name: "Usar casa" }).click();
   await expect(
     page.getByText("Esta casa já está selecionada.", { exact: true }),
   ).toBeVisible({ timeout: 15000 });
-  const originalHouseholdId = await findHouseholdId(renamedHouseholdName());
   await selector.selectOption(originalHouseholdId);
   await page.getByRole("button", { name: "Usar casa" }).click();
   await expect(
