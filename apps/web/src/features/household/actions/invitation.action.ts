@@ -30,6 +30,7 @@ function systemResult(status: string): InvitationActionState | null {
 }
 
 export async function issueInvitationAction(
+  householdId: string,
   _previous: InvitationActionState,
   formData: FormData,
 ): Promise<InvitationActionState> {
@@ -39,7 +40,7 @@ export async function issueInvitationAction(
       status: "error",
       message: "Atualize a página antes de emitir outro convite.",
     };
-  const result = await issueHouseholdInvitation(requestKey);
+  const result = await issueHouseholdInvitation(householdId, requestKey);
   if (result.status !== "authorized")
     return (
       systemResult(result.status) ?? {
@@ -87,6 +88,12 @@ export async function claimInvitationAction(
         status: "conflict",
         message:
           "Esta conta já possui uma casa ou seu contexto mudou. Atualize a página.",
+      };
+    if (result.value.error === "selection-conflict")
+      return {
+        status: "conflict",
+        message:
+          "Escolha uma casa autorizada antes de solicitar outro ingresso.",
       };
     return {
       status: "error",

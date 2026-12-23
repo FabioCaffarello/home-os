@@ -16,11 +16,16 @@ import { PostgresHouseholdInvitationRepository } from "./postgres-household-invi
 import { withHouseholdOperationPrincipal } from "./access";
 import { WebCryptoInvitationCodeService } from "./invitation-codes";
 
-export async function issueHouseholdInvitation(requestKey: string) {
+export async function issueHouseholdInvitation(
+  householdId: string,
+  requestKey: string,
+) {
   return withHouseholdOperationPrincipal(async (principal, database) => {
     let parsedKey: Uuid;
+    let parsedHouseholdId: Uuid;
     try {
       parsedKey = new Uuid(requestKey);
+      parsedHouseholdId = new Uuid(householdId);
     } catch (error) {
       if (error instanceof InvalidUuidError)
         return { ok: false as const, error: "invalid-request-key" as const };
@@ -30,7 +35,11 @@ export async function issueHouseholdInvitation(requestKey: string) {
       new PostgresHouseholdInvitationRepository(database),
       new WebCryptoInvitationCodeService(),
       () => crypto.randomUUID(),
-    ).execute({ principal, requestKey: parsedKey });
+    ).execute({
+      principal,
+      householdId: parsedHouseholdId,
+      requestKey: parsedKey,
+    });
     if (!issued.ok) return { ok: false as const, error: issued.error };
     return {
       ok: true as const,

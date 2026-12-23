@@ -274,10 +274,8 @@ describe("PostgreSQL Household repository", () => {
         new Uuid(thirdUserId),
       );
       expect(provisionedDefault).toMatchObject({
-        status: "selected",
-        access: { household: { id: createdHousehold.id } },
+        status: "selection-unavailable",
       });
-
       await admin.query(
         `delete from ${pg.escapeIdentifier(schema)}.household_membership
          where application_user_id = $1::uuid`,

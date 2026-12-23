@@ -26,6 +26,7 @@ export class IssueHouseholdInvitation {
 
   async execute(input: {
     principal: AuthenticatedPrincipal;
+    householdId: Uuid;
     requestKey: Uuid;
   }): Promise<
     Result<
@@ -41,6 +42,7 @@ export class IssueHouseholdInvitation {
     const secret = await this.codes.issue();
     const created = await this.invitations.issueForSelectedHousehold({
       applicationUserId: input.principal.userId,
+      householdId: input.householdId,
       id: new Uuid(this.createId()),
       requestKey: input.requestKey,
       secretDigest: secret.digest,

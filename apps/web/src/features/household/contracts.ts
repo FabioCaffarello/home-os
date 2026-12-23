@@ -4,6 +4,11 @@ export type HouseholdFormState = {
   nameValue: string;
 };
 
+export type HouseholdContextActionState = {
+  status?: "success" | "conflict" | "error";
+  message?: string;
+};
+
 export type HouseholdPresentation = {
   name: string;
   role: "administrator" | "member";

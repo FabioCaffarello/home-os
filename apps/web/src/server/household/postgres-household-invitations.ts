@@ -67,6 +67,7 @@ function mapAdmissionError(
   | "account-inactive"
   | "not-authorized"
   | "not-eligible"
+  | "selection-conflict"
   | "conflict"
   | "expired"
   | "already-claimed"
@@ -95,6 +96,7 @@ export class PostgresHouseholdInvitationRepository
 
   async issueForSelectedHousehold(input: {
     applicationUserId: Uuid;
+    householdId: Uuid;
     id: Uuid;
     requestKey: Uuid;
     secretDigest: string;
@@ -112,6 +114,7 @@ export class PostgresHouseholdInvitationRepository
              household_id::text as household_id, issued_at, expires_at
         from public.issue_household_invitation(
           ${input.applicationUserId.toString()}::uuid,
+          ${input.householdId.toString()}::uuid,
           ${input.id.toString()}::uuid,
           ${input.requestKey.toString()}::uuid,
           ${input.secretDigest},
@@ -210,6 +213,8 @@ export class PostgresHouseholdInvitationRepository
       return { ok: false as const, error: "rate-limited" as const };
     if (row?.outcome === "not-eligible")
       return { ok: false as const, error: "not-eligible" as const };
+    if (row?.outcome === "selection-conflict")
+      return { ok: false as const, error: "selection-conflict" as const };
     return { ok: false as const, error: "unavailable" as const };
   }
 

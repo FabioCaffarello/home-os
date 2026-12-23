@@ -1,6 +1,7 @@
 import "server-only";
 
 import { renameHouseholdAction } from "./actions/rename-household.action";
+export { selectHouseholdAction } from "./actions/context.action";
 import {
   claimInvitationAction,
   decideInvitationAction,
@@ -16,7 +17,7 @@ import type {
 
 export { createHouseholdAction } from "./actions/create-household.action";
 export { renameHouseholdAction };
-export { claimInvitationAction, issueInvitationAction };
+export { claimInvitationAction };
 export {
   loadHouseholdInvitations,
   loadMyAdmissionRequests,
@@ -29,6 +30,15 @@ export function bindRevokeInvitationAction(
     "use server";
     void previous;
     return revokeInvitationAction(invitationId);
+  };
+}
+
+export function bindIssueInvitationAction(
+  householdId: string,
+): InvitationMutationAction {
+  return async function issueTarget(previous, formData) {
+    "use server";
+    return issueInvitationAction(householdId, previous, formData);
   };
 }
 
