@@ -162,6 +162,13 @@
       "when": 1798031712420,
       "tag": "0022_agreement_period_immutability",
       "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1798031800000,
+      "tag": "0023_agreement_final_consent_preflight",
+      "breakpoints": true
     }
   ]
 }

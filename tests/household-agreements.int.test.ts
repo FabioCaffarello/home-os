@@ -78,6 +78,7 @@ it("keeps agreement versions immutable, private and unanimously activated", asyn
       };
       const membershipA = membershipId(actorA);
       const membershipB = membershipId(memberB);
+      const membershipD = membershipId(adminD);
       const first = new PostgresHouseholdAgreementRepository(databaseA.db);
       const second = new PostgresHouseholdAgreementRepository(databaseB.db);
       const agreementId = new Uuid(randomUUID());
@@ -366,6 +367,12 @@ it("keeps agreement versions immutable, private and unanimously activated", asyn
         ok: false,
         error: "membership-ended",
       });
+      const blockedConsent = await client.query<{ consent: string }>(
+        `select consent from household_agreement_participant
+          where version_id = $1::uuid and membership_id = $2::uuid`,
+        [staleVersionId.toString(), membershipA.toString()],
+      );
+      expect(blockedConsent.rows[0]?.consent).toBe("pending");
       const blockedView = await first.listForSelectedHousehold(
         new Uuid(actorA),
       );
@@ -447,6 +454,69 @@ it("keeps agreement versions immutable, private and unanimously activated", asyn
       expect(
         newPeriodActivation.ok && newPeriodActivation.value.activated,
       ).toBe(true);
+
+      const inactiveParticipantVersionId = new Uuid(randomUUID());
+      const inactiveParticipantProposal = await first.propose({
+        actorId: new Uuid(actorA),
+        householdId: new Uuid(householdA),
+        agreementId,
+        versionId: inactiveParticipantVersionId,
+        expectedActiveVersionId: replacementVersionId,
+        participants: [
+          { membershipId: membershipA, weightBasisPoints: 5000 },
+          { membershipId: membershipD, weightBasisPoints: 5000 },
+        ],
+        now: new Date("2026-12-23T12:20:00.000Z"),
+      });
+      expect(inactiveParticipantProposal.ok).toBe(true);
+      const participantDConsent = await first.decide({
+        actorId: new Uuid(adminD),
+        versionId: inactiveParticipantVersionId,
+        decision: "confirm",
+        now: new Date("2026-12-23T12:21:00.000Z"),
+      });
+      expect(
+        participantDConsent.ok && participantDConsent.value.activated,
+      ).toBe(false);
+      await client.query(
+        "update application_user set active = false where id = $1::uuid",
+        [adminD],
+      );
+      const inactiveFinalConsent = await first.decide({
+        actorId: new Uuid(actorA),
+        versionId: inactiveParticipantVersionId,
+        decision: "confirm",
+        now: new Date("2026-12-23T12:22:00.000Z"),
+      });
+      expect(inactiveFinalConsent).toMatchObject({
+        ok: false,
+        error: "account-inactive",
+      });
+      const inactiveConsent = await client.query<{ consent: string }>(
+        `select consent from household_agreement_participant
+          where version_id = $1::uuid and membership_id = $2::uuid`,
+        [inactiveParticipantVersionId.toString(), membershipA.toString()],
+      );
+      expect(inactiveConsent.rows[0]?.consent).toBe("pending");
+      const rejectionWithInactiveParticipant = await first.decide({
+        actorId: new Uuid(actorA),
+        versionId: inactiveParticipantVersionId,
+        decision: "reject",
+        now: new Date("2026-12-23T12:23:00.000Z"),
+      });
+      expect(
+        rejectionWithInactiveParticipant.ok &&
+          rejectionWithInactiveParticipant.value.version.state,
+      ).toBe("rejected");
+      const replayedRejection = await first.decide({
+        actorId: new Uuid(actorA),
+        versionId: inactiveParticipantVersionId,
+        decision: "reject",
+        now: new Date("2026-12-23T12:24:00.000Z"),
+      });
+      expect(replayedRejection.ok && replayedRejection.value.replayed).toBe(
+        true,
+      );
     } finally {
       await databaseA.close();
       await databaseB.close();
