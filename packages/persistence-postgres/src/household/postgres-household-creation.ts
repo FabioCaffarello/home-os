@@ -102,7 +102,7 @@ export class PostgresHouseholdCreationRepository
     await this.transaction.execute(sql`
       insert into household_membership (
         id, household_id, application_user_id, role, role_version,
-        creation_request_key, is_selected
+        creation_request_key, is_selected, created_at
       ) values (
         ${input.initialMembership.id.toString()}::uuid,
         ${input.initialMembership.householdId.toString()}::uuid,
@@ -110,7 +110,8 @@ export class PostgresHouseholdCreationRepository
         ${input.initialMembership.role},
         ${input.initialMembership.roleVersion},
         ${input.requestKey},
-        ${input.initialMembership.selected}
+        ${input.initialMembership.selected},
+        ${input.initialMembership.createdAt.toISOString()}::timestamptz
       )
     `);
     await this.transaction.execute(sql`

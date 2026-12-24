@@ -77,7 +77,27 @@ describe("Household context use cases", () => {
     let target: Uuid | undefined;
     const repository: HouseholdContextRepository = {
       async listMyHouseholds() {
-        return { status: "selection-unavailable" };
+        const name = HouseholdName.parse("Casa Azul");
+        if (!name.ok) throw new Error("Expected valid household name");
+        return {
+          status: "available",
+          households: [
+            {
+              household: new Household(secondId, name.value),
+              membership: new HouseholdMembership(
+                new HouseholdMembershipId(
+                  "123e4567-e89b-42d3-a456-426614174005",
+                ),
+                secondId,
+                userId,
+                "member",
+                1,
+                false,
+              ),
+              selected: false,
+            },
+          ],
+        };
       },
       async selectMyHousehold(input) {
         expect(input.applicationUserId).toBe(userId);
@@ -94,6 +114,6 @@ describe("Household context use cases", () => {
       ok: true,
       value: { householdId: secondId, changed: false },
     });
-    expect(target).toBe(secondId);
+    expect(target?.toString()).toBe(secondId.toString());
   });
 });

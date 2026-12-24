@@ -21,6 +21,7 @@ export class CreateHousehold {
   constructor(
     private readonly unitOfWork: UnitOfWork<HouseholdCreationRepositories>,
     private readonly createId: () => string,
+    private readonly now: () => Date = () => new Date(),
   ) {}
 
   async execute(input: {
@@ -84,14 +85,16 @@ export class CreateHousehold {
           new HouseholdId(Uuid.generate(this.createId).toString()),
           name.value,
         );
-        const initialMembership = new HouseholdMembership(
-          new HouseholdMembershipId(Uuid.generate(this.createId).toString()),
-          household.id,
-          input.principal.userId,
-          "administrator",
-          1,
-          true,
-        );
+        const initialMembership = HouseholdMembership.create({
+          id: new HouseholdMembershipId(
+            Uuid.generate(this.createId).toString(),
+          ),
+          householdId: household.id,
+          applicationUserId: input.principal.userId,
+          role: "administrator",
+          selected: true,
+          createdAt: this.now(),
+        });
         await households.insertAcceptedCreation({
           household,
           initialMembership,

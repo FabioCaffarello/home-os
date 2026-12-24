@@ -9,7 +9,6 @@ import {
   HouseholdMembership,
   HouseholdMembershipId,
   HouseholdName,
-  isHouseholdRole,
 } from "@home-os/core/household";
 import { ApplicationUserId, IdentitySubject } from "@home-os/core/identity";
 import type { PostgresQueryExecutor } from "@home-os/database";
@@ -17,10 +16,46 @@ import type { Uuid } from "@home-os/kernel";
 import { sql } from "drizzle-orm";
 import { PersistedStateError } from "../persistence-error";
 
-function persistedRole(value: unknown) {
-  if (!isHouseholdRole(value))
-    throw new PersistedStateError("HouseholdMembership");
-  return value;
+function persistedMembership(input: {
+  id: string;
+  householdId: string;
+  applicationUserId: string;
+  role: unknown;
+  roleVersion: unknown;
+  selected: unknown;
+  createdAt: string | null;
+  endedAt: string | null;
+  endedByUserId: string | null;
+  endReason: unknown;
+}) {
+  try {
+    const createdAt = input.createdAt ? new Date(input.createdAt) : null;
+    const endedAt = input.endedAt ? new Date(input.endedAt) : null;
+    if (
+      !createdAt ||
+      !Number.isFinite(createdAt.getTime()) ||
+      (endedAt && !Number.isFinite(endedAt.getTime())) ||
+      typeof input.roleVersion !== "number" ||
+      typeof input.selected !== "boolean"
+    )
+      throw new Error("Invalid persisted membership facts");
+    return HouseholdMembership.reconstitute({
+      id: new HouseholdMembershipId(input.id),
+      householdId: new HouseholdId(input.householdId),
+      applicationUserId: new ApplicationUserId(input.applicationUserId),
+      role: input.role,
+      roleVersion: input.roleVersion,
+      selected: input.selected,
+      createdAt,
+      endedAt,
+      endedByUserId: input.endedByUserId
+        ? new ApplicationUserId(input.endedByUserId)
+        : null,
+      endReason: input.endReason,
+    });
+  } catch (cause) {
+    throw new PersistedStateError("HouseholdMembership", { cause });
+  }
 }
 
 /** PostgreSQL adapter for membership-scoped Household reads and rename. */
@@ -36,10 +71,12 @@ export class PostgresHouseholdRepository
       role: "administrator" | "member";
       role_version: number;
       membership_id: string;
+      created_at: string;
       has_membership: boolean;
       onboarding_complete: boolean;
     }>(sql`
       select h.id::text as id, h.name, m.role, m.role_version,
+             m.created_at::text as created_at,
              m.id::text as membership_id,
              exists (
                select 1 from household_membership all_memberships
@@ -70,14 +107,18 @@ export class PostgresHouseholdRepository
       status: "selected" as const,
       access: {
         household,
-        membership: new HouseholdMembership(
-          new HouseholdMembershipId(row.membership_id),
-          household.id,
-          new ApplicationUserId(applicationUserId.toString()),
-          persistedRole(row.role),
-          row.role_version,
-          true,
-        ),
+        membership: persistedMembership({
+          id: row.membership_id,
+          householdId: household.id.toString(),
+          applicationUserId: applicationUserId.toString(),
+          role: row.role,
+          roleVersion: row.role_version,
+          selected: true,
+          createdAt: row.created_at,
+          endedAt: null,
+          endedByUserId: null,
+          endReason: null,
+        }),
       },
     };
   }
@@ -94,6 +135,10 @@ export class PostgresHouseholdRepository
       role_version: number | null;
       membership_id: string | null;
       is_selected: boolean | null;
+      membership_created_at: string | null;
+      membership_ended_at: string | null;
+      membership_ended_by: string | null;
+      membership_end_reason: string | null;
     }>(sql`
       select account.active,
              exists (
@@ -112,7 +157,11 @@ export class PostgresHouseholdRepository
              membership.role,
              membership.role_version,
              membership.id::text as membership_id,
-             membership.is_selected
+             membership.is_selected,
+             membership.created_at::text as membership_created_at,
+             membership.ended_at::text as membership_ended_at,
+             membership.ended_by_user_id::text as membership_ended_by,
+             membership.end_reason as membership_end_reason
         from public.application_user account
         left join public.household_membership membership
           on membership.application_user_id = account.id
@@ -145,14 +194,20 @@ export class PostgresHouseholdRepository
             new HouseholdId(householdId.toString()),
             name.value,
           ),
-          membership: new HouseholdMembership(
-            new HouseholdMembershipId(row.membership_id as string),
-            householdId,
-            new ApplicationUserId(applicationUserId.toString()),
-            persistedRole(row.role),
-            row.role_version as number,
-            row.is_selected === true,
-          ),
+          membership: persistedMembership({
+            id: row.membership_id as string,
+            householdId: householdId.toString(),
+            applicationUserId: applicationUserId.toString(),
+            role: row.role,
+            roleVersion: row.role_version as number,
+            selected: row.is_selected === true,
+            createdAt: row.membership_created_at,
+            endedAt: row.membership_ended_at,
+            endedByUserId: row.membership_ended_by
+              ? row.membership_ended_by
+              : null,
+            endReason: row.membership_end_reason,
+          }),
           selected: row.is_selected === true,
         };
       }),
@@ -255,11 +310,13 @@ export class PostgresHouseholdRepository
       viewer_role: "administrator" | "member" | null;
       viewer_role_version: number | null;
       viewer_membership_id: string | null;
+      viewer_created_at: string | null;
       member_user_id: string | null;
       member_role: "administrator" | "member" | null;
       member_role_version: number | null;
       member_membership_id: string | null;
       member_is_selected: boolean | null;
+      member_created_at: string | null;
       identity_subject: string | null;
       member_active: boolean | null;
     }>(sql`
@@ -280,11 +337,12 @@ export class PostgresHouseholdRepository
                selected.role as viewer_role,
                selected.role_version as viewer_role_version,
                selected.id::text as viewer_membership_id,
+               selected.created_at::text as viewer_created_at,
                household.name as household_name
           from public.application_user account
           left join lateral (
             select membership.id, membership.household_id, membership.role,
-                   membership.role_version
+                   membership.role_version, membership.created_at
               from public.household_membership membership
              where membership.application_user_id = account.id
                and membership.is_selected
@@ -300,6 +358,7 @@ export class PostgresHouseholdRepository
                membership.role_version,
                membership.id as membership_id,
                membership.is_selected as member_is_selected,
+               membership.created_at::text as member_created_at,
                account.identity_subject,
                account.active as member_active
           from viewer
@@ -321,11 +380,13 @@ export class PostgresHouseholdRepository
              viewer.viewer_role,
              viewer.viewer_role_version,
              viewer.viewer_membership_id,
+             viewer.viewer_created_at,
              directory_page.application_user_id::text as member_user_id,
              directory_page.role as member_role,
              directory_page.role_version as member_role_version,
              directory_page.membership_id::text as member_membership_id,
              directory_page.member_is_selected,
+             directory_page.member_created_at,
              directory_page.identity_subject,
              directory_page.member_active
         from viewer
@@ -349,14 +410,18 @@ export class PostgresHouseholdRepository
         new HouseholdId(householdId.toString()),
         householdName.value,
       ),
-      membership: new HouseholdMembership(
-        new HouseholdMembershipId(row.viewer_membership_id as string),
-        householdId,
-        new ApplicationUserId(input.applicationUserId.toString()),
-        persistedRole(row.viewer_role),
-        row.viewer_role_version as number,
-        true,
-      ),
+      membership: persistedMembership({
+        id: row.viewer_membership_id as string,
+        householdId: householdId.toString(),
+        applicationUserId: input.applicationUserId.toString(),
+        role: row.viewer_role,
+        roleVersion: row.viewer_role_version as number,
+        selected: true,
+        createdAt: row.viewer_created_at,
+        endedAt: null,
+        endedByUserId: null,
+        endReason: null,
+      }),
     };
 
     const directoryRows = result.rows.filter(
@@ -381,14 +446,18 @@ export class PostgresHouseholdRepository
           if (!identitySubject.ok)
             throw new Error("Stored application identity is invalid");
           return {
-            membership: new HouseholdMembership(
-              new HouseholdMembershipId(member.member_membership_id as string),
-              householdId,
-              new ApplicationUserId(member.member_user_id as string),
-              persistedRole(member.member_role),
-              member.member_role_version as number,
-              member.member_is_selected as boolean,
-            ),
+            membership: persistedMembership({
+              id: member.member_membership_id as string,
+              householdId: householdId.toString(),
+              applicationUserId: member.member_user_id as string,
+              role: member.member_role,
+              roleVersion: member.member_role_version as number,
+              selected: member.member_is_selected as boolean,
+              createdAt: member.member_created_at,
+              endedAt: null,
+              endedByUserId: null,
+              endReason: null,
+            }),
             identitySubject: identitySubject.value,
             active: member.member_active as boolean,
           };

@@ -59,6 +59,7 @@ export {
   RemoveHouseholdMember,
 } from "./application/manage-household-memberships";
 export type {
+  HouseholdRenameRepository,
   RenameHouseholdError,
   RenameHouseholdResult,
 } from "./application/rename-household";
@@ -76,13 +77,14 @@ export {
   HouseholdInvitation,
   INVITATION_LIFETIME_MS,
 } from "./domain/household-invitation";
-export type { HouseholdRole } from "./domain/household-membership";
+export type {
+  HouseholdMembershipEndReason,
+  HouseholdRole,
+} from "./domain/household-membership";
 export {
   HouseholdMembership,
   isHouseholdRole,
 } from "./domain/household-membership";
 export { HouseholdMembershipId } from "./domain/household-membership-id";
-export type { HouseholdMembershipEndReason } from "./domain/household-membership-period";
-export { HouseholdMembershipPeriod } from "./domain/household-membership-period";
 export type { InvalidHouseholdName } from "./domain/household-name";
 export { HouseholdName } from "./domain/household-name";

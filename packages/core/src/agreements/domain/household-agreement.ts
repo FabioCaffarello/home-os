@@ -1,3 +1,4 @@
+import type { ApplicationUserId } from "@home-os/core/identity";
 import { AggregateRoot, Entity, type Uuid, ValueObject } from "@home-os/kernel";
 
 export type AgreementVersionState =
@@ -7,7 +8,7 @@ export type AgreementConsent = "pending" | "confirmed" | "rejected";
 /** A frozen participant entry for one exact HouseholdMembership period. */
 export type AgreementParticipant = Readonly<{
   membershipId: Uuid;
-  applicationUserId: Uuid;
+  applicationUserId: ApplicationUserId;
   weightBasisPoints: number;
 }>;
 

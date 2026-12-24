@@ -88,6 +88,10 @@ describe("Household domain", () => {
       role: "administrator",
       roleVersion: 1,
       selected: false,
+      createdAt: expect.any(String),
+      endedAt: null,
+      endedByUserId: null,
+      endReason: null,
     });
   });
 

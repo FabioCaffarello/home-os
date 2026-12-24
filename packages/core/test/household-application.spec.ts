@@ -8,6 +8,7 @@ import {
   HouseholdMembership,
   HouseholdMembershipId,
   HouseholdName,
+  type HouseholdRenameRepository,
   type HouseholdRepository,
   ListMyHouseholdMembers,
   RenameHousehold,
@@ -19,6 +20,27 @@ import { InMemoryHouseholdCreationStore } from "./support/household/in-memory-ho
 
 const userId = new ApplicationUserId("123e4567-e89b-42d3-a456-426614174000");
 const householdId = "123e4567-e89b-42d3-a456-426614174001";
+
+function selectedHouseholdResolution(name = "Casa Azul") {
+  const parsed = HouseholdName.parse(name);
+  if (!parsed.ok) throw new Error("Test household name must be valid");
+  const household = new Household(new HouseholdId(householdId), parsed.value);
+  return {
+    status: "selected" as const,
+    access: {
+      household,
+      membership: new HouseholdMembership(
+        new HouseholdMembershipId("123e4567-e89b-42d3-a456-426614174002"),
+        household.id,
+        userId,
+        "administrator",
+        1,
+        true,
+        new Date("2026-01-01T00:00:00.000Z"),
+      ),
+    },
+  };
+}
 
 function immediateUnitOfWork(
   repositories: HouseholdCreationRepositories,
@@ -270,9 +292,9 @@ describe("Household application use cases", () => {
       household?: Household;
       expectedName?: string;
     } = {};
-    const repository: HouseholdRepository = {
+    const repository: HouseholdRenameRepository = {
       async resolveSelectionForMemberId() {
-        return { status: "onboarding" };
+        return selectedHouseholdResolution();
       },
       async renameSelectedForAdministrator(input) {
         Object.assign(call, input);
@@ -284,7 +306,7 @@ describe("Household application use cases", () => {
           },
         };
       },
-      async listMyHouseholdMembers() {
+      async listMyHouseholds() {
         return { status: "onboarding" };
       },
     };
@@ -314,17 +336,81 @@ describe("Household application use cases", () => {
     });
   });
 
+  it("loads persisted profile state for no-op and stale rename decisions", async () => {
+    let writes = 0;
+    const repository: HouseholdRenameRepository = {
+      async resolveSelectionForMemberId() {
+        return selectedHouseholdResolution("Casa Nova");
+      },
+      async renameSelectedForAdministrator(input) {
+        writes += 1;
+        return {
+          ok: true,
+          value: { household: input.household, changed: false },
+        };
+      },
+      async listMyHouseholds() {
+        return { status: "onboarding" };
+      },
+    };
+    const useCase = new RenameHousehold(repository);
+    const target = new Uuid(householdId);
+
+    await expect(
+      useCase.execute({
+        principal: { userId },
+        householdId: target,
+        expectedName: "Casa Nova",
+        name: "Casa Nova",
+      }),
+    ).resolves.toMatchObject({ ok: true, value: { changed: false } });
+    await expect(
+      useCase.execute({
+        principal: { userId },
+        householdId: target,
+        expectedName: "Casa Azul",
+        name: "Casa Verde",
+      }),
+    ).resolves.toEqual({ ok: false, error: "conflict" });
+    expect(writes).toBe(1);
+  });
+
+  it("rejects a selected membership from another target Household", async () => {
+    let writes = 0;
+    const repository: HouseholdRenameRepository = {
+      async resolveSelectionForMemberId() {
+        return selectedHouseholdResolution();
+      },
+      async renameSelectedForAdministrator() {
+        writes += 1;
+        return { ok: false, error: "not-authorized" };
+      },
+      async listMyHouseholds() {
+        return { status: "onboarding" };
+      },
+    };
+    await expect(
+      new RenameHousehold(repository).execute({
+        principal: { userId },
+        householdId: new Uuid("123e4567-e89b-42d3-a456-426614174009"),
+        expectedName: "Casa Azul",
+        name: "Casa Verde",
+      }),
+    ).resolves.toEqual({ ok: false, error: "not-authorized" });
+    expect(writes).toBe(0);
+  });
+
   it("rejects an invalid new or expected name before persistence", async () => {
     let writes = 0;
-    const repository: HouseholdRepository = {
+    const repository: HouseholdRenameRepository = {
       async resolveSelectionForMemberId() {
-        return { status: "onboarding" };
+        return selectedHouseholdResolution();
       },
       async renameSelectedForAdministrator() {
         writes += 1;
         return { ok: false, error: "conflict" };
       },
-      async listMyHouseholdMembers() {
+      async listMyHouseholds() {
         return { status: "onboarding" };
       },
     };
@@ -356,14 +442,14 @@ describe("Household application use cases", () => {
     "not-selected",
     "conflict",
   ] as const)("preserves repository rename outcome %s", async (error) => {
-    const repository: HouseholdRepository = {
+    const repository: HouseholdRenameRepository = {
       async resolveSelectionForMemberId() {
-        return { status: "onboarding" };
+        return selectedHouseholdResolution();
       },
       async renameSelectedForAdministrator() {
         return { ok: false, error };
       },
-      async listMyHouseholdMembers() {
+      async listMyHouseholds() {
         return { status: "onboarding" };
       },
     };

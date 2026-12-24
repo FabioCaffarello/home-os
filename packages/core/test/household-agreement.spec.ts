@@ -3,6 +3,7 @@ import {
   AgreementVersion,
   HouseholdAgreement,
 } from "@home-os/core/agreements";
+import { ApplicationUserId } from "@home-os/core/identity";
 import { Uuid } from "@home-os/kernel";
 import { describe, expect, it } from "vitest";
 import { DomainTestScenario } from "./support/domain-test-scenario";
@@ -16,12 +17,12 @@ describe("AgreementTerms", () => {
     const terms = new AgreementTerms([
       {
         membershipId: id("1"),
-        applicationUserId: id("3"),
+        applicationUserId: new ApplicationUserId(id("3").toString()),
         weightBasisPoints: 6250,
       },
       {
         membershipId: id("2"),
-        applicationUserId: id("4"),
+        applicationUserId: new ApplicationUserId(id("4").toString()),
         weightBasisPoints: 3750,
       },
     ]);
@@ -43,12 +44,12 @@ describe("AgreementTerms", () => {
         new AgreementTerms([
           {
             membershipId: id("1"),
-            applicationUserId: id("3"),
+            applicationUserId: new ApplicationUserId(id("3").toString()),
             weightBasisPoints: first,
           },
           {
             membershipId: id("2"),
-            applicationUserId: id("4"),
+            applicationUserId: new ApplicationUserId(id("4").toString()),
             weightBasisPoints: second,
           },
         ]),
@@ -59,12 +60,12 @@ describe("AgreementTerms", () => {
     const participants = [
       {
         membershipId: id("1"),
-        applicationUserId: id("3"),
+        applicationUserId: new ApplicationUserId(id("3").toString()),
         weightBasisPoints: 6000,
       },
       {
         membershipId: id("2"),
-        applicationUserId: id("4"),
+        applicationUserId: new ApplicationUserId(id("4").toString()),
         weightBasisPoints: 4000,
       },
     ];
@@ -78,15 +79,16 @@ describe("AgreementTerms", () => {
 
   it("protects participant identity values and canonical terms state", () => {
     const firstMembershipId = id("1");
+    const currentUserId = new ApplicationUserId(id("3").toString());
     const terms = new AgreementTerms([
       {
         membershipId: firstMembershipId,
-        applicationUserId: id("3"),
+        applicationUserId: currentUserId,
         weightBasisPoints: 5000,
       },
       {
         membershipId: id("2"),
-        applicationUserId: id("4"),
+        applicationUserId: new ApplicationUserId(id("4").toString()),
         weightBasisPoints: 5000,
       },
     ]);
@@ -97,12 +99,15 @@ describe("AgreementTerms", () => {
     expect(terms.participants[0]?.membershipId.toString()).toBe(
       id("1").toString(),
     );
+    expect(terms.participants[0]?.applicationUserId.equals(currentUserId)).toBe(
+      true,
+    );
   });
 
   it("rejects duplicate membership periods and a participant count below two", () => {
     const row = {
       membershipId: id("1"),
-      applicationUserId: id("3"),
+      applicationUserId: new ApplicationUserId(id("3").toString()),
       weightBasisPoints: 5000,
     };
     expect(
@@ -115,12 +120,12 @@ describe("AgreementTerms", () => {
     const terms = new AgreementTerms([
       {
         membershipId: id("2"),
-        applicationUserId: id("4"),
+        applicationUserId: new ApplicationUserId(id("4").toString()),
         weightBasisPoints: 4000,
       },
       {
         membershipId: id("1"),
-        applicationUserId: id("3"),
+        applicationUserId: new ApplicationUserId(id("3").toString()),
         weightBasisPoints: 6000,
       },
     ]);

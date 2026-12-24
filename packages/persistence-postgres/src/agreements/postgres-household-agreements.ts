@@ -12,6 +12,7 @@ import {
   AgreementTerms as Terms,
   AgreementVersion as Version,
 } from "@home-os/core/agreements";
+import { ApplicationUserId } from "@home-os/core/identity";
 import type { PostgresQueryExecutor } from "@home-os/database";
 import { Uuid } from "@home-os/kernel";
 import { sql } from "drizzle-orm";
@@ -51,7 +52,7 @@ function versionFromRow(row: VersionRow): AgreementVersion {
   const participants: AgreementParticipant[] = row.participants.map(
     (participant) => ({
       membershipId: new Uuid(participant.membershipId),
-      applicationUserId: new Uuid(participant.applicationUserId),
+      applicationUserId: new ApplicationUserId(participant.applicationUserId),
       weightBasisPoints: participant.weightBasisPoints,
     }),
   );
