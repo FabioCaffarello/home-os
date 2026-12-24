@@ -8,6 +8,13 @@ const roleSql = readFileSync(
   new URL("../../packages/database/provisioning/roles.sql", import.meta.url),
   "utf8",
 );
+const runtimeFunctionsSql = readFileSync(
+  new URL(
+    "../../packages/database/provisioning/runtime-functions.sql",
+    import.meta.url,
+  ),
+  "utf8",
+);
 
 const safeRole = (value, pattern) =>
   typeof value === "string" && pattern.test(value);
@@ -31,16 +38,20 @@ export async function provisionRoles(
 }
 
 export async function reconcileRolePrivileges(
-  client,
+  ownerClient,
+  migratorClient,
   target,
   expectedLoginState,
 ) {
   if (
     !expectedLoginState ||
     typeof expectedLoginState.migrator !== "boolean" ||
-    typeof expectedLoginState.runtime !== "boolean"
+    typeof expectedLoginState.runtime !== "boolean" ||
+    expectedLoginState.migrator !== true
   )
-    throw new Error("Role reconciliation login state must be explicit");
+    throw new Error(
+      "Role reconciliation requires migrator LOGIN and explicit login states",
+    );
 
   const approvedRemoteTarget =
     target?.database === "neondb" && target?.admin === "neondb_owner";
@@ -55,14 +66,14 @@ export async function reconcileRolePrivileges(
   )
     throw new Error("Role reconciliation target rejected");
 
-  const identity = await client.query(
+  const identity = await ownerClient.query(
     "select current_database() as database, current_user as admin, current_setting('server_version_num') as version",
   );
-  const roles = await client.query(
+  const roles = await ownerClient.query(
     "select rolname, rolcanlogin, rolinherit, rolsuper, rolcreatedb, rolcreaterole, rolreplication, rolbypassrls from pg_roles where rolname = any($1::text[]) order by rolname",
     [[target?.migrator, target?.runtime]],
   );
-  const memberships = await client.query(
+  const memberships = await ownerClient.query(
     "select member_role.rolname from pg_auth_members membership join pg_roles member_role on member_role.oid=membership.member where member_role.rolname=any($1::text[])",
     [[target?.migrator, target?.runtime]],
   );
@@ -94,13 +105,54 @@ export async function reconcileRolePrivileges(
   )
     throw new Error("Role reconciliation preconditions failed");
 
-  await applyRoleSql(
-    client,
-    target,
-    { migrator: "", runtime: "" },
-    "reconcile",
-    expectedLoginState,
+  const migratorIdentity = await migratorClient.query(
+    "select current_database() as database, current_user as role, current_setting('server_version_num') as version",
   );
+  if (
+    migratorIdentity.rows[0]?.database !== target.database ||
+    migratorIdentity.rows[0]?.role !== target.migrator ||
+    Number(migratorIdentity.rows[0]?.version) !== version
+  )
+    throw new Error("Role reconciliation migrator identity mismatch");
+
+  try {
+    await applyRoleSql(
+      ownerClient,
+      target,
+      { migrator: "", runtime: "" },
+      "reconcile",
+      expectedLoginState,
+    );
+  } catch (error) {
+    throw reconciliationStageError("database-owner grants", error);
+  }
+
+  try {
+    await migratorClient.query(
+      "select set_config('home_os.expected_database',$1,false), set_config('home_os.migrator_role',$2,false), set_config('home_os.runtime_role',$3,false), set_config('home_os.expected_runtime_login',$4,false)",
+      [
+        target.database,
+        target.migrator,
+        target.runtime,
+        String(expectedLoginState.runtime),
+      ],
+    );
+    await migratorClient.query(runtimeFunctionsSql);
+  } catch (error) {
+    await migratorClient.query("ROLLBACK").catch(() => {});
+    throw reconciliationStageError(
+      "migration-owner function grants (database-owner grants committed; safe to rerun)",
+      error,
+    );
+  }
+}
+
+function reconciliationStageError(stage, error) {
+  const code =
+    typeof error?.code === "string" && /^[0-9A-Z]{5}$/.test(error.code)
+      ? ` (SQLSTATE ${error.code})`
+      : "";
+  return new Error(`Role reconciliation failed during ${stage}${code}`);
 }
 
 async function applyRoleSql(

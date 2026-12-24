@@ -10,6 +10,7 @@ import {
 import {
   enableProvisionedRoleLogins,
   provisionRoles,
+  reconcileRolePrivileges,
   temporaryRolePasswords,
 } from "./roles.mjs";
 import { orgId, projectId, validateConnectionTarget } from "./target.mjs";
@@ -468,10 +469,20 @@ async function main() {
 
   const ownerAgain = await connect(ownerUrl);
   let privileges;
-  stage = "reapplying role SQL";
+  stage = "reconciling canonical role privileges";
   try {
     try {
-      await provisionRoles(ownerAgain, target, temporaryRolePasswords());
+      const migratorForReconciliation = await connect(migratorUrl);
+      try {
+        await reconcileRolePrivileges(
+          ownerAgain,
+          migratorForReconciliation,
+          target,
+          { migrator: true, runtime: true },
+        );
+      } finally {
+        await migratorForReconciliation.end();
+      }
     } catch (error) {
       if (typeof error?.code === "string" && /^[0-9A-Z]{5}$/.test(error.code))
         failureCode = error.code;

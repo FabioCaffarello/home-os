@@ -9,6 +9,7 @@ import {
   enableProvisionedRoleLogins,
   provisionRoles,
   type RoleProvisioningTarget,
+  reconcileRolePrivileges,
   temporaryRolePasswords,
 } from "../neon/roles.mjs";
 import { environmentFileValue, loadLocalClerkEnvironment } from "./local-env";
@@ -285,7 +286,26 @@ export class HouseholdWorkerE2eDatabase {
         stage = "least-privilege runtime role setup";
         await provisionRoles(roleClient, this.roleTarget, passwords);
         await enableProvisionedRoleLogins(roleClient, this.roleTarget);
-
+        const migratorUrl = new URL(targetUrl);
+        migratorUrl.username = this.roleTarget.migrator;
+        migratorUrl.password = passwords.migrator;
+        const migratorClient = new pg.Client({
+          connectionString: migratorUrl.toString(),
+          connectionTimeoutMillis: 5000,
+          statement_timeout: 10000,
+          application_name: "home-os-clerk-worker-e2e-function-grants",
+        });
+        await migratorClient.connect();
+        try {
+          await reconcileRolePrivileges(
+            roleClient,
+            migratorClient,
+            this.roleTarget,
+            { migrator: true, runtime: true },
+          );
+        } finally {
+          await migratorClient.end();
+        }
         if (this.subjects.length) {
           stage = "synthetic local account setup";
           for (const subject of this.subjects)

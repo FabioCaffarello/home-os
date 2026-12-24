@@ -24,7 +24,8 @@ export function provisionRoles(
 ): Promise<void>;
 
 export function reconcileRolePrivileges(
-  client: import("pg").Client,
+  ownerClient: import("pg").Client,
+  migratorClient: import("pg").Client,
   target: RoleProvisioningTarget,
   expectedLoginState: ExpectedRoleLoginState,
 ): Promise<void>;

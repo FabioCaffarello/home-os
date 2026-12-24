@@ -138,6 +138,15 @@ it("provisions isolated least-privilege roles used by the migration runner", asy
       connectionString: targetUrl.toString(),
     });
     await grantClient.connect();
+    const reconcilerUrl = new URL(input);
+    reconcilerUrl.pathname = `/${database}`;
+    reconcilerUrl.username = migrator;
+    reconcilerUrl.password = password;
+    const migratorClientForReconciliation = new pg.Client({
+      connectionString: reconcilerUrl.toString(),
+      connectionTimeoutMillis: 3000,
+    });
+    await migratorClientForReconciliation.connect();
     try {
       await grantClient.query("ALTER SCHEMA public OWNER TO pg_database_owner");
       await grantClient.query(
@@ -187,6 +196,50 @@ it("provisions isolated least-privilege roles used by the migration runner", asy
         "select to_regprocedure('public.lock_active_application_user(uuid)') is not null as present",
       );
       expect(lockFunction.rows[0]?.present).toBe(true);
+      const authorityRole = `home_os_f0_owner_${suffix}`;
+      await grantClient.query(
+        `CREATE ROLE ${pg.escapeIdentifier(authorityRole)} NOLOGIN NOINHERIT`,
+      );
+      await grantClient.query(`SET ROLE ${pg.escapeIdentifier(authorityRole)}`);
+      await expect(
+        grantClient.query(
+          `GRANT EXECUTE ON FUNCTION public.lock_active_application_user(uuid) TO ${pg.escapeIdentifier(runtime)}`,
+        ),
+      ).rejects.toMatchObject({ code: "42501" });
+      await grantClient.query("RESET ROLE");
+      await grantClient.query(
+        `DROP ROLE ${pg.escapeIdentifier(authorityRole)}`,
+      );
+      const driftOwner = `home_os_f0_drift_${suffix}`;
+      await grantClient.query(
+        `CREATE ROLE ${pg.escapeIdentifier(driftOwner)} NOLOGIN NOINHERIT`,
+      );
+      await grantClient.query(
+        `ALTER FUNCTION public.lock_active_application_user(uuid) OWNER TO ${pg.escapeIdentifier(driftOwner)}`,
+      );
+      await expect(
+        reconcileRolePrivileges(
+          grantClient,
+          migratorClientForReconciliation,
+          { database, admin: "home_os_local", migrator, runtime },
+          { migrator: true, runtime: false },
+        ),
+      ).rejects.toThrow(
+        "migration-owner function grants (database-owner grants committed; safe to rerun) (SQLSTATE P0001)",
+      );
+      const partialFailureState = await grantClient.query(
+        "select (select rolcanlogin from pg_roles where rolname=$1) as runtime_login, (select rolcanlogin from pg_roles where rolname=$2) as migrator_login, has_function_privilege($1,'public.lock_active_application_user(uuid)','EXECUTE') as runtime_execute",
+        [runtime, migrator],
+      );
+      expect(partialFailureState.rows[0]).toEqual({
+        runtime_login: false,
+        migrator_login: true,
+        runtime_execute: false,
+      });
+      await grantClient.query(
+        `ALTER FUNCTION public.lock_active_application_user(uuid) OWNER TO ${pg.escapeIdentifier(migrator)}`,
+      );
+      await grantClient.query(`DROP ROLE ${pg.escapeIdentifier(driftOwner)}`);
       await grantClient.query(
         `REVOKE EXECUTE ON FUNCTION public.lock_active_application_user(uuid) FROM ${pg.escapeIdentifier(runtime)}`,
       );
@@ -202,10 +255,11 @@ it("provisions isolated least-privilege roles used by the migration runner", asy
       await expect(
         reconcileRolePrivileges(
           grantClient,
+          migratorClientForReconciliation,
           { database, admin: "home_os_local", migrator, runtime },
           { migrator: true, runtime: false },
         ),
-      ).rejects.toThrow("PUBLIC has unexpected privileges on application_user");
+      ).rejects.toThrow("database-owner grants (SQLSTATE P0001)");
       await grantClient.query(
         "REVOKE SELECT ON TABLE public.application_user FROM PUBLIC",
       );
@@ -222,6 +276,7 @@ it("provisions isolated least-privilege roles used by the migration runner", asy
       ).resolves.toMatchObject({ rows: [{ allowed: false }] });
       await reconcileRolePrivileges(
         grantClient,
+        migratorClientForReconciliation,
         { database, admin: "home_os_local", migrator, runtime },
         { migrator: true, runtime: false },
       );
@@ -241,6 +296,7 @@ it("provisions isolated least-privilege roles used by the migration runner", asy
       });
       await reconcileRolePrivileges(
         grantClient,
+        migratorClientForReconciliation,
         { database, admin: "home_os_local", migrator, runtime },
         { migrator: true, runtime: false },
       );
@@ -276,6 +332,7 @@ it("provisions isolated least-privilege roles used by the migration runner", asy
         await runtimeClient.end();
       }
     } finally {
+      await migratorClientForReconciliation.end();
       await grantClient.end();
     }
 

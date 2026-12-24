@@ -39,6 +39,7 @@ it("requires an explicit, valid reconciliation login-state contract before query
   await expect(
     reconcileRolePrivileges(
       client,
+      client,
       {
         database: "home_os_test",
         admin: "home_os_local",
@@ -47,9 +48,23 @@ it("requires an explicit, valid reconciliation login-state contract before query
       },
       { migrator: true },
     ),
-  ).rejects.toThrow("login state must be explicit");
+  ).rejects.toThrow("migrator LOGIN and explicit login states");
   await expect(
     reconcileRolePrivileges(
+      client,
+      client,
+      {
+        database: "home_os_test",
+        admin: "home_os_local",
+        migrator: "home_os_migrator",
+        runtime: "home_os_runtime",
+      },
+      { migrator: false, runtime: false },
+    ),
+  ).rejects.toThrow("migrator LOGIN and explicit login states");
+  await expect(
+    reconcileRolePrivileges(
+      client,
       client,
       {
         database: "home_os_test",
@@ -89,6 +104,7 @@ it("rejects role states that do not match the declared reconciliation fence", as
   };
   await expect(
     reconcileRolePrivileges(
+      client,
       client,
       {
         database: "home_os_test",
