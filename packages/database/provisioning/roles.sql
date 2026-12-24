@@ -19,7 +19,6 @@ DECLARE
   expected_runtime_login boolean := current_setting('home_os.expected_runtime_login')::boolean;
   item record;
   household_table text;
-  household_function text;
   found_role record;
   temporary_password text;
 BEGIN
@@ -238,131 +237,6 @@ BEGIN
       RAISE EXCEPTION 'Runtime SELECT grant on application_user did not become effective';
     END IF;
   END IF;
-
-  IF to_regprocedure('public.lock_active_application_user(uuid)') IS NOT NULL THEN
-    IF pg_get_userbyid((
-      SELECT proowner FROM pg_proc
-       WHERE oid = 'public.lock_active_application_user(uuid)'::regprocedure
-    )) <> migrator THEN
-      RAISE EXCEPTION 'Household account lock function is not owned by the migration role';
-    END IF;
-    IF NOT EXISTS (
-      SELECT 1 FROM pg_proc function
-       WHERE function.oid = 'public.lock_active_application_user(uuid)'::regprocedure
-         AND function.prosecdef
-         AND function.proconfig = ARRAY['search_path=pg_catalog, pg_temp']
-    ) THEN
-      RAISE EXCEPTION 'Household account lock function hardening does not match the approved contract';
-    END IF;
-    IF EXISTS (
-      SELECT 1
-        FROM pg_proc function
-        CROSS JOIN LATERAL aclexplode(coalesce(
-          function.proacl,
-          acldefault('f', function.proowner)
-        )) acl
-       WHERE function.oid = 'public.lock_active_application_user(uuid)'::regprocedure
-         AND acl.grantee = 0
-         AND acl.privilege_type = 'EXECUTE'
-    ) THEN
-      RAISE EXCEPTION 'PUBLIC has unexpected EXECUTE on the Household account lock function';
-    END IF;
-    EXECUTE format(
-      'GRANT EXECUTE ON FUNCTION public.lock_active_application_user(uuid) TO %I',
-      runtime
-    );
-    IF NOT has_function_privilege(runtime, 'public.lock_active_application_user(uuid)', 'EXECUTE') THEN
-      RAISE EXCEPTION 'Household account lock EXECUTE grant did not become effective';
-    END IF;
-  END IF;
-
-  IF to_regprocedure('public.rename_selected_household(uuid,uuid,text,text)') IS NOT NULL THEN
-    IF pg_get_userbyid((
-      SELECT proowner FROM pg_proc
-       WHERE oid = 'public.rename_selected_household(uuid,uuid,text,text)'::regprocedure
-    )) <> migrator THEN
-      RAISE EXCEPTION 'Household rename function is not owned by the migration role';
-    END IF;
-    IF NOT EXISTS (
-      SELECT 1 FROM pg_proc function
-       WHERE function.oid = 'public.rename_selected_household(uuid,uuid,text,text)'::regprocedure
-         AND function.prosecdef
-         AND function.proconfig = ARRAY['search_path=pg_catalog, pg_temp']
-    ) THEN
-      RAISE EXCEPTION 'Household rename function hardening does not match the approved contract';
-    END IF;
-    IF EXISTS (
-      SELECT 1
-        FROM pg_proc function
-        CROSS JOIN LATERAL aclexplode(coalesce(
-          function.proacl,
-          acldefault('f', function.proowner)
-        )) acl
-       WHERE function.oid = 'public.rename_selected_household(uuid,uuid,text,text)'::regprocedure
-         AND acl.grantee = 0
-         AND acl.privilege_type = 'EXECUTE'
-    ) THEN
-      RAISE EXCEPTION 'PUBLIC has unexpected EXECUTE on the Household rename function';
-    END IF;
-    EXECUTE format(
-      'GRANT EXECUTE ON FUNCTION public.rename_selected_household(uuid, uuid, text, text) TO %I',
-      runtime
-    );
-    IF NOT has_function_privilege(
-      runtime,
-      'public.rename_selected_household(uuid,uuid,text,text)',
-      'EXECUTE'
-    ) THEN
-      RAISE EXCEPTION 'Household rename EXECUTE grant did not become effective';
-    END IF;
-  END IF;
-
-  FOREACH household_function IN ARRAY ARRAY[
-    'public.issue_household_invitation(uuid,uuid,uuid,uuid,text,timestamptz)',
-    'public.select_my_household(uuid,uuid)',
-    'public.change_household_member_role(uuid,uuid,uuid,uuid,text,integer,integer)',
-    'public.remove_household_member(uuid,uuid,uuid,uuid,integer,integer,timestamptz)',
-    'public.leave_household_membership(uuid,uuid,uuid,integer,timestamptz)',
-    'public.list_household_invitations(uuid,timestamptz)',
-    'public.revoke_household_invitation(uuid,uuid,timestamptz)',
-    'public.claim_household_invitation(uuid,text,timestamptz)',
-    'public.get_my_admission_requests(uuid,timestamptz)',
-    'public.withdraw_admission_request(uuid,uuid,timestamptz)',
-    'public.decide_household_admission(uuid,uuid,text,timestamptz)',
-    'public.propose_household_agreement(uuid,uuid,uuid,uuid,uuid,jsonb,timestamptz)',
-    'public.decide_household_agreement(uuid,uuid,text,timestamptz)',
-    'public.withdraw_household_agreement_proposal(uuid,uuid,timestamptz)',
-    'public.list_my_household_agreements(uuid)'
-  ] LOOP
-    IF to_regprocedure(household_function) IS NOT NULL THEN
-      IF pg_get_userbyid((SELECT function.proowner FROM pg_proc function
-                           WHERE function.oid = to_regprocedure(household_function))) <> migrator THEN
-        RAISE EXCEPTION 'Household admission function is not owned by the migration role';
-      END IF;
-      IF NOT EXISTS (
-        SELECT 1 FROM pg_proc function
-         WHERE function.oid = to_regprocedure(household_function)
-           AND function.prosecdef
-           AND function.proconfig = ARRAY['search_path=pg_catalog, pg_temp']
-      ) THEN
-        RAISE EXCEPTION 'Household admission function hardening does not match the approved contract';
-      END IF;
-      IF EXISTS (
-        SELECT 1 FROM pg_proc function
-        CROSS JOIN LATERAL aclexplode(coalesce(
-          function.proacl, acldefault('f', function.proowner)
-        )) acl
-         WHERE function.oid = to_regprocedure(household_function)
-           AND acl.grantee = 0 AND acl.privilege_type = 'EXECUTE'
-      ) THEN
-        RAISE EXCEPTION 'PUBLIC has unexpected EXECUTE on a Household admission function';
-      END IF;
-      EXECUTE format('GRANT EXECUTE ON FUNCTION %s TO %I', household_function, runtime);
-      IF NOT has_function_privilege(runtime, household_function, 'EXECUTE') THEN
-        RAISE EXCEPTION 'Household admission function EXECUTE grant did not become effective';
-      END IF;
-    END IF;
-  END LOOP;
 
   FOREACH household_table IN ARRAY ARRAY[
     'household',

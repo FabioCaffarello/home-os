@@ -8,7 +8,12 @@ import {
 } from "../../packages/database/src/migration-safety";
 import { loadConfig } from "../cloudflare/config.mjs";
 import { reconcileRolePrivileges } from "./roles.mjs";
-import { orgId, projectId, validateConnectionTarget } from "./target.mjs";
+import {
+  orgId,
+  projectId,
+  validateConnectionTarget,
+  validateMigratorConnectionTarget,
+} from "./target.mjs";
 
 const target = {
   database: "neondb",
@@ -53,13 +58,17 @@ async function main(): Promise<void> {
   if (process.env.TARGET !== "production" || process.env.APPLY !== "yes")
     throw new Error("Role reconciliation requires TARGET=production APPLY=yes");
 
-  const config = loadConfig();
-  const ownerUrl = config.HOME_OS_ADMIN_DATABASE_URL?.trim();
+  const config = loadConfig("envs/.env.prod", { overlayEnvironment: true });
+  const ownerUrl = config.HOME_OS_OWNER_DATABASE_URL?.trim();
+  const migratorUrl = config.HOME_OS_ADMIN_DATABASE_URL?.trim();
   if (
     !config.NEON_API_KEY?.trim() ||
     !ownerUrl ||
+    !migratorUrl ||
     (config.NEON_PROJECT_ID && config.NEON_PROJECT_ID !== projectId) ||
-    !validateConnectionTarget(ownerUrl)
+    !validateConnectionTarget(ownerUrl) ||
+    !validateMigratorConnectionTarget(migratorUrl) ||
+    new URL(ownerUrl).hostname !== new URL(migratorUrl).hostname
   )
     throw new Error("Production Neon reconciliation configuration is invalid");
 
@@ -107,30 +116,40 @@ async function main(): Promise<void> {
       "Neon administrative endpoint is not attached to the production branch",
     );
 
-  const client = new pg.Client({
+  const ownerClient = new pg.Client({
     connectionString: ownerUrl,
     connectionTimeoutMillis: 10_000,
     statement_timeout: 15_000,
     query_timeout: 20_000,
     application_name: "home-os-post-migration-role-reconciliation",
   });
+  const migratorClient = new pg.Client({
+    connectionString: migratorUrl,
+    connectionTimeoutMillis: 10_000,
+    statement_timeout: 15_000,
+    query_timeout: 20_000,
+    application_name: "home-os-post-migration-role-reconciliation-migrator",
+  });
   let migrationLocked = false;
   let operationError: unknown;
   try {
-    await client.connect();
+    await ownerClient.connect();
+    await migratorClient.connect();
     if (
-      client.connection.stream.encrypted !== true ||
-      client.connection.stream.authorized !== true
+      ownerClient.connection.stream.encrypted !== true ||
+      ownerClient.connection.stream.authorized !== true ||
+      migratorClient.connection.stream.encrypted !== true ||
+      migratorClient.connection.stream.authorized !== true
     )
       throw new Error("Neon TLS certificate validation failed");
 
-    await acquireMigrationLock(client);
+    await acquireMigrationLock(ownerClient);
     migrationLocked = true;
 
-    await client.query(
+    await ownerClient.query(
       "BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY",
     );
-    const identity = await client.query<{
+    const identity = await ownerClient.query<{
       database: string;
       role: string;
       version: string;
@@ -151,7 +170,7 @@ async function main(): Promise<void> {
 
     const artifacts = readBaselineArtifacts("packages/database/migrations");
     const migrationState = await inspectMigrationHistory(
-      client,
+      ownerClient,
       artifacts,
       target.migrator,
     );
@@ -160,13 +179,13 @@ async function main(): Promise<void> {
         `Role reconciliation requires UP_TO_DATE migrations; observed ${migrationState}`,
       );
 
-    const applied = await client.query<{ count: number }>(
+    const applied = await ownerClient.query<{ count: number }>(
       "select count(*)::int as count from drizzle.__drizzle_migrations",
     );
     if (applied.rows[0]?.count !== artifacts.entries.length)
       throw new Error("Migration history count does not match local artifacts");
 
-    const roles = await client.query<{
+    const roles = await ownerClient.query<{
       rolname: string;
       rolcanlogin: boolean;
       rolinherit: boolean;
@@ -181,7 +200,7 @@ async function main(): Promise<void> {
          from pg_roles where rolname=any($1::text[]) order by rolname`,
       [[target.migrator, target.runtime]],
     );
-    await client.query("ROLLBACK");
+    await ownerClient.query("ROLLBACK");
 
     if (
       roles.rows.length !== 2 ||
@@ -203,11 +222,16 @@ async function main(): Promise<void> {
         "Expected migrator LOGIN and runtime NOLOGIN with least-privilege role attributes",
       );
 
-    await reconcileRolePrivileges(client, target, expectedLoginState);
-    await client.query(
+    await reconcileRolePrivileges(
+      ownerClient,
+      migratorClient,
+      target,
+      expectedLoginState,
+    );
+    await ownerClient.query(
       "BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY",
     );
-    const verified = await client.query<{
+    const verified = await ownerClient.query<{
       runtime_login: boolean;
       migrator_login: boolean;
       memberships: number;
@@ -227,7 +251,7 @@ async function main(): Promise<void> {
         has_function_privilege('home_os_runtime','public.lock_active_application_user(uuid)','EXECUTE') as runtime_account_lock_execute,
         has_schema_privilege('home_os_runtime','public','CREATE') as runtime_public_create
     `);
-    await client.query("ROLLBACK");
+    await ownerClient.query("ROLLBACK");
     const result = verified.rows[0];
     if (
       result?.runtime_login !== false ||
@@ -259,20 +283,23 @@ async function main(): Promise<void> {
   } catch (error) {
     operationError = error;
   } finally {
-    await client.query("ROLLBACK").catch(() => {});
+    await ownerClient.query("ROLLBACK").catch(() => {});
     let cleanupFailed = false;
     if (migrationLocked) {
       try {
-        await releaseMigrationLock(client);
+        await releaseMigrationLock(ownerClient);
       } catch {
         cleanupFailed = true;
       }
     }
     try {
-      await client.end();
+      await ownerClient.end();
     } catch {
       cleanupFailed = true;
     }
+    await migratorClient.end().catch(() => {
+      cleanupFailed = true;
+    });
     if (cleanupFailed && operationError === undefined)
       operationError = new Error(
         "Reconciliation completed but cleanup was not confirmed",
