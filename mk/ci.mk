@@ -9,14 +9,15 @@ architecture: runtime-check ## Check dependency boundaries
 	pnpm architecture
 test: runtime-check ## Run unit and architecture tests
 	pnpm test
-test-scope: runtime-check ## Run unit tests for SCOPE=kernel|core|identity|household|agreements
+test-scope: runtime-check ## Run unit tests for SCOPE=kernel|core|identity|household|admission|agreements
 	@case "$(SCOPE)" in \
 		kernel) pnpm exec vitest run packages/kernel/src packages/kernel/test ;; \
 		core) pnpm exec vitest run packages/core/src packages/core/test ;; \
 		identity) pnpm exec vitest run packages/core/src/identity/domain/application-user-id.spec.ts packages/core/test/identity.spec.ts packages/core/test/identity-repository-contract.spec.ts ;; \
-		household) pnpm exec vitest run packages/core/test/household-application.spec.ts packages/core/test/household-command.spec.ts packages/core/test/household-command-repository-contract.spec.ts packages/core/test/household-command-write.contract.spec.ts packages/core/test/household-context.spec.ts packages/core/test/household-invitation.spec.ts packages/core/test/household-membership-administration.spec.ts packages/core/test/household-membership-lifecycle.spec.ts packages/core/test/household.spec.ts packages/persistence-postgres/test/household/postgres-household-command-contract.test.ts packages/persistence-postgres/src/household/postgres-household-commands.test.ts packages/persistence-postgres/src/household/postgres-households.test.ts apps/web/src/server/household/presentation.test.ts ;; \
+		household) pnpm exec vitest run packages/core/test/household-application.spec.ts packages/core/test/household-admission-application.spec.ts packages/core/test/household-command.spec.ts packages/core/test/household-command-repository-contract.spec.ts packages/core/test/household-command-write.contract.spec.ts packages/core/test/household-context.spec.ts packages/core/test/household-invitation.spec.ts packages/core/test/household-membership-administration.spec.ts packages/core/test/household-membership-lifecycle.spec.ts packages/core/test/household.spec.ts packages/persistence-postgres/test/household/postgres-household-command-contract.test.ts packages/persistence-postgres/src/household/postgres-household-commands.test.ts packages/persistence-postgres/src/household/postgres-households.test.ts apps/web/src/server/household/presentation.test.ts ;; \
+		admission) pnpm exec vitest run packages/core/test/household-admission-application.spec.ts packages/core/test/household-invitation.spec.ts packages/persistence-postgres/src/household/postgres-household-invitations.test.ts ;; \
 		agreements) pnpm exec vitest run packages/core/test/household-agreement.spec.ts ;; \
-		*) printf 'Set SCOPE to kernel, core, identity, household, or agreements.\n' >&2; exit 2 ;; \
+		*) printf 'Set SCOPE to kernel, core, identity, household, admission, or agreements.\n' >&2; exit 2 ;; \
 	esac
 test-integration: runtime-check ## Run isolated PostgreSQL integration tests against the dedicated local test database
 	@HOME_OS_TEST_DATABASE_URL="$${HOME_OS_TEST_DATABASE_URL:-postgresql://home_os_local:home_os_local_only@127.0.0.1:55432/home_os_f0_test}" pnpm test:integration

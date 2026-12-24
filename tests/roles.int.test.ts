@@ -552,6 +552,13 @@ it("provisions isolated least-privilege roles used by the migration runner", asy
                      'revoke_household_invitation', 'claim_household_invitation',
                      'get_my_admission_requests', 'withdraw_admission_request',
                      'decide_household_admission', 'select_my_household',
+                     'lock_household_admission_decision_from_core',
+                     'persist_household_admission_decision_from_core',
+                     'lock_household_invitation_issue_facts_from_core',
+                     'persist_household_invitation_issue_from_core',
+                     'lock_household_invitation_claim_facts_from_core',
+                     'record_household_invitation_claim_failure_from_core',
+                     'persist_household_invitation_transition_from_core',
                      'change_household_member_role', 'remove_household_member',
                      'leave_household_membership', 'propose_household_agreement',
                      'decide_household_agreement', 'withdraw_household_agreement_proposal',
@@ -567,6 +574,13 @@ it("provisions isolated least-privilege roles used by the migration runner", asy
                      'leave_household_membership', 'propose_household_agreement',
                      'decide_household_agreement', 'withdraw_household_agreement_proposal',
                      'list_my_household_agreements'
+                     ,'lock_household_admission_decision_from_core',
+                     'persist_household_admission_decision_from_core'
+                     ,'lock_household_invitation_issue_facts_from_core',
+                     'persist_household_invitation_issue_from_core',
+                     'lock_household_invitation_claim_facts_from_core',
+                     'record_household_invitation_claim_failure_from_core',
+                     'persist_household_invitation_transition_from_core'
                      ,'lock_household_command_state', 'persist_household_name_from_core',
                      'persist_household_selection_from_core', 'persist_household_membership_role_from_core',
                      'persist_household_membership_end_from_core'
@@ -583,6 +597,13 @@ it("provisions isolated least-privilege roles used by the migration runner", asy
                     'leave_household_membership', 'propose_household_agreement',
                     'decide_household_agreement', 'withdraw_household_agreement_proposal',
                     'list_my_household_agreements'
+                    ,'lock_household_admission_decision_from_core',
+                    'persist_household_admission_decision_from_core'
+                    ,'lock_household_invitation_issue_facts_from_core',
+                    'persist_household_invitation_issue_from_core',
+                    'lock_household_invitation_claim_facts_from_core',
+                    'record_household_invitation_claim_failure_from_core',
+                    'persist_household_invitation_transition_from_core'
                     ,'lock_household_command_state', 'persist_household_name_from_core',
                     'persist_household_selection_from_core', 'persist_household_membership_role_from_core',
                     'persist_household_membership_end_from_core'

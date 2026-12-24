@@ -2,9 +2,9 @@ import type { AuthenticatedPrincipal } from "@home-os/core/identity";
 import type { Result, Uuid } from "@home-os/kernel";
 import type {
   HouseholdInvitation,
-  HouseholdInvitationDecision,
   HouseholdInvitationViewState,
 } from "../domain/household-invitation";
+import type { HouseholdInvitationId } from "../domain/household-invitation-id";
 
 export type InvitationAdmissionError =
   | "account-inactive"
@@ -20,7 +20,7 @@ export type InvitationAdmissionError =
   | "unavailable";
 
 export type AdmissionRequestStatus = {
-  id: Uuid;
+  id: HouseholdInvitationId;
   state: import("../domain/household-invitation").HouseholdInvitationViewState;
   issuedAt: Date;
   expiresAt: Date;
@@ -28,61 +28,30 @@ export type AdmissionRequestStatus = {
   requestExpiresAt: Date | null;
 };
 
+/** Privacy-filtered list projection; it is not a reconstituted aggregate. */
+export type HouseholdInvitationSummary = {
+  id: HouseholdInvitationId;
+  state: HouseholdInvitationViewState;
+  issuedAt: Date;
+  expiresAt: Date;
+  claimedAt: Date | null;
+  requestExpiresAt: Date | null;
+};
+
 export type HouseholdInvitationRepository = {
-  issueForSelectedHousehold(input: {
-    applicationUserId: Uuid;
-    householdId: Uuid;
-    id: Uuid;
-    requestKey: Uuid;
-    secretDigest: string;
-    issuedAt: Date;
-    expiresAt: Date;
-  }): Promise<
+  listForSelectedHousehold(input: { applicationUserId: Uuid }): Promise<
     Result<
-      { invitation: HouseholdInvitation; replayed: boolean },
+      {
+        invitations: HouseholdInvitationSummary[];
+        requesters: Map<string, string>;
+      },
       InvitationAdmissionError
-    >
-  >;
-  listForSelectedHousehold(input: {
-    applicationUserId: Uuid;
-  }): Promise<
-    Result<
-      { invitations: HouseholdInvitation[]; requesters: Map<string, string> },
-      InvitationAdmissionError
-    >
-  >;
-  revoke(input: {
-    applicationUserId: Uuid;
-    invitationId: Uuid;
-    now: Date;
-  }): Promise<Result<{ status: "revoked" }, InvitationAdmissionError>>;
-  claim(input: {
-    applicationUserId: Uuid;
-    secretDigest: string;
-    now: Date;
-  }): Promise<
-    Result<
-      HouseholdInvitation,
-      "unavailable" | "rate-limited" | "not-eligible" | "selection-conflict"
     >
   >;
   listMyAdmissionRequests(input: {
     applicationUserId: Uuid;
     now: Date;
   }): Promise<AdmissionRequestStatus[]>;
-  withdraw(input: {
-    applicationUserId: Uuid;
-    invitationId: Uuid;
-    now: Date;
-  }): Promise<Result<{ status: "withdrawn" }, InvitationAdmissionError>>;
-  decide(input: {
-    applicationUserId: Uuid;
-    invitationId: Uuid;
-    decision: HouseholdInvitationDecision;
-    now: Date;
-  }): Promise<
-    Result<{ status: HouseholdInvitationDecision }, InvitationAdmissionError>
-  >;
 };
 
 export interface InvitationCodeService {
@@ -101,13 +70,14 @@ export type HouseholdInvitationPresentation = {
 };
 
 export function presentInvitation(
-  invitation: HouseholdInvitation,
+  invitation: HouseholdInvitation | HouseholdInvitationSummary,
   now: Date,
   requesterName: string | null = null,
 ): HouseholdInvitationPresentation {
   return {
     id: invitation.id.toString(),
-    state: invitation.viewState(now),
+    state:
+      "viewState" in invitation ? invitation.viewState(now) : invitation.state,
     issuedAt: invitation.issuedAt.toISOString(),
     expiresAt: invitation.expiresAt.toISOString(),
     claimedAt: invitation.claimedAt?.toISOString() ?? null,
