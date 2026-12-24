@@ -1,7 +1,7 @@
 import type { Household, HouseholdMembership } from "@home-os/core/household";
 import type { PostgresQueryExecutor } from "@home-os/database";
 import { defineHouseholdCommandMembershipFactsContract } from "../../../core/test/support/household/household-command-repository.contract";
-import { PostgresHouseholdCommandRepository } from "./postgres-household-commands";
+import { PostgresHouseholdCommandRepository } from "../../src/household/postgres-household-commands";
 
 function sequentialDatabase(rows: unknown[]): PostgresQueryExecutor {
   let index = 0;

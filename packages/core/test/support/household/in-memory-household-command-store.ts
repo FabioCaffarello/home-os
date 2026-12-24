@@ -49,6 +49,11 @@ export class InMemoryHouseholdCommandStore
   ): HouseholdMembership | undefined {
     return this.state.memberships.get(id.toString());
   }
+  getMembershipsForUser(userId: ApplicationUserId): HouseholdMembership[] {
+    return [...this.state.memberships.values()].filter((membership) =>
+      membership.applicationUserId.equals(userId),
+    );
+  }
 
   async run<Value>(
     operation: (
