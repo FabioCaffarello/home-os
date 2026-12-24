@@ -58,6 +58,17 @@ function persistedMembership(input: {
   }
 }
 
+function persistedHousehold(id: string, rawName: string): Household {
+  try {
+    const name = HouseholdName.parse(rawName);
+    if (!name.ok || name.value.value !== rawName)
+      throw new Error("Invalid persisted Household name");
+    return new Household(new HouseholdId(id), name.value);
+  } catch (cause) {
+    throw new PersistedStateError("Household", { cause });
+  }
+}
+
 /** PostgreSQL adapter for membership-scoped Household reads and rename. */
 export class PostgresHouseholdRepository
   implements HouseholdRepository, HouseholdContextRepository
@@ -100,9 +111,7 @@ export class PostgresHouseholdRepository
       return { status: "onboarding" as const };
     if (!row.has_membership || !row.id || !row.name || !row.role)
       return { status: "selection-unavailable" as const };
-    const name = HouseholdName.parse(row.name);
-    if (!name.ok) throw new Error("Stored household name is invalid");
-    const household = new Household(new HouseholdId(row.id), name.value);
+    const household = persistedHousehold(row.id, row.name);
     return {
       status: "selected" as const,
       access: {
@@ -186,14 +195,13 @@ export class PostgresHouseholdRepository
     return {
       status: "available" as const,
       households: memberships.map((row) => {
-        const name = HouseholdName.parse(row.household_name as string);
-        if (!name.ok) throw new Error("Stored household name is invalid");
-        const householdId = new HouseholdId(row.household_id as string);
+        const household = persistedHousehold(
+          row.household_id as string,
+          row.household_name as string,
+        );
+        const householdId = household.id;
         return {
-          household: new Household(
-            new HouseholdId(householdId.toString()),
-            name.value,
-          ),
+          household,
           membership: persistedMembership({
             id: row.membership_id as string,
             householdId: householdId.toString(),
@@ -282,15 +290,14 @@ export class PostgresHouseholdRepository
       row.current_name === null
     )
       throw new Error("Household rename returned an invalid outcome");
-    const name = HouseholdName.parse(row.current_name);
-    if (!name.ok) throw new Error("Stored household name is invalid");
+    const household = persistedHousehold(
+      input.household.id.toString(),
+      row.current_name,
+    );
     return {
       ok: true as const,
       value: {
-        household: new Household(
-          new HouseholdId(input.household.id.toString()),
-          name.value,
-        ),
+        household,
         changed: row.outcome === "updated",
       },
     };
@@ -402,14 +409,10 @@ export class PostgresHouseholdRepository
     if (!row.household_name || !row.viewer_role)
       return { status: "selection-unavailable" as const };
 
-    const householdName = HouseholdName.parse(row.household_name);
-    if (!householdName.ok) throw new Error("Stored household name is invalid");
-    const householdId = new HouseholdId(row.household_id);
+    const household = persistedHousehold(row.household_id, row.household_name);
+    const householdId = household.id;
     const access = {
-      household: new Household(
-        new HouseholdId(householdId.toString()),
-        householdName.value,
-      ),
+      household,
       membership: persistedMembership({
         id: row.viewer_membership_id as string,
         householdId: householdId.toString(),
