@@ -19,6 +19,10 @@ export type {
   MyHouseholdsResolution,
 } from "./application/household-context.repository";
 export type {
+  HouseholdCreationRepositories,
+  HouseholdCreationRepository,
+} from "./application/household-creation.repository";
+export type {
   AdmissionRequestStatus,
   HouseholdInvitationPresentation,
   HouseholdInvitationRepository,

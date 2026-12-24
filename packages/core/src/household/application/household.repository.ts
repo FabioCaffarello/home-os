@@ -43,17 +43,6 @@ export const HOUSEHOLD_DIRECTORY_PAGE_SIZE = 50;
 
 /** Persistence owns the atomic household and initial administrator write. */
 export interface HouseholdRepository {
-  createWithInitialAdministrator(input: {
-    household: Household;
-    applicationUserId: Uuid;
-    requestKey: string;
-  }): Promise<
-    Result<
-      Household,
-      "account-inactive" | "idempotency-conflict" | "onboarding-complete"
-    >
-  >;
-
   resolveSelectionForMemberId(
     applicationUserId: Uuid,
   ): Promise<HouseholdResolution>;

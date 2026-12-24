@@ -1,7 +1,6 @@
 import { randomUUID } from "node:crypto";
 import pg from "pg";
 import { describe, expect, it } from "vitest";
-import { PostgresHouseholdRepository } from "../apps/web/src/server/household/postgres-households";
 import {
   CreateHousehold,
   RenameHousehold,
@@ -9,6 +8,10 @@ import {
 import { ApplicationUserId } from "../packages/core/src/identity";
 import { openDatabase } from "../packages/database/src/index";
 import { Uuid } from "../packages/kernel/src/index";
+import {
+  createHouseholdUnitOfWork,
+  PostgresHouseholdRepository,
+} from "../packages/persistence-postgres/src/household";
 
 const url = process.env.HOME_OS_TEST_DATABASE_URL;
 if (
@@ -248,7 +251,7 @@ describe("Household profile persistence", () => {
 
       await expect(
         new CreateHousehold(
-          new PostgresHouseholdRepository(firstDatabase.db),
+          createHouseholdUnitOfWork(firstDatabase.db),
           randomUUID,
         ).execute({
           principal: { userId: new ApplicationUserId(adminId) },

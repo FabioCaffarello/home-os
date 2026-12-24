@@ -8,7 +8,8 @@ Home OS is a modular monolith with one web application and three business contex
 - `apps/web/src/proxy.ts`: Clerk request middleware. Server-only session and authorization logic stays in server route handlers and adapters.
 - `packages/kernel`: runtime-independent shared domain and application contracts, plus narrowly scoped infrastructure/test adapters.
 - `packages/core`: Identity, Household and Agreements contexts; depends on the kernel and publishes one entry point per context.
-- `packages/database`: PostgreSQL schema, request-scoped `pg`/Drizzle lifecycle and explicit migration administration.
+- `packages/database`: PostgreSQL schema, request-scoped `pg`/Drizzle lifecycle and explicit migration administration. It has no business-domain imports.
+- `packages/persistence-postgres`: PostgreSQL adapters and explicit mappers for Core ports, plus transaction-scoped repository composition. It depends inward on Core/kernel and outward on database/Drizzle; Core and database do not depend on it.
 - `packages/object-storage`: private R2 binding adapter. No public object routes exist.
 - `tooling`: Node administration and CI/provider operations. It is never imported by browser or Worker production code.
 
@@ -23,6 +24,7 @@ Allowed production direction:
 ```text
 browser → public HTTP API
 Worker composition → core application use cases → kernel structures
+Worker composition → persistence-postgres adapters → database and core public contracts
 Worker adapters → database and object-storage adapters
 database / object-storage → platform libraries
 tooling → provider APIs, CLIs and administration interfaces
@@ -42,7 +44,7 @@ Agreements ──→ Identity
 
 More precisely, Household may consume the public Identity contract, and Agreements may consume public Household and Identity contracts. Identity has no dependency on another Home OS context. Cross-context imports use only `@home-os/core/identity`, `@home-os/core/household` or `@home-os/core/agreements`; relative imports into another context and unexported package subpaths are rejected by `make architecture`. There is no `@home-os/core` aggregate entry point.
 
-Each context has `domain/`, `application/` and an explicit `index.ts`. Domain owns entities, aggregates and value semantics. Application owns use cases and the current workflow ports. A `*Repository` contract that coordinates a complete PostgreSQL workflow is an application port today; it is not evidence that persistence is aggregate-oriented. PostgreSQL adapters remain in the Worker composition layer. No context imports another context's implementation.
+Each context has `domain/`, `application/` and an explicit `index.ts`. Domain owns entities, aggregates and value semantics. Application owns use cases and the current workflow ports. A `*Repository` contract that coordinates a complete PostgreSQL workflow is an application port today; it is not evidence that persistence is aggregate-oriented. PostgreSQL adapters are owned by `packages/persistence-postgres`, while the Worker owns their composition. No context imports another context's implementation.
 
 - **Identity** owns `ApplicationUser`, `ApplicationUserId`, `IdentitySubject`, local activation and authorization resolution. `IdentitySubject` is the external provider subject contract; Clerk SDKs and profile values stay in the web adapter.
 - **Household** owns `Household`, membership, membership periods, selection, onboarding and invitations/admission. Admission remains an internal Household module because its authorization and lifecycle terminate in Household membership and share its transaction and invariants; its lifecycle alone does not establish a separate bounded context.
@@ -56,9 +58,9 @@ Identifiers shared between contexts are values carried through public contracts.
 
 Expected business outcomes use the discriminated `Result<T, E>` union. Input parsing returns explicit validation errors, authorization denial is a typed result, and persistence concurrency conflicts are mapped by the workflow port. Invalid persisted/domain construction and unexpected infrastructure failures are not silently translated to business errors. `Either` had no product consumer and was removed. Notification remains available for accumulated validation; Zod stays in infrastructure and is not imported by core domains.
 
-Aggregates may be immutable and return a new instance from transitions while retaining the same aggregate ID; mutable event bookkeeping remains in the kernel base. Event collection getters return snapshots, local handlers run synchronously when an event is applied, and a handler exception leaves the event pending. `ApplicationService` dispatches domain events before commit, rearms them on rollback, and sends integration events after commit in process memory. Integration delivery is best effort and has no outbox guarantee. Current product aggregates do not emit domain events.
+Aggregates may be immutable and return a new instance from transitions while retaining the same aggregate ID; mutable event bookkeeping remains in the kernel base. Event collection getters return snapshots, local handlers run synchronously when an event is applied, and a handler exception leaves the event pending. The kernel exposes `UnitOfWork<Repositories>` with explicit `commit` or `rollback` decisions; it owns no driver and does not define event dispatch timing. Current product aggregates have no production event consumers. There is no durable post-commit event delivery or outbox guarantee.
 
-The generic CRUD/search repository and `IUnitOfWork` contracts are legacy kernel facilities, not mandatory domain contracts. Aggregate repositories should expose only lifecycle operations they need. `getTransaction` was removed from `IUnitOfWork`; the F05 fake performs no persistence, isolation or rollback simulation. `ApplicationService.run` commits any resolved return value, including a `Result` business failure; only a thrown failure triggers rollback. F07 owns transaction/commit semantics and PostgreSQL persistence. The current use cases inject ID factories and, where needed, clocks as functions; F06 will standardize deterministic reusable test providers.
+The generic CRUD/search repository abstractions remain optional kernel facilities, not mandatory domain contracts. Aggregate repositories should expose only lifecycle operations they need. The former `IUnitOfWork`, `ApplicationService` and tracking-only fake were removed because they had no production consumers and their behavior did not express transaction ownership. `UnitOfWork.run` requires the application callback to explicitly choose commit or rollback, including for a `Result` failure; thrown errors roll back and propagate. A commit failure may have an indeterminate outcome and is never retried automatically.
 
 ## Household context
 
@@ -96,7 +98,7 @@ Household administration does not grant access to agreement terms. A household a
 
 The shared kernel is a deliberate foundation for this application. Keep it free of platform APIs and application-specific household models. Decimal arithmetic is the only approved external domain dependency and must remain runtime-portable. Zod is limited to infrastructure adapters; new external dependencies require an explicit architectural decision and a matching boundary test. The imported provenance model, measurement serializer, evidence confidence value object and `InsufficientEvidenceError` were removed because no Home OS domain consumes their reference-specific semantics. Add evidence, measurement or provenance concepts only within a product domain that defines their invariants and consumers.
 
-`ApplicationService` dispatches domain events within the unit of work before commit and rearms them if rollback occurs; handlers must tolerate retries. Integration events dispatch after commit in process memory, so delivery is best effort and does not provide an outbox guarantee.
+There is no application-wide event dispatcher or production event consumer. Event delivery and outbox semantics remain reserved until a real consumer defines the required durability and retry behavior.
 
 ## Domain and application test support
 
@@ -108,17 +110,23 @@ The generic kernel in-memory repository is test support, not persistence. A conc
 
 `defineApplicationUserRepositoryContract` exercises shared lookup, absence, identity and active-state behavior against the in-memory and PostgreSQL adapters. PostgreSQL-only constraints, grants, locking, concurrency and transaction guarantees remain in integration suites. Household and Agreements workflow ports still represent complete persistence workflows; F06 does not implement in-memory business workflows for them.
 
-`UnitOfWorkFakeInMemory` only tracks aggregate roots and clears that tracking on commit or rollback. It has no stored state, rollback simulation, transaction isolation or concurrency semantics. F07 must validate those guarantees against PostgreSQL and decide whether the fake needs transaction state when real aggregate repositories exist.
+F06's tracking-only `UnitOfWorkFakeInMemory` was removed with the unused transaction contract. F07 has not introduced a replacement fake: the only production consumer is exercised against PostgreSQL, and a fake transaction store would currently have no aggregate repository contract to implement. PostgreSQL integration tests, not in-memory tests, prove rollback, atomicity and concurrent compare-and-swap behavior.
 
 Use `make test` for the service-independent unit suite, `make test-integration` for isolated PostgreSQL tests, and `make test-scope SCOPE=kernel|core|identity|household|agreements` for focused domain/application feedback. `core` includes shared core scenario support; an invalid scope exits with an error. Browser/component behavior remains under the existing frontend and Playwright suites.
 
 ## Persistence-owned decisions awaiting domain migration
 
-F05 reorganizes context ownership and contracts without changing business behavior or database authority. Household creation, membership administration, context selection and Admission operations still delegate atomic workflow decisions to existing PostgreSQL adapters/functions. Agreements proposal and consent decisions likewise remain in the current persistence workflow. These SQL paths retain their existing locks, authorization checks, constraints, grants and transaction boundaries. F05 does not claim these policies have moved into aggregate methods; future household and agreement domain work must characterize each rule, move the decision into its owning domain where appropriate, then preserve the SQL security/concurrency guarantees during F07 persistence integration. Migrations, schema and privileges are unchanged.
+Household creation, membership administration, context selection and Admission operations still delegate atomic workflow decisions to existing PostgreSQL adapters/functions. Agreements proposal and consent decisions likewise remain in the current persistence workflow. These SQL paths retain their existing locks, authorization checks, constraints, grants and transaction boundaries. F07 moves adapters into the persistence package and changes Household creation to receive a transaction-scoped port, but does not move these SQL policies into aggregate methods. F09–F11 own those domain migrations. F07 made no schema, migration, function or privilege changes.
 
 ## Persistence and lifecycle
 
 PostgreSQL is authoritative. `packages/database/src/schema.ts` and ordered Drizzle artifacts describe the schema. Applied SQL files and identities are immutable. The migration runner validates the fixed initial baseline, every journal index, artifact set, SQL hash, snapshot identity chain and applied history under one advisory lock, then verifies the resulting baseline objects and ownership. Runtime readiness is a connectivity probe, not complete schema drift detection.
+
+`packages/persistence-postgres` owns adapters and row-to-domain mapping. Reconstitution validates stored UUIDs and value objects and throws a persistence-state error if a row cannot form a valid model; it does not silently default corrupt data or dispatch creation events. The Identity mapper is the concrete example. Domain and application code see context ports, never Drizzle rows or driver types. Existing workflow ports remain application ports; adapters that call a stored function continue to delegate the workflow and its existing transaction/lock protocol to that function.
+
+`PostgresUnitOfWork` takes a factory that creates all callback repositories from the same Drizzle transaction object. Household creation is the current write pilot: the adapter no longer opens a nested transaction and the existing advisory lock, active-account revalidation, writes, idempotency behavior and error mapping remain in one transaction. The callback explicitly returns `{ kind: "commit" | "rollback", value }`; a normal negative `Result` commits unless the use case explicitly chooses rollback. Exceptions trigger rollback and propagate. Nested or concurrent calls on the same UoW instance are rejected. Transaction-scoped repositories reject use after callback completion. There is no automatic retry, no guarantee for an indeterminate commit result, and no fake claiming PostgreSQL isolation.
+
+Concurrency remains operation-specific. Existing SECURITY DEFINER functions retain their row/advisory locks and deterministic order. The integration harness proves a conditional revision update with two independent pools allows only one winner; this is evidence for PostgreSQL compare-and-swap, not a new schema-wide version policy. No global isolation-level change or retry policy was added. The F07 integration run uses local PostgreSQL 18; Worker build and local Worker acceptance do not prove a remote Hyperdrive execution.
 
 Worker database pools are created within the request-scoped server composition and closed once after the operation; never cache a `pg` client or pool across Worker requests. Hyperdrive owns the reusable upstream connection pool. The installed `pg-cloudflare@1.4.1` is locally patched because closing a Worker socket rejects its pending read and the driver re-emits that expected teardown as an unhandled error ([upstream issue](https://github.com/brianc/node-postgres/issues/3805), [upstream fix](https://github.com/brianc/node-postgres/pull/3806)). The narrow patch ignores read failures only after teardown has started or the socket is already closed; keep other connection errors observable. Remove it only after a released driver version passes the Worker lifecycle regression.
 

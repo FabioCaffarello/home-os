@@ -1,6 +1,5 @@
-import { InvalidArgumentError } from "../errors/invalid-argument.error";
-
 import type { AggregateRoot } from "../aggregate-root";
+import { InvalidArgumentError } from "../errors/invalid-argument.error";
 import type {
   DomainEventHandler,
   IDomainEvent,
@@ -19,9 +18,9 @@ export interface DomainEventDispatcher {
 /**
  * Publishes aggregate domain events through an injected dispatcher.
  *
- * `publish` é chamado antes do commit — os handlers ainda estão dentro da
- * transação. `publishIntegrationEvents` roda depois, quando o estado já é
- * durável. Ver `ApplicationService`.
+ * This class does not own transaction timing or persistence. A production
+ * transaction coordinator must decide when each method is safe to call.
+ * Current Home OS aggregates have no production event consumers.
  *
  * Event topics come from the event contract, never from class names.
  *

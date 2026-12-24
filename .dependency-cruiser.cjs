@@ -5,7 +5,9 @@ module.exports = {
       name: "browser-no-server",
       severity: "error",
       from: { path: "^apps/web/src/client/" },
-      to: { path: "^(packages/(core|kernel|database|object-storage)/|node:)" },
+      to: {
+        path: "^(packages/(core|kernel|database|object-storage|persistence-postgres)/|node:)",
+      },
     },
     {
       name: "no-cross-app-imports",
@@ -17,7 +19,9 @@ module.exports = {
       name: "kernel-independent-of-application",
       severity: "error",
       from: { path: "^packages/kernel/src/" },
-      to: { path: "^(apps/|packages/(core|database|object-storage)/|node:)" },
+      to: {
+        path: "^(apps/|packages/(core|database|object-storage|persistence-postgres)/|node:)",
+      },
     },
     {
       name: "kernel-inner-layers-no-infrastructure",
@@ -32,7 +36,21 @@ module.exports = {
       name: "core-independent-of-runtime-adapters",
       severity: "error",
       from: { path: "^packages/core/src/" },
-      to: { path: "^(apps/|packages/(database|object-storage)/|node:)" },
+      to: {
+        path: "^(apps/|packages/(database|object-storage|persistence-postgres)/|node:)",
+      },
+    },
+    {
+      name: "database-independent-of-business-domains",
+      severity: "error",
+      from: { path: "^packages/database/src/" },
+      to: { path: "^packages/(core|persistence-postgres)/" },
+    },
+    {
+      name: "postgres-adapters-independent-of-web-composition",
+      severity: "error",
+      from: { path: "^packages/persistence-postgres/src/" },
+      to: { path: "^apps/web/" },
     },
   ],
   options: {

@@ -1,8 +1,8 @@
 import { sql } from "drizzle-orm";
-import { PostgresApplicationUserRepository } from "../apps/web/src/server/identity/postgres-users";
 import type { ApplicationUser } from "../packages/core/src/identity";
 import { defineApplicationUserRepositoryContract } from "../packages/core/test/support/identity/application-user-repository.contract";
 import { openDatabase } from "../packages/database/src/index";
+import { PostgresApplicationUserRepository } from "../packages/persistence-postgres/src/identity";
 
 const url = process.env.HOME_OS_TEST_DATABASE_URL;
 if (

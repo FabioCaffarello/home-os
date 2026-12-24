@@ -1,6 +1,9 @@
+export type {
+  TransactionDecision,
+  UnitOfWork,
+} from "./application/unit-of-work";
 export { AggregateRoot } from "./domain/aggregate-root";
 export { daysBetweenUtc, startOfUtcDay } from "./domain/calendar-day";
-
 export { Entity } from "./domain/entity";
 export { InvalidArgumentError } from "./domain/errors/invalid-argument.error";
 export { NotFoundError } from "./domain/errors/not-found.error";
@@ -21,7 +24,6 @@ export type {
 } from "./domain/repository/search-params";
 export { SearchParams } from "./domain/repository/search-params";
 export { SearchResult } from "./domain/repository/search-result";
-export type { IUnitOfWork } from "./domain/repository/unit-of-work.interface";
 export { assertEntityIsValid } from "./domain/validators/assert-entity-is-valid";
 export { Notification } from "./domain/validators/notification";
 export {

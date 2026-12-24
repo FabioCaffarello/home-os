@@ -12,9 +12,9 @@ import {
   WithdrawAdmissionRequest,
 } from "@home-os/core/household";
 import { InvalidUuidError, Uuid } from "@home-os/kernel";
+import { PostgresHouseholdInvitationRepository } from "@home-os/persistence-postgres/household";
 import { withHouseholdOperationPrincipal } from "./access";
 import { WebCryptoInvitationCodeService } from "./invitation-codes";
-import { PostgresHouseholdInvitationRepository } from "./postgres-household-invitations";
 
 export async function issueHouseholdInvitation(
   householdId: string,

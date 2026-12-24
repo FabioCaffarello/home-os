@@ -2,7 +2,6 @@ import { randomUUID } from "node:crypto";
 import { sql } from "drizzle-orm";
 import pg from "pg";
 import { describe, expect, it } from "vitest";
-import { PostgresHouseholdRepository } from "../apps/web/src/server/household/postgres-households";
 import {
   Household,
   HouseholdId,
@@ -11,6 +10,10 @@ import {
 import { openDatabase } from "../packages/database/src/index";
 import { provisionHouseholdMember } from "../packages/database/src/provision-household-member";
 import { Uuid } from "../packages/kernel/src/index";
+import {
+  createHouseholdUnitOfWork,
+  PostgresHouseholdRepository,
+} from "../packages/persistence-postgres/src/household";
 
 const url = process.env.HOME_OS_TEST_DATABASE_URL;
 if (
@@ -20,6 +23,18 @@ if (
   )
 )
   throw new Error("An isolated local PostgreSQL 18 test database is required");
+
+function createHousehold(
+  database: ReturnType<typeof openDatabase>,
+  input: Parameters<
+    import("../packages/core/src/household").HouseholdCreationRepository["createWithInitialAdministrator"]
+  >[0],
+) {
+  return createHouseholdUnitOfWork(database.db).run(async ({ households }) => ({
+    kind: "commit",
+    value: await households.createWithInitialAdministrator(input),
+  }));
+}
 
 describe("PostgreSQL Household repository", () => {
   it("creates an initial membership atomically and makes request replay idempotent", async () => {
@@ -125,12 +140,12 @@ describe("PostgreSQL Household repository", () => {
       const two = new PostgresHouseholdRepository(secondDb.db);
 
       const [created, replay] = await Promise.all([
-        one.createWithInitialAdministrator({
+        createHousehold(firstDb, {
           household: first,
           applicationUserId: new Uuid(userId),
           requestKey: "same-request",
         }),
-        two.createWithInitialAdministrator({
+        createHousehold(secondDb, {
           household: concurrent,
           applicationUserId: new Uuid(userId),
           requestKey: "same-request",
@@ -160,14 +175,14 @@ describe("PostgreSQL Household repository", () => {
         created.ok ? created.value.id.toString() : "",
       );
       await expect(
-        two.createWithInitialAdministrator({
+        createHousehold(secondDb, {
           household: otherName,
           applicationUserId: new Uuid(userId),
           requestKey: "same-request",
         }),
       ).resolves.toEqual({ ok: false, error: "idempotency-conflict" });
       await expect(
-        two.createWithInitialAdministrator({
+        createHousehold(secondDb, {
           household: new Household(
             new HouseholdId("123e4567-e89b-42d3-a456-426614174005"),
             changedName.value,
@@ -180,7 +195,7 @@ describe("PostgreSQL Household repository", () => {
       const secondName = HouseholdName.parse("Casa do Vale");
       if (!secondName.ok) throw new Error("Test household name must be valid");
       const [secondCreated, duplicateOnboarding] = await Promise.all([
-        one.createWithInitialAdministrator({
+        createHousehold(firstDb, {
           household: new Household(
             new HouseholdId("123e4567-e89b-42d3-a456-426614174007"),
             secondName.value,
@@ -188,7 +203,7 @@ describe("PostgreSQL Household repository", () => {
           applicationUserId: new Uuid(secondUserId),
           requestKey: "request-a",
         }),
-        two.createWithInitialAdministrator({
+        createHousehold(secondDb, {
           household: new Household(
             new HouseholdId("123e4567-e89b-42d3-a456-426614174008"),
             secondName.value,
@@ -284,7 +299,7 @@ describe("PostgreSQL Household repository", () => {
         [userId],
       );
       await expect(
-        one.createWithInitialAdministrator({
+        createHousehold(firstDb, {
           household: new Household(
             new HouseholdId("123e4567-e89b-42d3-a456-426614174009"),
             firstName.value,
@@ -303,7 +318,7 @@ describe("PostgreSQL Household repository", () => {
         [secondUserId],
       );
       await expect(
-        two.createWithInitialAdministrator({
+        createHousehold(secondDb, {
           household: new Household(
             new HouseholdId("123e4567-e89b-42d3-a456-426614174010"),
             firstName.value,
@@ -331,7 +346,7 @@ describe("PostgreSQL Household repository", () => {
         for each row execute function ${pg.escapeIdentifier(schema)}.reject_onboarding_claim();
       `);
       await expect(
-        one.createWithInitialAdministrator({
+        createHousehold(firstDb, {
           household: new Household(
             new HouseholdId("123e4567-e89b-42d3-a456-426614174004"),
             firstName.value,
