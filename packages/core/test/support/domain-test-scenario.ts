@@ -7,11 +7,13 @@ import {
   Household as HouseholdAggregate,
   HouseholdId,
   HouseholdInvitation,
+  HouseholdInvitationId,
   HouseholdMembership,
   HouseholdMembershipId,
   HouseholdName,
   type HouseholdRole,
   INVITATION_LIFETIME_MS,
+  InvitationSecretDigest,
 } from "@home-os/core/household";
 import {
   ApplicationUser as LocalApplicationUser,
@@ -109,30 +111,63 @@ export class DomainTestScenario {
 
   issuedInvitation(
     input: {
-      householdId?: Uuid;
-      issuerId?: Uuid;
+      householdId?: HouseholdId;
+      issuerId?: LocalApplicationUserId;
       issuedAt?: Date;
       expiresAt?: Date;
     } = {},
   ): HouseholdInvitation {
     const issuedAt = input.issuedAt ?? this.clock.now();
-    return new HouseholdInvitation(
-      this.uuid(),
-      input.householdId ?? this.uuid(),
-      input.issuerId ?? this.uuid(),
-      null,
+    return HouseholdInvitation.issue({
+      id: new HouseholdInvitationId(this.nextUuid()),
+      householdId: input.householdId ?? new HouseholdId(this.nextUuid()),
+      issuerId: input.issuerId ?? new LocalApplicationUserId(this.nextUuid()),
+      secretDigest: new InvitationSecretDigest("a".repeat(64)),
       issuedAt,
-      input.expiresAt ?? new Date(issuedAt.getTime() + INVITATION_LIFETIME_MS),
-      "issued",
-    );
+      expiresAt:
+        input.expiresAt ??
+        new Date(issuedAt.getTime() + INVITATION_LIFETIME_MS),
+    });
   }
 
-  claimedInvitation(claimantId = this.uuid()): HouseholdInvitation {
+  claimedInvitation(
+    claimantId = new LocalApplicationUserId(this.nextUuid()),
+  ): HouseholdInvitation {
     const issued = this.issuedInvitation();
     const claim = issued.claim(claimantId, this.clock.now());
     if (!claim.ok)
       throw new Error(`Test invitation claim failed: ${claim.error}`);
     return claim.value;
+  }
+
+  admissionRequest(
+    input: {
+      state?: "pending" | "approved" | "rejected" | "withdrawn";
+      claimantId?: LocalApplicationUserId;
+      decidedBy?: LocalApplicationUserId;
+    } = {},
+  ): HouseholdInvitation {
+    const claimantId =
+      input.claimantId ?? new LocalApplicationUserId(this.nextUuid());
+    const claim = this.issuedInvitation().claim(claimantId, this.clock.now());
+    if (!claim.ok)
+      throw new Error(`Test invitation claim failed: ${claim.error}`);
+    const state = input.state ?? "pending";
+    if (state === "pending") return claim.value;
+    if (state === "withdrawn") {
+      const withdrawn = claim.value.withdraw(claimantId, this.clock.now());
+      if (!withdrawn.ok)
+        throw new Error(`Test admission withdrawal failed: ${withdrawn.error}`);
+      return withdrawn.value;
+    }
+    const decision = claim.value.decide(
+      input.decidedBy ?? new LocalApplicationUserId(this.nextUuid()),
+      state,
+      this.clock.now(),
+    );
+    if (!decision.ok)
+      throw new Error(`Test admission decision failed: ${decision.error}`);
+    return decision.value;
   }
 
   proposedAgreement(): HouseholdAgreement {
