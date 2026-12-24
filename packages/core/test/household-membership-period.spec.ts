@@ -17,6 +17,34 @@ describe("HouseholdMembershipPeriod", () => {
     expect(ended.toJSON()).toMatchObject({ endReason: "admin-removed" });
   });
 
+  it("ends an active period once while preserving its exact identity and history", () => {
+    const scenario = new DomainTestScenario(
+      new Date("2026-01-01T00:00:00.000Z"),
+    );
+    const active = scenario.membershipPeriod();
+    const actor = scenario.applicationUser().build().id;
+    const ended = active.end({
+      endedAt: new Date("2026-01-02T00:00:00.000Z"),
+      endedByUserId: actor,
+      reason: "voluntary-exit",
+    });
+
+    expect(ended.ok).toBe(true);
+    if (!ended.ok) throw new Error("Expected membership period to end");
+    expect(ended.value.id).toBe(active.id);
+    expect(ended.value.householdId).toBe(active.householdId);
+    expect(ended.value.applicationUserId).toBe(active.applicationUserId);
+    expect(ended.value.endedByUserId).toBe(actor);
+    expect(ended.value.active).toBe(false);
+    expect(
+      ended.value.end({
+        endedAt: new Date("2026-01-03T00:00:00.000Z"),
+        endedByUserId: actor,
+        reason: "admin-removed",
+      }),
+    ).toEqual({ ok: false, error: "already-ended" });
+  });
+
   it("protects temporal values from mutable Date references", () => {
     const scenario = new DomainTestScenario();
     const created = new Date("2026-01-01T00:00:00.000Z");

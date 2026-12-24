@@ -8,6 +8,7 @@ import {
   HouseholdId,
   HouseholdInvitation,
   HouseholdMembership,
+  HouseholdMembershipId,
   HouseholdMembershipPeriod,
   HouseholdName,
   type HouseholdRole,
@@ -63,16 +64,16 @@ export class DomainTestScenario {
 
   membership(
     input: {
-      householdId?: Uuid;
-      applicationUserId?: Uuid;
+      householdId?: HouseholdId;
+      applicationUserId?: LocalApplicationUserId;
       role?: HouseholdRole;
       roleVersion?: number;
     } = {},
   ): HouseholdMembership {
     return new HouseholdMembership(
-      this.uuid(),
-      input.householdId ?? this.uuid(),
-      input.applicationUserId ?? this.uuid(),
+      new HouseholdMembershipId(this.nextUuid()),
+      input.householdId ?? new HouseholdId(this.nextUuid()),
+      input.applicationUserId ?? new LocalApplicationUserId(this.nextUuid()),
       input.role ?? "member",
       input.roleVersion ?? 1,
     );
@@ -91,7 +92,7 @@ export class DomainTestScenario {
   ): HouseholdMembershipPeriod {
     const endedAt = input.endedAt ?? null;
     return new HouseholdMembershipPeriod(
-      this.uuid(),
+      new HouseholdMembershipId(this.nextUuid()),
       input.householdId ?? new HouseholdId(this.nextUuid()),
       input.applicationUserId ?? new LocalApplicationUserId(this.nextUuid()),
       input.role ?? "member",

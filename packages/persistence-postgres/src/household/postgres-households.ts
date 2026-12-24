@@ -7,12 +7,21 @@ import {
   Household,
   HouseholdId,
   HouseholdMembership,
+  HouseholdMembershipId,
   HouseholdName,
+  isHouseholdRole,
 } from "@home-os/core/household";
-import { IdentitySubject } from "@home-os/core/identity";
+import { ApplicationUserId, IdentitySubject } from "@home-os/core/identity";
 import type { PostgresQueryExecutor } from "@home-os/database";
-import { Uuid } from "@home-os/kernel";
+import type { Uuid } from "@home-os/kernel";
 import { sql } from "drizzle-orm";
+import { PersistedStateError } from "../persistence-error";
+
+function persistedRole(value: unknown) {
+  if (!isHouseholdRole(value))
+    throw new PersistedStateError("HouseholdMembership");
+  return value;
+}
 
 /** PostgreSQL adapter for membership-scoped Household reads and rename. */
 export class PostgresHouseholdRepository
@@ -62,11 +71,12 @@ export class PostgresHouseholdRepository
       access: {
         household,
         membership: new HouseholdMembership(
-          new Uuid(row.membership_id),
+          new HouseholdMembershipId(row.membership_id),
           household.id,
-          applicationUserId,
-          row.role,
+          new ApplicationUserId(applicationUserId.toString()),
+          persistedRole(row.role),
           row.role_version,
+          true,
         ),
       },
     };
@@ -129,18 +139,19 @@ export class PostgresHouseholdRepository
       households: memberships.map((row) => {
         const name = HouseholdName.parse(row.household_name as string);
         if (!name.ok) throw new Error("Stored household name is invalid");
-        const householdId = new Uuid(row.household_id as string);
+        const householdId = new HouseholdId(row.household_id as string);
         return {
           household: new Household(
             new HouseholdId(householdId.toString()),
             name.value,
           ),
           membership: new HouseholdMembership(
-            new Uuid(row.membership_id as string),
+            new HouseholdMembershipId(row.membership_id as string),
             householdId,
-            applicationUserId,
-            row.role as "administrator" | "member",
+            new ApplicationUserId(applicationUserId.toString()),
+            persistedRole(row.role),
             row.role_version as number,
+            row.is_selected === true,
           ),
           selected: row.is_selected === true,
         };
@@ -248,6 +259,7 @@ export class PostgresHouseholdRepository
       member_role: "administrator" | "member" | null;
       member_role_version: number | null;
       member_membership_id: string | null;
+      member_is_selected: boolean | null;
       identity_subject: string | null;
       member_active: boolean | null;
     }>(sql`
@@ -287,6 +299,7 @@ export class PostgresHouseholdRepository
                membership.role,
                membership.role_version,
                membership.id as membership_id,
+               membership.is_selected as member_is_selected,
                account.identity_subject,
                account.active as member_active
           from viewer
@@ -312,6 +325,7 @@ export class PostgresHouseholdRepository
              directory_page.role as member_role,
              directory_page.role_version as member_role_version,
              directory_page.membership_id::text as member_membership_id,
+             directory_page.member_is_selected,
              directory_page.identity_subject,
              directory_page.member_active
         from viewer
@@ -329,18 +343,19 @@ export class PostgresHouseholdRepository
 
     const householdName = HouseholdName.parse(row.household_name);
     if (!householdName.ok) throw new Error("Stored household name is invalid");
-    const householdId = new Uuid(row.household_id);
+    const householdId = new HouseholdId(row.household_id);
     const access = {
       household: new Household(
         new HouseholdId(householdId.toString()),
         householdName.value,
       ),
       membership: new HouseholdMembership(
-        new Uuid(row.viewer_membership_id as string),
+        new HouseholdMembershipId(row.viewer_membership_id as string),
         householdId,
-        input.applicationUserId,
-        row.viewer_role,
+        new ApplicationUserId(input.applicationUserId.toString()),
+        persistedRole(row.viewer_role),
         row.viewer_role_version as number,
+        true,
       ),
     };
 
@@ -367,11 +382,12 @@ export class PostgresHouseholdRepository
             throw new Error("Stored application identity is invalid");
           return {
             membership: new HouseholdMembership(
-              new Uuid(member.member_membership_id as string),
+              new HouseholdMembershipId(member.member_membership_id as string),
               householdId,
-              new Uuid(member.member_user_id as string),
-              member.member_role as "administrator" | "member",
+              new ApplicationUserId(member.member_user_id as string),
+              persistedRole(member.member_role),
               member.member_role_version as number,
+              member.member_is_selected as boolean,
             ),
             identitySubject: identitySubject.value,
             active: member.member_active as boolean,

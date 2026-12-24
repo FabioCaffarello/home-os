@@ -3,6 +3,8 @@ import type { Result, UnitOfWork } from "@home-os/kernel";
 import { Uuid } from "@home-os/kernel";
 import { Household } from "../domain/household";
 import { HouseholdId } from "../domain/household-id";
+import { HouseholdMembership } from "../domain/household-membership";
+import { HouseholdMembershipId } from "../domain/household-membership-id";
 import { HouseholdName } from "../domain/household-name";
 import type { HouseholdCreationRepositories } from "./household-creation.repository";
 
@@ -14,7 +16,7 @@ export type CreateHouseholdError =
   | "account-inactive"
   | "onboarding-complete";
 
-/** Creates a household and its administrator membership in one repository operation. */
+/** Applies the account-scoped onboarding decision inside one transaction. */
 export class CreateHousehold {
   constructor(
     private readonly unitOfWork: UnitOfWork<HouseholdCreationRepositories>,
@@ -36,17 +38,67 @@ export class CreateHousehold {
     const name = HouseholdName.parse(input.name);
     if (!name.ok) return name;
 
-    const household = new Household(
-      new HouseholdId(Uuid.generate(this.createId).toString()),
-      name.value,
+    return this.unitOfWork.run<Result<Household, CreateHouseholdError>>(
+      async ({ households }) => {
+        const state = await households.lockAndLoadCreationState(
+          input.principal.userId,
+        );
+        if (!state.accountActive)
+          return {
+            kind: "rollback",
+            value: { ok: false, error: "account-inactive" },
+          };
+
+        const claim = state.onboardingClaim;
+        if (claim) {
+          if (claim.requestKey !== input.requestKey)
+            return {
+              kind: "rollback",
+              value: { ok: false, error: "onboarding-complete" },
+            };
+          if (claim.household.name.value !== name.value.value)
+            return {
+              kind: "rollback",
+              value: { ok: false, error: "idempotency-conflict" },
+            };
+          if (!claim.hasHistoricalMembership)
+            return {
+              kind: "rollback",
+              value: { ok: false, error: "onboarding-complete" },
+            };
+          return {
+            kind: "commit",
+            value: {
+              ok: true,
+              value: claim.household,
+            },
+          };
+        }
+        if (state.hasMembership)
+          return {
+            kind: "rollback",
+            value: { ok: false, error: "onboarding-complete" },
+          };
+
+        const household = new Household(
+          new HouseholdId(Uuid.generate(this.createId).toString()),
+          name.value,
+        );
+        const initialMembership = new HouseholdMembership(
+          new HouseholdMembershipId(Uuid.generate(this.createId).toString()),
+          household.id,
+          input.principal.userId,
+          "administrator",
+          1,
+          true,
+        );
+        await households.insertAcceptedCreation({
+          household,
+          initialMembership,
+          requestKey: input.requestKey,
+        });
+        return { kind: "commit", value: { ok: true, value: household } };
+      },
     );
-    return this.unitOfWork.run(async ({ households }) => ({
-      kind: "commit",
-      value: await households.createWithInitialAdministrator({
-        household,
-        applicationUserId: input.principal.userId,
-        requestKey: input.requestKey,
-      }),
-    }));
   }
 }

@@ -21,6 +21,7 @@ export type {
 export type {
   HouseholdCreationRepositories,
   HouseholdCreationRepository,
+  HouseholdCreationState,
 } from "./application/household-creation.repository";
 export type {
   AdmissionRequestStatus,
@@ -76,7 +77,11 @@ export {
   INVITATION_LIFETIME_MS,
 } from "./domain/household-invitation";
 export type { HouseholdRole } from "./domain/household-membership";
-export { HouseholdMembership } from "./domain/household-membership";
+export {
+  HouseholdMembership,
+  isHouseholdRole,
+} from "./domain/household-membership";
+export { HouseholdMembershipId } from "./domain/household-membership-id";
 export type { HouseholdMembershipEndReason } from "./domain/household-membership-period";
 export { HouseholdMembershipPeriod } from "./domain/household-membership-period";
 export type { InvalidHouseholdName } from "./domain/household-name";

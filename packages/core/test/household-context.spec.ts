@@ -3,17 +3,18 @@ import {
   type HouseholdContextRepository,
   HouseholdId,
   HouseholdMembership,
+  HouseholdMembershipId,
   HouseholdName,
   ListMyHouseholds,
   SelectMyHousehold,
 } from "@home-os/core/household";
 import { ApplicationUserId } from "@home-os/core/identity";
-import { Uuid } from "@home-os/kernel";
+import type { Uuid } from "@home-os/kernel";
 import { describe, expect, it } from "vitest";
 
 const userId = new ApplicationUserId("123e4567-e89b-42d3-a456-426614174000");
-const firstId = new Uuid("123e4567-e89b-42d3-a456-426614174001");
-const secondId = new Uuid("123e4567-e89b-42d3-a456-426614174002");
+const firstId = new HouseholdId("123e4567-e89b-42d3-a456-426614174001");
+const secondId = new HouseholdId("123e4567-e89b-42d3-a456-426614174002");
 
 describe("Household context use cases", () => {
   it("lists only the local memberships and marks the persisted selection", async () => {
@@ -30,9 +31,11 @@ describe("Household context use cases", () => {
                 name.value,
               ),
               membership: new HouseholdMembership(
-                new Uuid("123e4567-e89b-42d3-a456-426614174003"),
+                new HouseholdMembershipId(
+                  "123e4567-e89b-42d3-a456-426614174003",
+                ),
                 firstId,
-                applicationUserId,
+                new ApplicationUserId(applicationUserId.toString()),
                 "administrator",
               ),
               selected: true,
@@ -43,9 +46,11 @@ describe("Household context use cases", () => {
                 name.value,
               ),
               membership: new HouseholdMembership(
-                new Uuid("123e4567-e89b-42d3-a456-426614174004"),
+                new HouseholdMembershipId(
+                  "123e4567-e89b-42d3-a456-426614174004",
+                ),
                 secondId,
-                applicationUserId,
+                new ApplicationUserId(applicationUserId.toString()),
                 "member",
               ),
               selected: false,
