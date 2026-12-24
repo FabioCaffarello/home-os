@@ -2,16 +2,14 @@ import type {
   HouseholdMembershipAdministrationRepository,
   HouseholdRole,
 } from "@home-os/core/household";
-import type { openDatabase } from "@home-os/database";
+import type { PostgresQueryExecutor } from "@home-os/database";
 import type { Uuid } from "@home-os/kernel";
 import { sql } from "drizzle-orm";
-
-type Database = ReturnType<typeof openDatabase>["db"];
 
 export class PostgresHouseholdMembershipAdministrationRepository
   implements HouseholdMembershipAdministrationRepository
 {
-  constructor(private readonly database: Database) {}
+  constructor(private readonly database: PostgresQueryExecutor) {}
 
   async changeRole(input: {
     actorUserId: Uuid;

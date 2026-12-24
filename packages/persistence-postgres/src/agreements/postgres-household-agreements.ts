@@ -12,14 +12,9 @@ import {
   AgreementTerms as Terms,
   AgreementVersion as Version,
 } from "@home-os/core/agreements";
+import type { PostgresQueryExecutor } from "@home-os/database";
 import { Uuid } from "@home-os/kernel";
 import { sql } from "drizzle-orm";
-
-type Database = Parameters<
-  HouseholdAgreementRepository["propose"]
->[0] extends never
-  ? never
-  : import("drizzle-orm/node-postgres").NodePgDatabase;
 
 type ParticipantRow = {
   membershipId: string;
@@ -111,7 +106,7 @@ function mapError(value: string): AgreementError | null {
 export class PostgresHouseholdAgreementRepository
   implements HouseholdAgreementRepository
 {
-  constructor(private readonly database: Database) {}
+  constructor(private readonly database: PostgresQueryExecutor) {}
 
   async propose(input: Parameters<HouseholdAgreementRepository["propose"]>[0]) {
     const participants = input.participants.map((participant) => ({

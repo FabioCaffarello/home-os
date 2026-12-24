@@ -8,9 +8,9 @@ import {
 } from "@home-os/core/agreements";
 import { ListMyHouseholdMembers } from "@home-os/core/household";
 import { Uuid } from "@home-os/kernel";
+import { PostgresHouseholdAgreementRepository } from "@home-os/persistence-postgres/agreements";
+import { PostgresHouseholdRepository } from "@home-os/persistence-postgres/household";
 import { withHouseholdOperationPrincipal } from "../household/access";
-import { PostgresHouseholdRepository } from "../household/postgres-households";
-import { PostgresHouseholdAgreementRepository } from "./postgres-household-agreements";
 
 export type AgreementPageData =
   | {

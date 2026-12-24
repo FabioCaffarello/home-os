@@ -1,10 +1,10 @@
 import type { AuthenticatedPrincipal } from "@home-os/core/identity";
-import type { Result } from "@home-os/kernel";
+import type { Result, UnitOfWork } from "@home-os/kernel";
 import { Uuid } from "@home-os/kernel";
 import { Household } from "../domain/household";
 import { HouseholdId } from "../domain/household-id";
 import { HouseholdName } from "../domain/household-name";
-import type { HouseholdRepository } from "./household.repository";
+import type { HouseholdCreationRepositories } from "./household-creation.repository";
 
 export type CreateHouseholdError =
   | "empty"
@@ -17,7 +17,7 @@ export type CreateHouseholdError =
 /** Creates a household and its administrator membership in one repository operation. */
 export class CreateHousehold {
   constructor(
-    private readonly households: HouseholdRepository,
+    private readonly unitOfWork: UnitOfWork<HouseholdCreationRepositories>,
     private readonly createId: () => string,
   ) {}
 
@@ -40,12 +40,13 @@ export class CreateHousehold {
       new HouseholdId(Uuid.generate(this.createId).toString()),
       name.value,
     );
-    const created = await this.households.createWithInitialAdministrator({
-      household,
-      applicationUserId: input.principal.userId,
-      requestKey: input.requestKey,
-    });
-    if (!created.ok) return created;
-    return { ok: true, value: created.value };
+    return this.unitOfWork.run(async ({ households }) => ({
+      kind: "commit",
+      value: await households.createWithInitialAdministrator({
+        household,
+        applicationUserId: input.principal.userId,
+        requestKey: input.requestKey,
+      }),
+    }));
   }
 }

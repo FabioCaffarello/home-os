@@ -1,0 +1,19 @@
+{
+  "name": "@home-os/persistence-postgres",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./identity": "./src/identity/index.ts",
+    "./household": "./src/household/index.ts",
+    "./agreements": "./src/agreements/index.ts",
+    "./unit-of-work": "./src/unit-of-work.ts",
+    "./errors": "./src/persistence-error.ts"
+  },
+  "dependencies": {
+    "@home-os/core": "workspace:*",
+    "@home-os/database": "workspace:*",
+    "@home-os/kernel": "workspace:*",
+    "drizzle-orm": "0.45.4"
+  }
+}

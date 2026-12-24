@@ -3,7 +3,7 @@ import "server-only";
 
 import { CreateHousehold } from "@home-os/core/household";
 import type { openDatabase } from "@home-os/database";
-import { PostgresHouseholdRepository } from "./postgres-households";
+import { createHouseholdUnitOfWork } from "@home-os/persistence-postgres/household";
 
 type Database = ReturnType<typeof openDatabase>["db"];
 
@@ -14,7 +14,7 @@ export function createHouseholdForPrincipal(
   name: string,
   requestKey: string,
 ) {
-  return new CreateHousehold(new PostgresHouseholdRepository(database), () =>
+  return new CreateHousehold(createHouseholdUnitOfWork(database), () =>
     crypto.randomUUID(),
   ).execute({ principal, name, requestKey });
 }

@@ -346,7 +346,9 @@ function validateFrontendWorkspaceBoundary(sourceRoot, sourceFile, specifier) {
   const source = frontendModule(sourceRoot, sourceFile);
   if (
     source?.kind === "feature" &&
-    /^@home-os\/(?:core|kernel|database|object-storage)(?:\/|$)/.test(specifier)
+    /^@home-os\/(?:core|kernel|database|object-storage|persistence-postgres)(?:\/|$)/.test(
+      specifier,
+    )
   )
     return [
       "feature modules must use authorized server composition instead of importing domain or infrastructure packages directly",
@@ -695,7 +697,7 @@ function validateFrontendTypeBoundary(
     ? frontendModule(sourceRoot, targetFile)
     : undefined;
   const privateWorkspace =
-    /^@home-os\/(?:core|kernel|database|object-storage)(?:\/|$)/.test(
+    /^@home-os\/(?:core|kernel|database|object-storage|persistence-postgres)(?:\/|$)/.test(
       specifier,
     );
   const privateServerPackage =
@@ -820,6 +822,20 @@ export function validateImport(specifier, sourceFile, owner, workspaces) {
         !["@home-os/core", "@home-os/kernel"].includes(target.name)
       )
         errors.push(`${specifier}: core cannot depend on runtime adapters`);
+      if (
+        owner.name === "@home-os/database" &&
+        ["@home-os/core", "@home-os/persistence-postgres"].includes(target.name)
+      )
+        errors.push(
+          `${specifier}: database cannot depend on business adapters`,
+        );
+      if (
+        owner.name === "@home-os/persistence-postgres" &&
+        target.name.startsWith("@home-os/web")
+      )
+        errors.push(
+          `${specifier}: persistence adapters cannot depend on web composition`,
+        );
       const declared = [
         "dependencies",
         "optionalDependencies",

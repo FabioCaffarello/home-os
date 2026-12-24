@@ -7,11 +7,11 @@ import {
   ListMyHouseholdMembers,
 } from "@home-os/core/household";
 import { openDatabase } from "@home-os/database";
+import { PostgresHouseholdRepository } from "@home-os/persistence-postgres/household";
+import { PostgresApplicationUserRepository } from "@home-os/persistence-postgres/identity";
 import { getCloudflareContext } from "@opennextjs/cloudflare";
 import { activeSessionSubject } from "../identity/authorize-session";
-import { PostgresApplicationUserRepository } from "../identity/postgres-users";
 import { withAuthorizedPrincipal } from "../identity/with-authorized-principal";
-import { PostgresHouseholdRepository } from "./postgres-households";
 import {
   enrichHouseholdDirectory,
   type HouseholdDirectoryView,

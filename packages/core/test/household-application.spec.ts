@@ -2,6 +2,8 @@ import {
   CreateHousehold,
   GetMyHousehold,
   Household,
+  type HouseholdCreationRepositories,
+  type HouseholdCreationRepository,
   HouseholdId,
   HouseholdMembership,
   HouseholdName,
@@ -10,22 +12,27 @@ import {
   RenameHousehold,
 } from "@home-os/core/household";
 import { ApplicationUserId } from "@home-os/core/identity";
-import { Uuid } from "@home-os/kernel";
+import { type UnitOfWork, Uuid } from "@home-os/kernel";
 import { describe, expect, it } from "vitest";
 
 const userId = new ApplicationUserId("123e4567-e89b-42d3-a456-426614174000");
 const householdId = "123e4567-e89b-42d3-a456-426614174001";
+
+function immediateUnitOfWork(
+  repositories: HouseholdCreationRepositories,
+): UnitOfWork<HouseholdCreationRepositories> {
+  return {
+    async run(operation) {
+      return (await operation(repositories)).value;
+    },
+  };
+}
 
 describe("Household application use cases", () => {
   it("creates through an atomic repository operation and resolves membership", async () => {
     let saved: Household | undefined;
     let savedUser: Uuid | undefined;
     const repository: HouseholdRepository = {
-      async createWithInitialAdministrator(input) {
-        saved = input.household;
-        savedUser = input.applicationUserId;
-        return { ok: true, value: input.household };
-      },
       async resolveSelectionForMemberId(id) {
         return savedUser && id.equals(savedUser) && saved
           ? {
@@ -49,7 +56,17 @@ describe("Household application use cases", () => {
         return { status: "onboarding" };
       },
     };
-    const create = new CreateHousehold(repository, () => householdId);
+    const creationRepository: HouseholdCreationRepository = {
+      async createWithInitialAdministrator(input) {
+        saved = input.household;
+        savedUser = input.applicationUserId;
+        return { ok: true, value: input.household };
+      },
+    };
+    const create = new CreateHousehold(
+      immediateUnitOfWork({ households: creationRepository }),
+      () => householdId,
+    );
     const result = await create.execute({
       principal: { userId },
       name: " Casa   Azul ",
@@ -74,22 +91,16 @@ describe("Household application use cases", () => {
 
   it("rejects invalid input before persistence", async () => {
     let writes = 0;
-    const repository: HouseholdRepository = {
+    const repository: HouseholdCreationRepository = {
       async createWithInitialAdministrator(input) {
         writes += 1;
         return { ok: true, value: input.household };
       },
-      async resolveSelectionForMemberId() {
-        return { status: "onboarding" };
-      },
-      async renameSelectedForAdministrator() {
-        return { ok: false, error: "not-authorized" };
-      },
-      async listMyHouseholdMembers() {
-        return { status: "onboarding" };
-      },
     };
-    const create = new CreateHousehold(repository, () => householdId);
+    const create = new CreateHousehold(
+      immediateUnitOfWork({ households: repository }),
+      () => householdId,
+    );
 
     await expect(
       create.execute({
@@ -114,9 +125,6 @@ describe("Household application use cases", () => {
       expectedName?: string;
     } = {};
     const repository: HouseholdRepository = {
-      async createWithInitialAdministrator(input) {
-        return { ok: true, value: input.household };
-      },
       async resolveSelectionForMemberId() {
         return { status: "onboarding" };
       },
@@ -163,9 +171,6 @@ describe("Household application use cases", () => {
   it("rejects an invalid new or expected name before persistence", async () => {
     let writes = 0;
     const repository: HouseholdRepository = {
-      async createWithInitialAdministrator(input) {
-        return { ok: true, value: input.household };
-      },
       async resolveSelectionForMemberId() {
         return { status: "onboarding" };
       },
@@ -206,9 +211,6 @@ describe("Household application use cases", () => {
     "conflict",
   ] as const)("preserves repository rename outcome %s", async (error) => {
     const repository: HouseholdRepository = {
-      async createWithInitialAdministrator(input) {
-        return { ok: true, value: input.household };
-      },
       async resolveSelectionForMemberId() {
         return { status: "onboarding" };
       },
@@ -233,9 +235,6 @@ describe("Household application use cases", () => {
   it("lists the caller's own selected household page without accepting a target id", async () => {
     const call: { applicationUserId?: Uuid; page?: number } = {};
     const repository: HouseholdRepository = {
-      async createWithInitialAdministrator(input) {
-        return { ok: true, value: input.household };
-      },
       async resolveSelectionForMemberId() {
         return { status: "onboarding" };
       },
@@ -261,9 +260,6 @@ describe("Household application use cases", () => {
     async (page) => {
       let reads = 0;
       const repository: HouseholdRepository = {
-        async createWithInitialAdministrator(input) {
-          return { ok: true, value: input.household };
-        },
         async resolveSelectionForMemberId() {
           return { status: "onboarding" };
         },

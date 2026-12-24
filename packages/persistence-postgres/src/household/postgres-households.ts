@@ -10,118 +10,15 @@ import {
   HouseholdName,
 } from "@home-os/core/household";
 import { IdentitySubject } from "@home-os/core/identity";
-import type { openDatabase } from "@home-os/database";
+import type { PostgresQueryExecutor } from "@home-os/database";
 import { Uuid } from "@home-os/kernel";
 import { sql } from "drizzle-orm";
 
-type Database = ReturnType<typeof openDatabase>["db"];
-
-class OnboardingAlreadyStarted extends Error {}
-class CreationRequestConflict extends Error {}
-class AccountInactive extends Error {}
-
-/** PostgreSQL adapter for membership-scoped Household reads and creation. */
+/** PostgreSQL adapter for membership-scoped Household reads and rename. */
 export class PostgresHouseholdRepository
   implements HouseholdRepository, HouseholdContextRepository
 {
-  constructor(private readonly database: Database) {}
-
-  async createWithInitialAdministrator(input: {
-    household: Household;
-    applicationUserId: Uuid;
-    requestKey: string;
-  }) {
-    try {
-      const household = await this.database.transaction(async (transaction) => {
-        await transaction.execute(sql`
-          select pg_advisory_xact_lock(
-            hashtextextended(${input.applicationUserId.toString()}, 4815162342)
-          )
-        `);
-        const activeAccount = await transaction.execute<{
-          active: boolean;
-        }>(sql`
-          select lock_active_application_user(
-            ${input.applicationUserId.toString()}::uuid
-          ) as active
-        `);
-        if (!activeAccount.rows[0]?.active) throw new AccountInactive();
-
-        const onboarding = await transaction.execute<{
-          household_id: string;
-          household_name: string;
-          request_key: string;
-        }>(sql`
-          select household_id::text as household_id, household_name, request_key
-          from household_onboarding
-          where application_user_id = ${input.applicationUserId.toString()}::uuid
-        `);
-        const claim = onboarding.rows[0];
-        if (claim) {
-          if (claim.request_key !== input.requestKey)
-            throw new OnboardingAlreadyStarted();
-          if (claim.household_name !== input.household.name.value)
-            throw new CreationRequestConflict();
-          const membership = await transaction.execute(sql`
-            select 1 from household_membership
-            where household_id = ${claim.household_id}::uuid
-              and application_user_id = ${input.applicationUserId.toString()}::uuid
-          `);
-          if (!membership.rows[0]) throw new OnboardingAlreadyStarted();
-          const name = HouseholdName.parse(claim.household_name);
-          if (!name.ok) throw new Error("Stored household name is invalid");
-          return new Household(new HouseholdId(claim.household_id), name.value);
-        }
-
-        const existing = await transaction.execute<{
-          household_id: string;
-        }>(sql`
-          select household_id::text as household_id
-          from household_membership m
-          where m.application_user_id = ${input.applicationUserId.toString()}::uuid
-          limit 1
-        `);
-        if (existing.rows[0]) throw new OnboardingAlreadyStarted();
-
-        await transaction.execute(sql`
-          insert into household (id, name)
-          values (${input.household.id.toString()}::uuid, ${input.household.name.value})
-        `);
-        await transaction.execute(sql`
-          insert into household_membership (
-            household_id, application_user_id, role, creation_request_key,
-            is_selected
-          ) values (
-            ${input.household.id.toString()}::uuid,
-            ${input.applicationUserId.toString()}::uuid,
-            'administrator',
-            ${input.requestKey},
-            true
-          )
-        `);
-        await transaction.execute(sql`
-          insert into household_onboarding (
-            application_user_id, household_id, request_key, household_name
-          ) values (
-            ${input.applicationUserId.toString()}::uuid,
-            ${input.household.id.toString()}::uuid,
-            ${input.requestKey},
-            ${input.household.name.value}
-          )
-        `);
-        return input.household;
-      });
-      return { ok: true as const, value: household };
-    } catch (error) {
-      if (error instanceof OnboardingAlreadyStarted)
-        return { ok: false as const, error: "onboarding-complete" as const };
-      if (error instanceof CreationRequestConflict)
-        return { ok: false as const, error: "idempotency-conflict" as const };
-      if (error instanceof AccountInactive)
-        return { ok: false as const, error: "account-inactive" as const };
-      throw error;
-    }
-  }
+  constructor(private readonly database: PostgresQueryExecutor) {}
 
   async resolveSelectionForMemberId(applicationUserId: Uuid) {
     const result = await this.database.execute<{

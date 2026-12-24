@@ -3,9 +3,6 @@ import { drizzle } from "drizzle-orm/node-postgres";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import pg from "pg";
 import { expect, it } from "vitest";
-import { PostgresHouseholdInvitationRepository } from "../apps/web/src/server/household/postgres-household-invitations";
-import { PostgresHouseholdMembershipAdministrationRepository } from "../apps/web/src/server/household/postgres-household-memberships";
-import { PostgresHouseholdRepository } from "../apps/web/src/server/household/postgres-households";
 import {
   ClaimHouseholdInvitation,
   DecideAdmissionRequest,
@@ -23,6 +20,11 @@ import {
 import { ApplicationUserId } from "../packages/core/src/identity";
 import { openDatabase } from "../packages/database/src/index";
 import { Uuid } from "../packages/kernel/src/index";
+import {
+  PostgresHouseholdInvitationRepository,
+  PostgresHouseholdMembershipAdministrationRepository,
+  PostgresHouseholdRepository,
+} from "../packages/persistence-postgres/src/household";
 
 const adminUrl = process.env.HOME_OS_TEST_DATABASE_URL;
 if (

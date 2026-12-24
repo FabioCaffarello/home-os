@@ -1,10 +1,9 @@
 import type { HouseholdInvitationRepository } from "@home-os/core/household";
 import { HouseholdInvitation } from "@home-os/core/household";
-import type { openDatabase } from "@home-os/database";
+import type { PostgresQueryExecutor } from "@home-os/database";
 import { Uuid } from "@home-os/kernel";
 import { sql } from "drizzle-orm";
 
-type Database = ReturnType<typeof openDatabase>["db"];
 type Row = {
   invitation_id: string;
   household_id?: string | null;
@@ -92,7 +91,7 @@ function mapAdmissionError(
 export class PostgresHouseholdInvitationRepository
   implements HouseholdInvitationRepository
 {
-  constructor(private readonly database: Database) {}
+  constructor(private readonly database: PostgresQueryExecutor) {}
 
   async issueForSelectedHousehold(input: {
     applicationUserId: Uuid;

@@ -1,9 +1,9 @@
 import { auth } from "@clerk/nextjs/server";
 import { openDatabase } from "@home-os/database";
+import { PostgresApplicationUserRepository } from "@home-os/persistence-postgres/identity";
 import { getCloudflareContext } from "@opennextjs/cloudflare";
 import type { SessionResult } from "./authorize-session";
 import { activeSessionSubject, authorizeSession } from "./authorize-session";
-import { PostgresApplicationUserRepository } from "./postgres-users";
 import { sessionResultResponse } from "./session-response";
 
 type ClerkSession = Pick<

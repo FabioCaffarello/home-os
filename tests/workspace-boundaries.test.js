@@ -1117,6 +1117,64 @@ it("allows only public acyclic context dependencies and rejects private cross-co
   );
 });
 
+it("keeps PostgreSQL adapters outside domain and generic database packages", () => {
+  const core = {
+    name: "@home-os/core",
+    source: "/repo/packages/core/src",
+    directory: "/repo/packages/core",
+    manifest: { exports: { "./identity": "./src/identity/index.ts" } },
+  };
+  const database = {
+    name: "@home-os/database",
+    source: "/repo/packages/database/src",
+    directory: "/repo/packages/database",
+    manifest: { exports: { ".": "./src/index.ts" } },
+  };
+  const persistence = {
+    name: "@home-os/persistence-postgres",
+    source: "/repo/packages/persistence-postgres/src",
+    directory: "/repo/packages/persistence-postgres",
+    manifest: {
+      exports: { "./identity": "./src/identity/index.ts" },
+      dependencies: { "@home-os/core": "workspace:*" },
+    },
+  };
+  const workspaces = new Map([
+    [core.name, core],
+    [database.name, database],
+    [persistence.name, persistence],
+  ]);
+
+  expect(
+    validateImport(
+      "@home-os/core/identity",
+      "/repo/packages/persistence-postgres/src/identity/adapter.ts",
+      persistence,
+      workspaces,
+    ),
+  ).toEqual([]);
+  expect(
+    validateImport(
+      "@home-os/persistence-postgres/identity",
+      "/repo/packages/core/src/identity/application/use-case.ts",
+      core,
+      workspaces,
+    ),
+  ).toContain(
+    "@home-os/persistence-postgres/identity: core cannot depend on runtime adapters",
+  );
+  expect(
+    validateImport(
+      "@home-os/persistence-postgres/identity",
+      "/repo/packages/database/src/index.ts",
+      database,
+      workspaces,
+    ),
+  ).toContain(
+    "@home-os/persistence-postgres/identity: database cannot depend on business adapters",
+  );
+});
+
 it("rejects private context subpaths and production imports of test fixtures", () => {
   const root = mkdtempSync(join(tmpdir(), "home-os-core-test-boundary-"));
   const core = {

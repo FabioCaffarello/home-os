@@ -6,8 +6,8 @@ import {
   RemoveHouseholdMember,
 } from "@home-os/core/household";
 import { InvalidUuidError, Uuid } from "@home-os/kernel";
+import { PostgresHouseholdMembershipAdministrationRepository } from "@home-os/persistence-postgres/household";
 import { withHouseholdOperationPrincipal } from "./access";
-import { PostgresHouseholdMembershipAdministrationRepository } from "./postgres-household-memberships";
 
 export async function changeHouseholdMemberRole(input: {
   householdId: string;

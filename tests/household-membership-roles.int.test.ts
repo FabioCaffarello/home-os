@@ -3,9 +3,9 @@ import { drizzle } from "drizzle-orm/node-postgres";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import pg from "pg";
 import { expect, it } from "vitest";
-import { PostgresHouseholdMembershipAdministrationRepository } from "../apps/web/src/server/household/postgres-household-memberships";
 import { openDatabase } from "../packages/database/src/index";
 import { Uuid } from "../packages/kernel/src/index";
+import { PostgresHouseholdMembershipAdministrationRepository } from "../packages/persistence-postgres/src/household";
 
 const adminUrl = process.env.HOME_OS_TEST_DATABASE_URL;
 if (

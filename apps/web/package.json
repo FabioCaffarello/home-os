@@ -14,6 +14,7 @@
     "@home-os/core": "workspace:*",
     "@home-os/database": "workspace:*",
     "@home-os/kernel": "workspace:*",
+    "@home-os/persistence-postgres": "workspace:*",
     "@opennextjs/cloudflare": "1.21.1",
     "@radix-ui/react-slot": "^1.5.3",
     "class-variance-authority": "0.7.1",

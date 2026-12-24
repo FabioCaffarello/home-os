@@ -8,7 +8,7 @@ import {
 } from "@home-os/core/household";
 import type { openDatabase } from "@home-os/database";
 import { InvalidUuidError, Uuid } from "@home-os/kernel";
-import { PostgresHouseholdRepository } from "./postgres-households";
+import { PostgresHouseholdRepository } from "@home-os/persistence-postgres/household";
 
 type Database = ReturnType<typeof openDatabase>["db"];
 type RenameHouseholdExecutionResult =
