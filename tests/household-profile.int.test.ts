@@ -9,8 +9,8 @@ import { ApplicationUserId } from "../packages/core/src/identity";
 import { openDatabase } from "../packages/database/src/index";
 import { Uuid } from "../packages/kernel/src/index";
 import {
+  createHouseholdCommandUnitOfWork,
   createHouseholdUnitOfWork,
-  PostgresHouseholdRepository,
 } from "../packages/persistence-postgres/src/household";
 
 const url = process.env.HOME_OS_TEST_DATABASE_URL;
@@ -43,10 +43,10 @@ describe("Household profile persistence", () => {
 
     await admin.connect();
     const first = new RenameHousehold(
-      new PostgresHouseholdRepository(firstDatabase.db),
+      createHouseholdCommandUnitOfWork(firstDatabase.db),
     );
     const second = new RenameHousehold(
-      new PostgresHouseholdRepository(secondDatabase.db),
+      createHouseholdCommandUnitOfWork(secondDatabase.db),
     );
     const rename = (
       useCase: RenameHousehold,

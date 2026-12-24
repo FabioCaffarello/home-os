@@ -5,6 +5,7 @@ import { HouseholdMembershipId } from "./household-membership-id";
 
 export type HouseholdRole = "administrator" | "member";
 export type HouseholdMembershipEndReason = "admin-removed" | "voluntary-exit";
+const MAX_PERSISTED_ROLE_VERSION = 2_147_483_647;
 
 export function isHouseholdRole(value: unknown): value is HouseholdRole {
   return value === "administrator" || value === "member";
@@ -36,7 +37,11 @@ export class HouseholdMembership extends Entity<HouseholdMembershipId> {
       throw new TypeError("Household membership identity is inconsistent");
     if (!isHouseholdRole(role))
       throw new RangeError("Household membership role is invalid");
-    if (!Number.isSafeInteger(roleVersion) || roleVersion < 1)
+    if (
+      !Number.isInteger(roleVersion) ||
+      roleVersion < 1 ||
+      roleVersion > MAX_PERSISTED_ROLE_VERSION
+    )
       throw new RangeError(
         "Household membership role version must be positive",
       );
@@ -130,7 +135,7 @@ export class HouseholdMembership extends Entity<HouseholdMembershipId> {
     if (!this.active) return { ok: false, error: "ended" };
     if (role === this.role)
       return { ok: true, value: { membership: this, changed: false } };
-    if (this.roleVersion === Number.MAX_SAFE_INTEGER)
+    if (this.roleVersion === MAX_PERSISTED_ROLE_VERSION)
       throw new RangeError("Household membership role version is exhausted");
     return {
       ok: true,

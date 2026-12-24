@@ -9,8 +9,8 @@ import {
   SelectMyHousehold,
 } from "@home-os/core/household";
 import { ApplicationUserId } from "@home-os/core/identity";
-import type { Uuid } from "@home-os/kernel";
 import { describe, expect, it } from "vitest";
+import { InMemoryHouseholdCommandStore } from "./support/household/in-memory-household-command-store";
 
 const userId = new ApplicationUserId("123e4567-e89b-42d3-a456-426614174000");
 const firstId = new HouseholdId("123e4567-e89b-42d3-a456-426614174001");
@@ -58,9 +58,6 @@ describe("Household context use cases", () => {
           ],
         };
       },
-      async selectMyHousehold() {
-        return { ok: false, error: "not-member" };
-      },
     };
     await expect(
       new ListMyHouseholds(repository).execute({ userId }),
@@ -74,46 +71,25 @@ describe("Household context use cases", () => {
   });
 
   it("passes only the explicit household target to the selection operation", async () => {
-    let target: Uuid | undefined;
-    const repository: HouseholdContextRepository = {
-      async listMyHouseholds() {
-        const name = HouseholdName.parse("Casa Azul");
-        if (!name.ok) throw new Error("Expected valid household name");
-        return {
-          status: "available",
-          households: [
-            {
-              household: new Household(secondId, name.value),
-              membership: new HouseholdMembership(
-                new HouseholdMembershipId(
-                  "123e4567-e89b-42d3-a456-426614174005",
-                ),
-                secondId,
-                userId,
-                "member",
-                1,
-                false,
-              ),
-              selected: false,
-            },
-          ],
-        };
-      },
-      async selectMyHousehold(input) {
-        expect(input.applicationUserId).toBe(userId);
-        target = input.householdId;
-        return {
-          ok: true,
-          value: { householdId: input.householdId, changed: false },
-        };
-      },
-    };
+    const name = HouseholdName.parse("Casa Azul");
+    if (!name.ok) throw new Error("Expected valid household name");
+    const store = new InMemoryHouseholdCommandStore();
+    store.seedHousehold(new Household(secondId, name.value));
+    const membership = new HouseholdMembership(
+      new HouseholdMembershipId("123e4567-e89b-42d3-a456-426614174005"),
+      secondId,
+      userId,
+      "member",
+      1,
+      false,
+    );
+    store.seedMembership(membership);
     await expect(
-      new SelectMyHousehold(repository).execute({ userId }, secondId),
+      new SelectMyHousehold(store).execute({ userId }, secondId),
     ).resolves.toEqual({
       ok: true,
-      value: { householdId: secondId, changed: false },
+      value: { householdId: secondId, changed: true },
     });
-    expect(target?.toString()).toBe(secondId.toString());
+    expect(store.getMembership(membership.id)?.selected).toBe(true);
   });
 });

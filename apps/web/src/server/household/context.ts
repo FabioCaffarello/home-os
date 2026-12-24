@@ -2,7 +2,10 @@ import "server-only";
 
 import { ListMyHouseholds, SelectMyHousehold } from "@home-os/core/household";
 import { InvalidUuidError, Uuid } from "@home-os/kernel";
-import { PostgresHouseholdRepository } from "@home-os/persistence-postgres/household";
+import {
+  createHouseholdCommandUnitOfWork,
+  PostgresHouseholdRepository,
+} from "@home-os/persistence-postgres/household";
 import { withHouseholdOperationPrincipal } from "./access";
 
 export async function loadMyHouseholds() {
@@ -26,7 +29,7 @@ export async function selectMyHousehold(householdId: string) {
     throw error;
   }
   return withHouseholdOperationPrincipal((principal, database) =>
-    new SelectMyHousehold(new PostgresHouseholdRepository(database)).execute(
+    new SelectMyHousehold(createHouseholdCommandUnitOfWork(database)).execute(
       principal,
       target,
     ),

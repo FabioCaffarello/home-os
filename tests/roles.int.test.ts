@@ -535,7 +535,16 @@ it("provisions isolated least-privilege roles used by the migration runner", asy
                 has_table_privilege($1, 'public.application_user', 'SELECT') as runtime_user_read,
                 has_table_privilege($1, 'public.application_user', 'INSERT') as runtime_user_write,
                 has_function_privilege($1, 'public.lock_active_application_user(uuid)', 'EXECUTE') as runtime_account_lock,
+                not has_function_privilege($1, 'public.lock_household_command_state(uuid,uuid,uuid,text)', 'EXECUTE') as runtime_old_household_lock_denied,
                 has_function_privilege($1, 'public.rename_selected_household(uuid,uuid,text,text)', 'EXECUTE') as runtime_household_rename,
+                (select count(capability.oid)=5 and bool_and(has_function_privilege($1, capability.oid, 'EXECUTE'))
+                   from unnest(array[
+                     to_regprocedure('public.lock_household_command_state(uuid,uuid,uuid,uuid,text)'),
+                     to_regprocedure('public.persist_household_name_from_core(uuid,uuid,text,text)'),
+                     to_regprocedure('public.persist_household_selection_from_core(uuid,uuid,uuid)'),
+                     to_regprocedure('public.persist_household_membership_role_from_core(uuid,uuid,uuid,uuid,integer,integer,text)'),
+                     to_regprocedure('public.persist_household_membership_end_from_core(uuid,uuid,uuid,uuid,integer,integer,text,timestamptz)')
+                   ]) as capability(oid)) as runtime_household_command_functions,
                 has_function_privilege($1, 'public.enforce_household_membership_period_nonoverlap()', 'EXECUTE') as runtime_period_guard_execute,
                 (select bool_and(has_function_privilege($1, p.oid, 'EXECUTE'))
                    from pg_proc p where p.proname = any(array[
@@ -558,6 +567,9 @@ it("provisions isolated least-privilege roles used by the migration runner", asy
                      'leave_household_membership', 'propose_household_agreement',
                      'decide_household_agreement', 'withdraw_household_agreement_proposal',
                      'list_my_household_agreements'
+                     ,'lock_household_command_state', 'persist_household_name_from_core',
+                     'persist_household_selection_from_core', 'persist_household_membership_role_from_core',
+                     'persist_household_membership_end_from_core'
                    ])) as hardened_admission_functions,
                 (select bool_or(acl.grantee = 0 and acl.privilege_type = 'EXECUTE')
                    from pg_proc p
@@ -571,6 +583,9 @@ it("provisions isolated least-privilege roles used by the migration runner", asy
                     'leave_household_membership', 'propose_household_agreement',
                     'decide_household_agreement', 'withdraw_household_agreement_proposal',
                     'list_my_household_agreements'
+                    ,'lock_household_command_state', 'persist_household_name_from_core',
+                    'persist_household_selection_from_core', 'persist_household_membership_role_from_core',
+                    'persist_household_membership_end_from_core'
                   ])) as public_admission_execute,
                 has_table_privilege($1, 'public.household_invitation', 'SELECT') as runtime_invitation_read,
                 has_table_privilege($1, 'public.household_invitation', 'INSERT') as runtime_invitation_insert,
@@ -623,7 +638,9 @@ it("provisions isolated least-privilege roles used by the migration runner", asy
         runtime_user_read: true,
         runtime_user_write: false,
         runtime_account_lock: true,
+        runtime_old_household_lock_denied: true,
         runtime_household_rename: true,
+        runtime_household_command_functions: true,
         runtime_period_guard_execute: false,
         runtime_admission_functions: true,
         hardened_admission_functions: true,

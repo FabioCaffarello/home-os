@@ -8,7 +8,7 @@ import {
 } from "@home-os/core/household";
 import type { openDatabase } from "@home-os/database";
 import { InvalidUuidError, Uuid } from "@home-os/kernel";
-import { PostgresHouseholdRepository } from "@home-os/persistence-postgres/household";
+import { createHouseholdCommandUnitOfWork } from "@home-os/persistence-postgres/household";
 
 type Database = ReturnType<typeof openDatabase>["db"];
 type RenameHouseholdExecutionResult =
@@ -26,7 +26,7 @@ export async function renameHouseholdForPrincipal(
 ): Promise<RenameHouseholdExecutionResult> {
   try {
     return await new RenameHousehold(
-      new PostgresHouseholdRepository(database),
+      createHouseholdCommandUnitOfWork(database),
     ).execute({
       principal,
       householdId: new Uuid(input.householdId),

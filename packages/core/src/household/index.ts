@@ -5,17 +5,21 @@ export type {
   HouseholdAccess,
   HouseholdDirectoryMember,
   HouseholdDirectoryResolution,
-  HouseholdRenameError,
-  HouseholdRenameResult,
   HouseholdRepository,
   HouseholdResolution,
 } from "./application/household.repository";
 export { HOUSEHOLD_DIRECTORY_PAGE_SIZE } from "./application/household.repository";
 export type {
+  HouseholdCommandMembership,
+  HouseholdCommandRepositories,
+  HouseholdCommandRepository,
+  HouseholdMembershipCommandState,
+  HouseholdProfileCommandState,
+  HouseholdSelectionCommandState,
+} from "./application/household-command.repository";
+export type {
   HouseholdContextRepository,
   HouseholdMembershipContext,
-  HouseholdSelectionError,
-  HouseholdSelectionResult,
   MyHouseholdsResolution,
 } from "./application/household-context.repository";
 export type {
@@ -31,15 +35,12 @@ export type {
   InvitationCodeService,
 } from "./application/household-invitation.repository";
 export { presentInvitation } from "./application/household-invitation.repository";
-export type {
-  HouseholdMembershipAdministrationError,
-  HouseholdMembershipAdministrationRepository,
-  HouseholdMembershipExit,
-  HouseholdMembershipRemoval,
-  HouseholdMembershipRoleChange,
-} from "./application/household-membership-administration.repository";
 export type { ListMyHouseholdMembersError } from "./application/list-my-household-members";
 export { ListMyHouseholdMembers } from "./application/list-my-household-members";
+export type {
+  HouseholdSelectionError,
+  HouseholdSelectionResult,
+} from "./application/manage-household-context";
 export {
   ListMyHouseholds,
   SelectMyHousehold,
@@ -59,7 +60,6 @@ export {
   RemoveHouseholdMember,
 } from "./application/manage-household-memberships";
 export type {
-  HouseholdRenameRepository,
   RenameHouseholdError,
   RenameHouseholdResult,
 } from "./application/rename-household";
@@ -88,3 +88,4 @@ export {
 export { HouseholdMembershipId } from "./domain/household-membership-id";
 export type { InvalidHouseholdName } from "./domain/household-name";
 export { HouseholdName } from "./domain/household-name";
+export { wouldInvalidateLastActiveAdministrator } from "./domain/last-active-administrator-policy";

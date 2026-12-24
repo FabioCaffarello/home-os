@@ -16,7 +16,7 @@ import type { Uuid } from "@home-os/kernel";
 import { sql } from "drizzle-orm";
 import { PersistedStateError } from "../persistence-error";
 
-function persistedMembership(input: {
+export function persistedMembership(input: {
   id: string;
   householdId: string;
   applicationUserId: string;
@@ -58,7 +58,7 @@ function persistedMembership(input: {
   }
 }
 
-function persistedHousehold(id: string, rawName: string): Household {
+export function persistedHousehold(id: string, rawName: string): Household {
   try {
     const name = HouseholdName.parse(rawName);
     if (!name.ok || name.value.value !== rawName)
@@ -219,87 +219,6 @@ export class PostgresHouseholdRepository
           selected: row.is_selected === true,
         };
       }),
-    };
-  }
-
-  async selectMyHousehold(input: {
-    applicationUserId: Uuid;
-    householdId: Uuid;
-  }) {
-    const rows = await this.database.execute<{
-      outcome: string;
-      household_id: string | null;
-    }>(sql`
-      select outcome, household_id::text as household_id
-        from public.select_my_household(
-          ${input.applicationUserId.toString()}::uuid,
-          ${input.householdId.toString()}::uuid
-        )
-    `);
-    const row = rows.rows[0];
-    if (!row) throw new Error("Household selection returned no outcome");
-    if (row.outcome === "account-inactive")
-      return { ok: false as const, error: "account-inactive" as const };
-    if (row.outcome === "not-member")
-      return { ok: false as const, error: "not-member" as const };
-    if (row.outcome === "conflict")
-      return { ok: false as const, error: "conflict" as const };
-    if (
-      (row.outcome !== "selected" && row.outcome !== "unchanged") ||
-      row.household_id !== input.householdId.toString()
-    )
-      throw new Error("Household selection returned an invalid outcome");
-    return {
-      ok: true as const,
-      value: {
-        householdId: input.householdId,
-        changed: row.outcome === "selected",
-      },
-    };
-  }
-
-  async renameSelectedForAdministrator(input: {
-    applicationUserId: Uuid;
-    household: Household;
-    expectedName: string;
-  }) {
-    const result = await this.database.execute<{
-      outcome: string;
-      current_name: string | null;
-    }>(sql`
-      select outcome, current_name
-      from public.rename_selected_household(
-        ${input.applicationUserId.toString()}::uuid,
-        ${input.household.id.toString()}::uuid,
-        ${input.expectedName},
-        ${input.household.name.value}
-      )
-    `);
-    const row = result.rows[0];
-    if (!row) throw new Error("Household rename returned no outcome");
-    if (row.outcome === "account-inactive")
-      return { ok: false as const, error: "account-inactive" as const };
-    if (row.outcome === "not-authorized")
-      return { ok: false as const, error: "not-authorized" as const };
-    if (row.outcome === "not-selected")
-      return { ok: false as const, error: "not-selected" as const };
-    if (row.outcome === "conflict")
-      return { ok: false as const, error: "conflict" as const };
-    if (
-      (row.outcome !== "updated" && row.outcome !== "unchanged") ||
-      row.current_name === null
-    )
-      throw new Error("Household rename returned an invalid outcome");
-    const household = persistedHousehold(
-      input.household.id.toString(),
-      row.current_name,
-    );
-    return {
-      ok: true as const,
-      value: {
-        household,
-        changed: row.outcome === "updated",
-      },
     };
   }
 
