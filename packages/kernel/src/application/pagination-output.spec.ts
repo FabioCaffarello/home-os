@@ -1,14 +1,15 @@
-import { randomUUID } from "node:crypto";
 import { describe, expect, it } from "vitest";
-
+import { sequentialUuidGenerator } from "../../test/support/sequential-uuid";
 import { Entity } from "../domain/entity";
 import { SearchResult } from "../domain/repository/search-result";
 import { Uuid } from "../domain/value-objects/uuid.vo";
 import { PaginationOutputMapper } from "./pagination-output";
 
+const nextUuid = sequentialUuidGenerator();
+
 class StubEntity extends Entity<Uuid> {
   constructor(readonly name: string) {
-    super(Uuid.generate(randomUUID));
+    super(Uuid.generate(nextUuid));
   }
   toJSON(): unknown {
     return { name: this.name };

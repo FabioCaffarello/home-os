@@ -1,21 +1,21 @@
 import { describe, expect, it } from "vitest";
-
+import { sequentialUuidGenerator } from "../../../test/support/sequential-uuid";
 import { Entity } from "../entity";
 import {
   BaseValidationError,
   EntityValidationError,
   SearchValidationError,
 } from "../validators/validation.error";
-
+import { Uuid } from "../value-objects/uuid.vo";
 import { brandDomainError, domainErrorPredicate } from "./domain-error-brand";
 import { InvalidArgumentError } from "./invalid-argument.error";
 import { NotFoundError } from "./not-found.error";
-import { Uuid } from "../value-objects/uuid.vo";
-import { randomUUID } from "node:crypto";
+
+const nextUuid = sequentialUuidGenerator();
 
 class Fake extends Entity<Uuid> {
   constructor() {
-    super(Uuid.generate(randomUUID));
+    super(Uuid.generate(nextUuid));
   }
   toJSON(): object {
     return {};

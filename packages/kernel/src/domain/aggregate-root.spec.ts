@@ -1,9 +1,10 @@
-import { randomUUID } from "node:crypto";
-import { describe, expect, test, vi } from "vitest";
-
+import { beforeEach, describe, expect, test, vi } from "vitest";
+import { sequentialUuidGenerator } from "../../test/support/sequential-uuid";
 import { AggregateRoot } from "./aggregate-root";
 import type { IDomainEvent } from "./events/domain-event.interface";
 import { Uuid } from "./value-objects/uuid.vo";
+
+let nextUuid = sequentialUuidGenerator();
 
 class StubEvent implements IDomainEvent {
   /* Literal: o bundler renomeia classe. Ver `domain-event.interface.ts`. */
@@ -15,7 +16,7 @@ class StubEvent implements IDomainEvent {
     public aggregate_id: Uuid,
     public name: string,
   ) {
-    this.occurred_on = new Date();
+    this.occurred_on = new Date("2026-12-24T12:00:00.000Z");
   }
 }
 
@@ -56,10 +57,14 @@ class StubAggregateRoot extends AggregateRoot {
 }
 
 describe("AggregateRoot", () => {
+  beforeEach(() => {
+    nextUuid = sequentialUuidGenerator();
+  });
+
   test("o handler local reage ao próprio evento", () => {
     const aggregate = new StubAggregateRoot(
       "test name",
-      Uuid.generate(randomUUID),
+      Uuid.generate(nextUuid),
     );
 
     aggregate.operation();
@@ -68,7 +73,7 @@ describe("AggregateRoot", () => {
   });
 
   test("despacha handlers locais na ordem de registro", () => {
-    const aggregate = new StubAggregateRoot("name", Uuid.generate(randomUUID));
+    const aggregate = new StubAggregateRoot("name", Uuid.generate(nextUuid));
     const calls: string[] = [];
     aggregate.registerHandler("example.changed", () => {
       calls.push("first");
@@ -83,7 +88,7 @@ describe("AggregateRoot", () => {
   });
 
   test("mantém inscrições repetidas como notificações distintas", () => {
-    const aggregate = new StubAggregateRoot("name", Uuid.generate(randomUUID));
+    const aggregate = new StubAggregateRoot("name", Uuid.generate(nextUuid));
     const handler = vi.fn();
     aggregate.registerHandler("example.changed", handler);
     aggregate.registerHandler("example.changed", handler);
@@ -94,7 +99,7 @@ describe("AggregateRoot", () => {
   });
 
   test("preserva o evento pendente quando um handler local falha", () => {
-    const aggregate = new StubAggregateRoot("name", Uuid.generate(randomUUID));
+    const aggregate = new StubAggregateRoot("name", Uuid.generate(nextUuid));
     aggregate.registerHandler("example.changed", () => {
       throw new Error("local handler failed");
     });
@@ -104,7 +109,7 @@ describe("AggregateRoot", () => {
   });
 
   test("event collection snapshots cannot mutate the aggregate lifecycle", () => {
-    const aggregate = new StubAggregateRoot("name", Uuid.generate(randomUUID));
+    const aggregate = new StubAggregateRoot("name", Uuid.generate(nextUuid));
     aggregate.operation();
     const exposed = aggregate.events as Set<IDomainEvent>;
     // @ts-expect-error Aggregate event snapshots are read only by contract.
@@ -122,7 +127,7 @@ describe("AggregateRoot", () => {
   });
 
   test("rejeita um evento sem nome antes de adicioná-lo ao agregado", () => {
-    const aggregate = new StubAggregateRoot("name", Uuid.generate(randomUUID));
+    const aggregate = new StubAggregateRoot("name", Uuid.generate(nextUuid));
     const invalid = {
       ...new StubEvent(aggregate.aggregate_id, "name"),
       event_name: " ",
@@ -140,7 +145,7 @@ describe("AggregateRoot", () => {
   test("eventos não despachados ficam pendentes até serem marcados", () => {
     const aggregate = new StubAggregateRoot(
       "test name",
-      Uuid.generate(randomUUID),
+      Uuid.generate(nextUuid),
     );
     aggregate.operation();
 
@@ -157,7 +162,7 @@ describe("AggregateRoot", () => {
   test("permite tentar novamente eventos após rollback", () => {
     const aggregate = new StubAggregateRoot(
       "test name",
-      Uuid.generate(randomUUID),
+      Uuid.generate(nextUuid),
     );
     aggregate.operation();
     const [event] = aggregate.getUncommittedEvents();
@@ -173,7 +178,7 @@ describe("AggregateRoot", () => {
   test("clearEvents limpa pendentes e despachados", () => {
     const aggregate = new StubAggregateRoot(
       "test name",
-      Uuid.generate(randomUUID),
+      Uuid.generate(nextUuid),
     );
     aggregate.operation();
 

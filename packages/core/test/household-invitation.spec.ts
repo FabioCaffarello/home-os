@@ -1,25 +1,18 @@
-import { Uuid } from "@home-os/kernel";
-import { describe, expect, it } from "vitest";
 import {
   ADMISSION_REQUEST_LIFETIME_MS,
   HouseholdInvitation,
   INVITATION_LIFETIME_MS,
-} from "../src/household/domain/household-invitation";
+} from "@home-os/core/household";
+import { Uuid } from "@home-os/kernel";
+import { describe, expect, it } from "vitest";
+import { DomainTestScenario } from "./support/domain-test-scenario";
 
 const id = (tail: string) =>
   new Uuid(`123e4567-e89b-42d3-a456-4266141740${tail}`);
 const now = new Date("2026-12-22T12:00:00.000Z");
 
 function issued(expiresAt = new Date(now.getTime() + INVITATION_LIFETIME_MS)) {
-  return new HouseholdInvitation(
-    id("00"),
-    id("01"),
-    id("02"),
-    "a".repeat(64),
-    now,
-    expiresAt,
-    "issued",
-  );
+  return new DomainTestScenario(now).issuedInvitation({ expiresAt });
 }
 
 describe("HouseholdInvitation", () => {

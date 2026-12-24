@@ -1,13 +1,14 @@
-import { randomUUID } from "node:crypto";
 import { describe, expect, it } from "vitest";
-
+import { sequentialUuidGenerator } from "../../../test/support/sequential-uuid";
 import { Entity } from "../entity";
 import { Uuid } from "../value-objects/uuid.vo";
 import { NotFoundError } from "./not-found.error";
 
+const nextUuid = sequentialUuidGenerator();
+
 class StubEntity extends Entity<Uuid> {
   constructor() {
-    super(Uuid.generate(randomUUID));
+    super(Uuid.generate(nextUuid));
   }
 
   toJSON(): unknown {
@@ -30,7 +31,7 @@ describe("NotFoundError", () => {
   });
 
   it("usa a representação em texto de um value object", () => {
-    const id = Uuid.generate(randomUUID);
+    const id = Uuid.generate(nextUuid);
     const error = new NotFoundError(id, StubEntity);
 
     expect(error.message).toBe(`StubEntity Not Found using ID ${id.id}`);

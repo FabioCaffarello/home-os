@@ -1,10 +1,12 @@
-import { randomUUID } from "node:crypto";
 import { beforeEach, describe, expect, it, test } from "vitest";
 
-import { Entity } from "../../../domain/entity";
-import { NotFoundError } from "../../../domain/errors/not-found.error";
-import { Uuid } from "../../../domain/value-objects/uuid.vo";
+import { Entity } from "../../../src/domain/entity";
+import { NotFoundError } from "../../../src/domain/errors/not-found.error";
+import { Uuid } from "../../../src/domain/value-objects/uuid.vo";
+import { sequentialUuidGenerator } from "../sequential-uuid";
 import { InMemoryRepository } from "./in-memory.repository";
+
+let nextUuid = sequentialUuidGenerator();
 
 type StubEntityConstructor = {
   entity_id?: Uuid;
@@ -17,7 +19,7 @@ class StubEntity extends Entity<Uuid> {
   amount: number;
 
   constructor(props: StubEntityConstructor) {
-    super(props.entity_id ?? Uuid.generate(randomUUID));
+    super(props.entity_id ?? new Uuid(nextUuid()));
     this.name = props.name;
     this.amount = props.amount;
   }
@@ -32,6 +34,14 @@ class StubEntity extends Entity<Uuid> {
 }
 
 class StubInMemoryRepository extends InMemoryRepository<StubEntity, Uuid> {
+  protected clone(entity: StubEntity): StubEntity {
+    return new StubEntity({
+      entity_id: new Uuid(entity.entity_id.toString()),
+      name: entity.name,
+      amount: entity.amount,
+    });
+  }
+
   getEntity(): new (...args: never[]) => StubEntity {
     return StubEntity;
   }
@@ -41,6 +51,7 @@ describe("InMemoryRepository", () => {
   let repo: StubInMemoryRepository;
 
   beforeEach(() => {
+    nextUuid = sequentialUuidGenerator();
     repo = new StubInMemoryRepository();
   });
 
@@ -49,8 +60,10 @@ describe("InMemoryRepository", () => {
 
     await repo.insert(entity);
 
-    expect(repo.items).toHaveLength(1);
-    expect(repo.items[0]).toBe(entity);
+    const stored = await repo.findAll();
+    expect(stored).toHaveLength(1);
+    expect(stored[0]).toStrictEqual(entity);
+    expect(stored[0]).not.toBe(entity);
   });
 
   test("insere em lote", async () => {
@@ -61,9 +74,11 @@ describe("InMemoryRepository", () => {
 
     await repo.bulkInsert(entities);
 
-    expect(repo.items).toHaveLength(2);
-    expect(repo.items[0]).toBe(entities[0]);
-    expect(repo.items[1]).toBe(entities[1]);
+    const stored = await repo.findAll();
+    expect(stored).toHaveLength(2);
+    expect(stored[0]).toStrictEqual(entities[0]);
+    expect(stored[1]).toStrictEqual(entities[1]);
+    expect(stored[0]).not.toBe(entities[0]);
   });
 
   it("retorna todas as entidades", async () => {
@@ -87,8 +102,23 @@ describe("InMemoryRepository", () => {
     const entity = new StubEntity({ name: "name value", amount: 5 });
     await repo.insert(entity);
 
-    expect(await repo.findById(entity.entity_id)).toBe(entity);
-    expect(await repo.findById(Uuid.generate(randomUUID))).toBeNull();
+    const found = await repo.findById(entity.entity_id);
+    expect(found).toStrictEqual(entity);
+    expect(found).not.toBe(entity);
+    expect(await repo.findById(new Uuid(nextUuid()))).toBeNull();
+  });
+
+  it("isola o estado guardado das referências de entrada e de saída", async () => {
+    const entity = new StubEntity({ name: "stored", amount: 1 });
+    await repo.insert(entity);
+    entity.name = "changed after insert";
+
+    const returned = await repo.findById(entity.entity_id);
+    expect(returned?.name).toBe("stored");
+    if (!returned) throw new Error("Inserted entity was not found");
+    returned.name = "changed after read";
+
+    expect((await repo.findById(entity.entity_id))?.name).toBe("stored");
   });
 
   it("lança ao atualizar entidade inexistente", async () => {
@@ -110,7 +140,21 @@ describe("InMemoryRepository", () => {
     });
     await repo.update(updated);
 
-    expect(repo.items[0]?.toJSON()).toStrictEqual(updated.toJSON());
+    expect((await repo.findAll())[0]?.toJSON()).toStrictEqual(updated.toJSON());
+  });
+
+  it("não altera o estado guardado quando o objeto de update muda depois", async () => {
+    const entity = new StubEntity({ name: "before", amount: 1 });
+    await repo.insert(entity);
+    const updated = new StubEntity({
+      entity_id: entity.entity_id,
+      name: "updated",
+      amount: 2,
+    });
+    await repo.update(updated);
+    updated.name = "changed after update";
+
+    expect((await repo.findById(entity.entity_id))?.name).toBe("updated");
   });
 
   it("lança ao remover entidade inexistente", async () => {
@@ -127,7 +171,7 @@ describe("InMemoryRepository", () => {
 
     await repo.delete(entity.entity_id);
 
-    expect(repo.items).toHaveLength(0);
+    expect(await repo.findAll()).toHaveLength(0);
   });
 
   describe("findByIds", () => {
@@ -145,7 +189,7 @@ describe("InMemoryRepository", () => {
     it("separa existentes de inexistentes", async () => {
       const entity = new StubEntity({ name: "a", amount: 1 });
       await repo.insert(entity);
-      const missing = Uuid.generate(randomUUID);
+      const missing = new Uuid(nextUuid());
 
       const result = await repo.existsById([entity.entity_id, missing]);
 
@@ -154,7 +198,7 @@ describe("InMemoryRepository", () => {
     });
 
     it("devolve tudo como inexistente quando o repositório está vazio", async () => {
-      const id = Uuid.generate(randomUUID);
+      const id = new Uuid(nextUuid());
 
       expect(await repo.existsById([id])).toStrictEqual({
         exists: [],

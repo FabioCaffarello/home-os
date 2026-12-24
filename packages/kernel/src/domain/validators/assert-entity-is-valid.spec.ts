@@ -1,12 +1,13 @@
-import { randomUUID } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
-
+import { sequentialUuidGenerator } from "../../../test/support/sequential-uuid";
+import { ZodValidatorFields } from "../../infra/validators/zod-validator-fields";
 import { Entity } from "../entity";
 import { Uuid } from "../value-objects/uuid.vo";
 import { assertEntityIsValid } from "./assert-entity-is-valid";
 import { EntityValidationError } from "./validation.error";
-import { ZodValidatorFields } from "../../infra/validators/zod-validator-fields";
+
+const nextUuid = sequentialUuidGenerator();
 
 const attendanceValidator = new ZodValidatorFields(
   z.object({
@@ -21,7 +22,7 @@ class StubAttendance extends Entity<Uuid> {
     readonly deputyId: string,
     readonly sessions: number,
   ) {
-    super(Uuid.generate(randomUUID));
+    super(Uuid.generate(nextUuid));
     this.validate();
   }
 

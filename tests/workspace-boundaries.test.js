@@ -1154,6 +1154,16 @@ it("rejects private context subpaths and production imports of test fixtures", (
     ).toContain(
       "../../../test/fixture: production source must not import test code",
     );
+    expect(
+      validateImport(
+        "@home-os/core/test/support/domain-test-scenario",
+        sourceFile,
+        core,
+        workspaces,
+      ),
+    ).toContain(
+      "@home-os/core/test/support/domain-test-scenario: subpath not exported by @home-os/core",
+    );
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
