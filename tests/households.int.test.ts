@@ -3,10 +3,12 @@ import { sql } from "drizzle-orm";
 import pg from "pg";
 import { describe, expect, it } from "vitest";
 import {
+  CreateHousehold,
   Household,
   HouseholdId,
   HouseholdName,
 } from "../packages/core/src/household";
+import { ApplicationUserId } from "../packages/core/src/identity";
 import { openDatabase } from "../packages/database/src/index";
 import { provisionHouseholdMember } from "../packages/database/src/provision-household-member";
 import { Uuid } from "../packages/kernel/src/index";
@@ -26,14 +28,27 @@ if (
 
 function createHousehold(
   database: ReturnType<typeof openDatabase>,
-  input: Parameters<
-    import("../packages/core/src/household").HouseholdCreationRepository["createWithInitialAdministrator"]
-  >[0],
+  input: {
+    household: Household;
+    applicationUserId: Uuid;
+    requestKey: string;
+  },
 ) {
-  return createHouseholdUnitOfWork(database.db).run(async ({ households }) => ({
-    kind: "commit",
-    value: await households.createWithInitialAdministrator(input),
-  }));
+  let createIdCalls = 0;
+  const create = new CreateHousehold(
+    createHouseholdUnitOfWork(database.db),
+    () => {
+      createIdCalls += 1;
+      return createIdCalls === 1 ? input.household.id.toString() : randomUUID();
+    },
+  );
+  return create.execute({
+    principal: {
+      userId: new ApplicationUserId(input.applicationUserId.toString()),
+    },
+    name: input.household.name.value,
+    requestKey: input.requestKey,
+  });
 }
 
 describe("PostgreSQL Household repository", () => {
@@ -151,9 +166,10 @@ describe("PostgreSQL Household repository", () => {
           requestKey: "same-request",
         }),
       ]);
-      expect(
-        created.ok && replay.ok && created.value.equals(replay.value),
-      ).toBe(true);
+      expect(created.ok).toBe(true);
+      expect(replay.ok).toBe(true);
+      if (created.ok && replay.ok)
+        expect(created.value.equals(replay.value)).toBe(true);
       if (!created.ok) throw new Error("Expected the first household to exist");
       const createdHousehold = created.value;
       const access = await one.resolveSelectionForMemberId(new Uuid(userId));
@@ -163,7 +179,7 @@ describe("PostgreSQL Household repository", () => {
           household: created.ok ? created.value : undefined,
           membership: {
             householdId: created.value.id,
-            applicationUserId: new Uuid(userId),
+            applicationUserId: new ApplicationUserId(userId),
             role: "administrator",
             roleVersion: 1,
           },

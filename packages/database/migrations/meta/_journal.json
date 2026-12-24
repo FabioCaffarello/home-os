@@ -169,6 +169,34 @@
       "when": 1798031800000,
       "tag": "0023_agreement_final_consent_preflight",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1798122363188,
+      "tag": "0024_household_core_persistence",
+      "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1798123415131,
+      "tag": "0025_household_command_lock_order",
+      "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1798125000000,
+      "tag": "0026_household_bounded_command_facts",
+      "breakpoints": true
+    },
+    {
+      "idx": 27,
+      "version": "7",
+      "when": 1798126200000,
+      "tag": "0027_household_scoped_administration_facts",
+      "breakpoints": true
     }
   ]
 }

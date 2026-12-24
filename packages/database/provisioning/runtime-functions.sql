@@ -41,6 +41,11 @@ BEGIN
 
   FOREACH function_signature IN ARRAY ARRAY[
     'public.lock_active_application_user(uuid)',
+    'public.lock_household_command_state(uuid,uuid,uuid,uuid,text)',
+    'public.persist_household_name_from_core(uuid,uuid,text,text)',
+    'public.persist_household_selection_from_core(uuid,uuid,uuid)',
+    'public.persist_household_membership_role_from_core(uuid,uuid,uuid,uuid,integer,integer,text)',
+    'public.persist_household_membership_end_from_core(uuid,uuid,uuid,uuid,integer,integer,text,timestamptz)',
     'public.rename_selected_household(uuid,uuid,text,text)',
     'public.issue_household_invitation(uuid,uuid,uuid,uuid,text,timestamptz)',
     'public.select_my_household(uuid,uuid)',
@@ -86,6 +91,9 @@ BEGIN
       END IF;
     END IF;
   END LOOP;
+  IF to_regprocedure('public.lock_household_command_state(uuid,uuid,uuid,text)') IS NOT NULL THEN
+    EXECUTE format('REVOKE EXECUTE ON FUNCTION public.lock_household_command_state(uuid,uuid,uuid,text) FROM %I', runtime);
+  END IF;
 END
 $home_os_runtime_functions$;
 

@@ -115,7 +115,9 @@ describe("Household member directory persistence", () => {
       expect(firstPage.value.hasMore).toBe(true);
       expect(
         firstPage.value.members.some((member) =>
-          member.membership.applicationUserId.equals(new Uuid(inactiveId)),
+          member.membership.applicationUserId.equals(
+            new ApplicationUserId(inactiveId),
+          ),
         ),
       ).toBe(false);
 
@@ -166,7 +168,9 @@ describe("Household member directory persistence", () => {
       expect(memberSecondPage.value.members).toHaveLength(2);
       expect(
         memberSecondPage.value.members.some((member) =>
-          member.membership.applicationUserId.equals(new Uuid(inactiveId)),
+          member.membership.applicationUserId.equals(
+            new ApplicationUserId(inactiveId),
+          ),
         ),
       ).toBe(false);
 

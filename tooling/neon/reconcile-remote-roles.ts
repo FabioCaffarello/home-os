@@ -238,6 +238,7 @@ async function main(): Promise<void> {
       runtime_history_usage: boolean;
       runtime_history_select: boolean;
       runtime_account_lock_execute: boolean;
+      runtime_household_command_execute: boolean;
       runtime_public_create: boolean;
     }>(`
       select
@@ -249,6 +250,19 @@ async function main(): Promise<void> {
         has_schema_privilege('home_os_runtime','drizzle','USAGE') as runtime_history_usage,
         has_table_privilege('home_os_runtime','drizzle.__drizzle_migrations','SELECT') as runtime_history_select,
         has_function_privilege('home_os_runtime','public.lock_active_application_user(uuid)','EXECUTE') as runtime_account_lock_execute,
+        not has_function_privilege('home_os_runtime','public.lock_household_command_state(uuid,uuid,uuid,text)','EXECUTE') as runtime_old_household_lock_denied,
+        (select count(function.oid)=5 and bool_and(
+          has_function_privilege('home_os_runtime',capability.oid,'EXECUTE') and
+          pg_get_userbyid(function.proowner)='home_os_migrator' and function.prosecdef and
+          function.proconfig=ARRAY['search_path=pg_catalog, pg_temp'] and
+          not exists (select 1 from aclexplode(coalesce(function.proacl,acldefault('f',function.proowner))) acl where acl.grantee=0 and acl.privilege_type='EXECUTE'))
+          from unnest(ARRAY[
+            to_regprocedure('public.lock_household_command_state(uuid,uuid,uuid,uuid,text)'),
+            to_regprocedure('public.persist_household_name_from_core(uuid,uuid,text,text)'),
+            to_regprocedure('public.persist_household_selection_from_core(uuid,uuid,uuid)'),
+            to_regprocedure('public.persist_household_membership_role_from_core(uuid,uuid,uuid,uuid,integer,integer,text)'),
+            to_regprocedure('public.persist_household_membership_end_from_core(uuid,uuid,uuid,uuid,integer,integer,text,timestamptz)')
+          ]) as capability(oid) left join pg_proc function on function.oid=capability.oid) as runtime_household_command_execute,
         has_schema_privilege('home_os_runtime','public','CREATE') as runtime_public_create
     `);
     await ownerClient.query("ROLLBACK");
@@ -260,6 +274,8 @@ async function main(): Promise<void> {
       result.runtime_history_usage !== false ||
       result.runtime_history_select !== false ||
       result.runtime_account_lock_execute !== true ||
+      result.runtime_old_household_lock_denied !== true ||
+      result.runtime_household_command_execute !== true ||
       result.runtime_public_create !== false
     )
       throw new Error(

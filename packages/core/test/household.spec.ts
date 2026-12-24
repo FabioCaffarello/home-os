@@ -44,6 +44,28 @@ describe("Household domain", () => {
     expect(administrator.canAdministerHousehold(otherHousehold.id)).toBe(false);
   });
 
+  it("increments the role version only for a valid role transition", () => {
+    const membership = new DomainTestScenario().membership({ role: "member" });
+    const promoted = membership.changeRole("administrator");
+
+    expect(promoted).toMatchObject({ ok: true, value: { changed: true } });
+    if (!promoted.ok) throw new Error("Expected promotion to succeed");
+    expect(promoted.value.membership.id).toBe(membership.id);
+    expect(promoted.value.membership.role).toBe("administrator");
+    expect(promoted.value.membership.roleVersion).toBe(2);
+    expect(promoted.value.membership.selected).toBe(membership.selected);
+    expect(membership.role).toBe("member");
+    expect(membership.roleVersion).toBe(1);
+    expect(membership.changeRole("member")).toMatchObject({
+      ok: true,
+      value: { changed: false, membership },
+    });
+    expect(membership.changeRole("owner")).toEqual({
+      ok: false,
+      error: "invalid-role",
+    });
+  });
+
   it("keeps household identity and membership as separate domain concepts", () => {
     const scenario = new DomainTestScenario();
     const household = scenario.household("Casa do Vale");
@@ -65,6 +87,11 @@ describe("Household domain", () => {
       applicationUserId: expect.any(String),
       role: "administrator",
       roleVersion: 1,
+      selected: false,
+      createdAt: expect.any(String),
+      endedAt: null,
+      endedByUserId: null,
+      endReason: null,
     });
   });
 

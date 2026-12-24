@@ -2,10 +2,10 @@ import {
   Household,
   HouseholdId,
   HouseholdMembership,
+  HouseholdMembershipId,
   HouseholdName,
 } from "@home-os/core/household";
-import { IdentitySubject } from "@home-os/core/identity";
-import { Uuid } from "@home-os/kernel";
+import { ApplicationUserId, IdentitySubject } from "@home-os/core/identity";
 import { describe, expect, it } from "vitest";
 import {
   enrichHouseholdDirectory,
@@ -14,9 +14,11 @@ import {
 } from "./presentation";
 
 function selectedDirectory() {
-  const householdId = new Uuid("123e4567-e89b-42d3-a456-426614174000");
-  const viewerId = new Uuid("123e4567-e89b-42d3-a456-426614174001");
-  const otherId = new Uuid("123e4567-e89b-42d3-a456-426614174002");
+  const householdId = new HouseholdId("123e4567-e89b-42d3-a456-426614174000");
+  const viewerId = new ApplicationUserId(
+    "123e4567-e89b-42d3-a456-426614174001",
+  );
+  const otherId = new ApplicationUserId("123e4567-e89b-42d3-a456-426614174002");
   const name = HouseholdName.parse("Casa Azul");
   const viewerSubject = IdentitySubject.parse("user_viewer_private_subject");
   const otherSubject = IdentitySubject.parse("user_other_private_subject");
@@ -31,7 +33,7 @@ function selectedDirectory() {
     access: {
       household,
       membership: new HouseholdMembership(
-        new Uuid("123e4567-e89b-42d3-a456-426614174003"),
+        new HouseholdMembershipId("123e4567-e89b-42d3-a456-426614174003"),
         householdId,
         viewerId,
         "administrator",
@@ -40,7 +42,7 @@ function selectedDirectory() {
     members: [
       {
         membership: new HouseholdMembership(
-          new Uuid("123e4567-e89b-42d3-a456-426614174004"),
+          new HouseholdMembershipId("123e4567-e89b-42d3-a456-426614174004"),
           householdId,
           viewerId,
           "administrator",
@@ -50,7 +52,7 @@ function selectedDirectory() {
       },
       {
         membership: new HouseholdMembership(
-          new Uuid("123e4567-e89b-42d3-a456-426614174005"),
+          new HouseholdMembershipId("123e4567-e89b-42d3-a456-426614174005"),
           householdId,
           otherId,
           "member",

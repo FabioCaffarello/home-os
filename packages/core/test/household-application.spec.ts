@@ -6,6 +6,7 @@ import {
   type HouseholdCreationRepository,
   HouseholdId,
   HouseholdMembership,
+  HouseholdMembershipId,
   HouseholdName,
   type HouseholdRepository,
   ListMyHouseholdMembers,
@@ -14,6 +15,8 @@ import {
 import { ApplicationUserId } from "@home-os/core/identity";
 import { type UnitOfWork, Uuid } from "@home-os/kernel";
 import { describe, expect, it } from "vitest";
+import { InMemoryHouseholdCommandStore } from "./support/household/in-memory-household-command-store";
+import { InMemoryHouseholdCreationStore } from "./support/household/in-memory-household-creation";
 
 const userId = new ApplicationUserId("123e4567-e89b-42d3-a456-426614174000");
 const householdId = "123e4567-e89b-42d3-a456-426614174001";
@@ -28,10 +31,37 @@ function immediateUnitOfWork(
   };
 }
 
+function renameStore(
+  input: {
+    name?: string;
+    selected?: boolean;
+    active?: boolean;
+    role?: "administrator" | "member";
+  } = {},
+) {
+  const parsed = HouseholdName.parse(input.name ?? "Casa Azul");
+  if (!parsed.ok) throw new Error("Test household name must be valid");
+  const household = new Household(new HouseholdId(householdId), parsed.value);
+  const store = new InMemoryHouseholdCommandStore();
+  store.seedHousehold(household);
+  store.seedMembership(
+    new HouseholdMembership(
+      new HouseholdMembershipId("123e4567-e89b-42d3-a456-426614174002"),
+      household.id,
+      userId,
+      input.role ?? "administrator",
+      1,
+      input.selected ?? true,
+    ),
+    input.active ?? true,
+  );
+  return { household, store };
+}
+
 describe("Household application use cases", () => {
   it("creates through an atomic repository operation and resolves membership", async () => {
     let saved: Household | undefined;
-    let savedUser: Uuid | undefined;
+    let savedUser: ApplicationUserId | undefined;
     const repository: HouseholdRepository = {
       async resolveSelectionForMemberId(id) {
         return savedUser && id.equals(savedUser) && saved
@@ -40,7 +70,9 @@ describe("Household application use cases", () => {
               access: {
                 household: saved,
                 membership: new HouseholdMembership(
-                  new Uuid("123e4567-e89b-42d3-a456-426614174003"),
+                  new HouseholdMembershipId(
+                    "123e4567-e89b-42d3-a456-426614174003",
+                  ),
                   saved.id,
                   savedUser,
                   "administrator",
@@ -49,23 +81,32 @@ describe("Household application use cases", () => {
             }
           : { status: "onboarding" as const };
       },
-      async renameSelectedForAdministrator() {
-        return { ok: false, error: "not-authorized" };
-      },
       async listMyHouseholdMembers() {
         return { status: "onboarding" };
       },
     };
     const creationRepository: HouseholdCreationRepository = {
-      async createWithInitialAdministrator(input) {
+      async lockAndLoadCreationState() {
+        return {
+          accountActive: true,
+          hasMembership: false,
+          onboardingClaim: null,
+        };
+      },
+      async insertAcceptedCreation(input) {
         saved = input.household;
-        savedUser = input.applicationUserId;
-        return { ok: true, value: input.household };
+        savedUser = input.initialMembership.applicationUserId;
       },
     };
+    let idCalls = 0;
     const create = new CreateHousehold(
       immediateUnitOfWork({ households: creationRepository }),
-      () => householdId,
+      () => {
+        idCalls += 1;
+        return idCalls === 1
+          ? householdId
+          : "123e4567-e89b-42d3-a456-426614174004";
+      },
     );
     const result = await create.execute({
       principal: { userId },
@@ -75,7 +116,7 @@ describe("Household application use cases", () => {
 
     expect(result.ok).toBe(true);
     expect(saved?.name.value).toBe("Casa Azul");
-    expect(savedUser).toBe(userId);
+    expect(savedUser?.equals(userId)).toBe(true);
     await expect(
       new GetMyHousehold(repository).execute({ userId }),
     ).resolves.toMatchObject({
@@ -92,9 +133,15 @@ describe("Household application use cases", () => {
   it("rejects invalid input before persistence", async () => {
     let writes = 0;
     const repository: HouseholdCreationRepository = {
-      async createWithInitialAdministrator(input) {
+      async lockAndLoadCreationState() {
+        return {
+          accountActive: true,
+          hasMembership: false,
+          onboardingClaim: null,
+        };
+      },
+      async insertAcceptedCreation() {
         writes += 1;
-        return { ok: true, value: input.household };
       },
     };
     const create = new CreateHousehold(
@@ -115,35 +162,135 @@ describe("Household application use cases", () => {
     expect(writes).toBe(0);
   });
 
-  it("normalizes a rename and scopes persistence to the explicit target", async () => {
-    const targetId = new Uuid(householdId);
-    const name = HouseholdName.parse("Casa Verde");
-    if (!name.ok) throw new Error("Test household name must be valid");
-    const call: {
-      applicationUserId?: Uuid;
-      household?: Household;
-      expectedName?: string;
-    } = {};
-    const repository: HouseholdRepository = {
-      async resolveSelectionForMemberId() {
-        return { status: "onboarding" };
+  it("runs the creation use case against isolated memory and rolls back a failed write", async () => {
+    const store = new InMemoryHouseholdCreationStore();
+    store.seedAccount(userId);
+    const failingUnitOfWork: UnitOfWork<HouseholdCreationRepositories> = {
+      run(operation) {
+        return store.run(({ households }) =>
+          operation({
+            households: {
+              lockAndLoadCreationState: (id) =>
+                households.lockAndLoadCreationState(id),
+              async insertAcceptedCreation(input) {
+                await households.insertAcceptedCreation(input);
+                throw new Error("synthetic failure after accepted writes");
+              },
+            },
+          }),
+        );
       },
-      async renameSelectedForAdministrator(input) {
-        Object.assign(call, input);
+    };
+    const failed = new CreateHousehold(failingUnitOfWork, () => householdId);
+
+    await expect(
+      failed.execute({
+        principal: { userId },
+        name: "Casa Azul",
+        requestKey: "request-123",
+      }),
+    ).rejects.toThrow("synthetic failure after accepted writes");
+
+    const recovered = await new CreateHousehold(
+      store,
+      () => householdId,
+    ).execute({
+      principal: { userId },
+      name: "Casa Azul",
+      requestKey: "request-123",
+    });
+    expect(recovered.ok).toBe(true);
+  });
+
+  it("replays the durable onboarding claim without replacing its household identity", async () => {
+    const name = HouseholdName.parse("Casa Azul");
+    if (!name.ok) throw new Error("Expected a valid name");
+    const original = new Household(
+      new HouseholdId("123e4567-e89b-42d3-a456-426614174010"),
+      name.value,
+    );
+    let writes = 0;
+    const repository: HouseholdCreationRepository = {
+      async lockAndLoadCreationState() {
         return {
-          ok: true,
-          value: {
-            household: input.household,
-            changed: input.household.name.value !== "Casa Azul",
+          accountActive: true,
+          hasMembership: true,
+          onboardingClaim: {
+            household: original,
+            requestKey: "request-123",
+            hasHistoricalMembership: true,
           },
         };
       },
-      async listMyHouseholdMembers() {
-        return { status: "onboarding" };
+      async insertAcceptedCreation() {
+        writes += 1;
       },
     };
+    const create = new CreateHousehold(
+      immediateUnitOfWork({ households: repository }),
+      () => "123e4567-e89b-42d3-a456-426614174011",
+    );
 
-    const result = await new RenameHousehold(repository).execute({
+    const result = await create.execute({
+      principal: { userId },
+      name: "Casa Azul",
+      requestKey: "request-123",
+    });
+
+    expect(result).toEqual({ ok: true, value: original });
+    expect(writes).toBe(0);
+  });
+
+  it.each([
+    {
+      requestKey: "different-request",
+      name: "Casa Azul",
+      error: "onboarding-complete",
+    },
+    {
+      requestKey: "request-123",
+      name: "Casa Verde",
+      error: "idempotency-conflict",
+    },
+  ] as const)(
+    "rejects a changed replay ($error)",
+    async ({ requestKey, name, error }) => {
+      const originalName = HouseholdName.parse("Casa Azul");
+      if (!originalName.ok) throw new Error("Expected a valid name");
+      const repository: HouseholdCreationRepository = {
+        async lockAndLoadCreationState() {
+          return {
+            accountActive: true,
+            hasMembership: true,
+            onboardingClaim: {
+              household: new Household(
+                new HouseholdId(householdId),
+                originalName.value,
+              ),
+              requestKey: "request-123",
+              hasHistoricalMembership: true,
+            },
+          };
+        },
+        async insertAcceptedCreation() {
+          throw new Error("Replay must not write");
+        },
+      };
+
+      await expect(
+        new CreateHousehold(
+          immediateUnitOfWork({ households: repository }),
+          () => "123e4567-e89b-42d3-a456-426614174011",
+        ).execute({ principal: { userId }, name, requestKey }),
+      ).resolves.toEqual({ ok: false, error });
+    },
+  );
+
+  it("normalizes a rename and scopes persistence to the explicit target", async () => {
+    const targetId = new Uuid(householdId);
+    const { store } = renameStore();
+
+    const result = await new RenameHousehold(store).execute({
       principal: { userId },
       householdId: targetId,
       expectedName: "Casa Azul",
@@ -158,31 +305,52 @@ describe("Household application use cases", () => {
         changed: true,
       },
     });
-    expect(call).toEqual({
-      applicationUserId: userId,
-      household: new Household(
-        new HouseholdId(targetId.toString()),
-        name.value,
-      ),
-      expectedName: "Casa Azul",
-    });
+    expect(
+      store.getHousehold(new HouseholdId(targetId.toString()))?.name.value,
+    ).toBe("Casa Verde");
+  });
+
+  it("loads persisted profile state for no-op and stale rename decisions", async () => {
+    const { store } = renameStore({ name: "Casa Nova" });
+    const useCase = new RenameHousehold(store);
+    const target = new Uuid(householdId);
+
+    await expect(
+      useCase.execute({
+        principal: { userId },
+        householdId: target,
+        expectedName: "Casa Nova",
+        name: "Casa Nova",
+      }),
+    ).resolves.toMatchObject({ ok: true, value: { changed: false } });
+    await expect(
+      useCase.execute({
+        principal: { userId },
+        householdId: target,
+        expectedName: "Casa Azul",
+        name: "Casa Verde",
+      }),
+    ).resolves.toEqual({ ok: false, error: "conflict" });
+    expect(
+      store.getHousehold(new HouseholdId(target.toString()))?.name.value,
+    ).toBe("Casa Nova");
+  });
+
+  it("rejects a selected membership from another target Household", async () => {
+    const { store } = renameStore();
+    await expect(
+      new RenameHousehold(store).execute({
+        principal: { userId },
+        householdId: new Uuid("123e4567-e89b-42d3-a456-426614174009"),
+        expectedName: "Casa Azul",
+        name: "Casa Verde",
+      }),
+    ).resolves.toEqual({ ok: false, error: "not-authorized" });
   });
 
   it("rejects an invalid new or expected name before persistence", async () => {
-    let writes = 0;
-    const repository: HouseholdRepository = {
-      async resolveSelectionForMemberId() {
-        return { status: "onboarding" };
-      },
-      async renameSelectedForAdministrator() {
-        writes += 1;
-        return { ok: false, error: "conflict" };
-      },
-      async listMyHouseholdMembers() {
-        return { status: "onboarding" };
-      },
-    };
-    const useCase = new RenameHousehold(repository);
+    const { store } = renameStore();
+    const useCase = new RenameHousehold(store);
     const target = new Uuid(householdId);
 
     await expect(
@@ -201,35 +369,24 @@ describe("Household application use cases", () => {
         name: "Casa Verde",
       }),
     ).resolves.toEqual({ ok: false, error: "invalid-current-name" });
-    expect(writes).toBe(0);
   });
 
-  it.each([
-    "account-inactive",
-    "not-authorized",
-    "not-selected",
-    "conflict",
-  ] as const)("preserves repository rename outcome %s", async (error) => {
-    const repository: HouseholdRepository = {
-      async resolveSelectionForMemberId() {
-        return { status: "onboarding" };
-      },
-      async renameSelectedForAdministrator() {
-        return { ok: false, error };
-      },
-      async listMyHouseholdMembers() {
-        return { status: "onboarding" };
-      },
-    };
-
-    await expect(
-      new RenameHousehold(repository).execute({
-        principal: { userId },
-        householdId: new Uuid(householdId),
-        expectedName: "Casa Azul",
-        name: "Casa Verde",
-      }),
-    ).resolves.toEqual({ ok: false, error });
+  it("denies rename when the persisted actor is inactive, unselected, or not an administrator", async () => {
+    for (const scenario of [
+      { active: false, error: "account-inactive" },
+      { selected: false, error: "not-selected" },
+      { role: "member" as const, error: "not-authorized" },
+    ]) {
+      const { store } = renameStore(scenario);
+      await expect(
+        new RenameHousehold(store).execute({
+          principal: { userId },
+          householdId: new Uuid(householdId),
+          expectedName: "Casa Azul",
+          name: "Casa Verde",
+        }),
+      ).resolves.toEqual({ ok: false, error: scenario.error });
+    }
   });
 
   it("lists the caller's own selected household page without accepting a target id", async () => {
@@ -237,9 +394,6 @@ describe("Household application use cases", () => {
     const repository: HouseholdRepository = {
       async resolveSelectionForMemberId() {
         return { status: "onboarding" };
-      },
-      async renameSelectedForAdministrator() {
-        return { ok: false, error: "not-authorized" };
       },
       async listMyHouseholdMembers(input) {
         Object.assign(call, input);
@@ -262,9 +416,6 @@ describe("Household application use cases", () => {
       const repository: HouseholdRepository = {
         async resolveSelectionForMemberId() {
           return { status: "onboarding" };
-        },
-        async renameSelectedForAdministrator() {
-          return { ok: false, error: "not-authorized" };
         },
         async listMyHouseholdMembers() {
           reads += 1;

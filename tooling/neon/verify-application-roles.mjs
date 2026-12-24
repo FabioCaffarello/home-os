@@ -189,8 +189,12 @@ async function main() {
                  has_table_privilege(current_user,'public.household_onboarding','INSERT') as onboarding_insert,
                  (has_table_privilege(current_user,'public.household_onboarding','UPDATE') or has_table_privilege(current_user,'public.household_onboarding','DELETE') or has_table_privilege(current_user,'public.household_onboarding','TRUNCATE')) as onboarding_write,
                  has_function_privilege(current_user,to_regprocedure('public.lock_active_application_user(uuid)'),'EXECUTE') as account_lock_execute,
+                 not has_function_privilege(current_user,to_regprocedure('public.lock_household_command_state(uuid,uuid,uuid,text)'),'EXECUTE') as superseded_household_lock_denied,
                  (select pg_get_userbyid(p.proowner)='home_os_migrator' and p.prosecdef and p.proconfig=ARRAY['search_path=pg_catalog, pg_temp'] from pg_proc p where p.oid=to_regprocedure('public.lock_active_application_user(uuid)')) as account_lock_hardened,
                  exists (select 1 from pg_proc p cross join lateral aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) acl where p.oid=to_regprocedure('public.lock_active_application_user(uuid)') and acl.grantee=0 and acl.privilege_type='EXECUTE') as account_lock_public_execute,
+                 (select count(function.oid)=5 and bool_and(has_function_privilege(current_user,capability.oid,'EXECUTE') and pg_get_userbyid(function.proowner)='home_os_migrator' and function.prosecdef and function.proconfig=ARRAY['search_path=pg_catalog, pg_temp'] and not exists (select 1 from aclexplode(coalesce(function.proacl,acldefault('f',function.proowner))) acl where acl.grantee=0 and acl.privilege_type='EXECUTE'))
+                    from unnest(ARRAY[to_regprocedure('public.lock_household_command_state(uuid,uuid,uuid,uuid,text)'),to_regprocedure('public.persist_household_name_from_core(uuid,uuid,text,text)'),to_regprocedure('public.persist_household_selection_from_core(uuid,uuid,uuid)'),to_regprocedure('public.persist_household_membership_role_from_core(uuid,uuid,uuid,uuid,integer,integer,text)'),to_regprocedure('public.persist_household_membership_end_from_core(uuid,uuid,uuid,uuid,integer,integer,text,timestamptz)')]) as capability(oid)
+                    left join pg_proc function on function.oid=capability.oid) as household_command_capabilities,
                  (select has_table_privilege(current_user,c.oid,'SELECT') from pg_class c join pg_namespace n on n.oid=c.relnamespace where n.nspname='drizzle' and c.relname='__drizzle_migrations') as history_read,
                  has_database_privilege(current_user,current_database(),'CREATE') as database_create
         `);
@@ -215,6 +219,10 @@ async function main() {
             access.rows[0]?.account_lock_hardened !== true) ||
           (migrationState === "UP_TO_DATE" &&
             access.rows[0]?.account_lock_public_execute !== false) ||
+          (migrationState === "UP_TO_DATE" &&
+            access.rows[0]?.superseded_household_lock_denied !== true) ||
+          (migrationState === "UP_TO_DATE" &&
+            access.rows[0]?.household_command_capabilities !== true) ||
           access.rows[0]?.history_read !== false ||
           access.rows[0]?.database_create !== false ||
           actual.public_create !== false ||

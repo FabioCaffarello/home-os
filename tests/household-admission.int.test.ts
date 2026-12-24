@@ -9,6 +9,7 @@ import {
   GetMyHousehold,
   type InvitationCodeService,
   IssueHouseholdInvitation,
+  LeaveHousehold,
   ListHouseholdInvitations,
   ListMyAdmissionRequests,
   ListMyHouseholds,
@@ -21,8 +22,8 @@ import { ApplicationUserId } from "../packages/core/src/identity";
 import { openDatabase } from "../packages/database/src/index";
 import { Uuid } from "../packages/kernel/src/index";
 import {
+  createHouseholdCommandUnitOfWork,
   PostgresHouseholdInvitationRepository,
-  PostgresHouseholdMembershipAdministrationRepository,
   PostgresHouseholdRepository,
 } from "../packages/persistence-postgres/src/household";
 
@@ -84,6 +85,7 @@ it("enforces Household invitation lifecycle, authorization, rate limit and atomi
       const actorH = randomUUID();
       const actorI = randomUUID();
       const actorJ = randomUUID();
+      const actorK = randomUUID();
       const houseA = randomUUID();
       const houseC = randomUUID();
       await client.query(
@@ -91,7 +93,8 @@ it("enforces Household invitation lifecycle, authorization, rate limit and atomi
           ($1, 'admission-A', true), ($2, 'admission-B', true), ($3, 'admission-C', true),
           ($4, 'admission-D', true), ($5, 'admission-E', true), ($6, 'admission-F', true),
           ($7, 'admission-G', true), ($8, 'admission-H', true),
-          ($9, 'admission-I', true), ($10, 'admission-J', true)`,
+          ($9, 'admission-I', true), ($10, 'admission-J', true),
+          ($11, 'admission-K', true)`,
         [
           actorA,
           actorB,
@@ -103,6 +106,7 @@ it("enforces Household invitation lifecycle, authorization, rate limit and atomi
           actorH,
           actorI,
           actorJ,
+          actorK,
         ],
       );
       await client.query(
@@ -115,6 +119,11 @@ it("enforces Household invitation lifecycle, authorization, rate limit and atomi
           ($4, $5, 'administrator', true)`,
         [houseA, actorA, actorE, houseC, actorC],
       );
+      await client.query(
+        `insert into household_membership (household_id, application_user_id, role, is_selected) values
+          ($1, $3, 'member', true), ($2, $3, 'member', false)`,
+        [houseA, houseC, actorK],
+      );
 
       const principalA = { userId: new ApplicationUserId(actorA) };
       const principalB = { userId: new ApplicationUserId(actorB) };
@@ -126,6 +135,7 @@ it("enforces Household invitation lifecycle, authorization, rate limit and atomi
       const principalH = { userId: new ApplicationUserId(actorH) };
       const principalI = { userId: new ApplicationUserId(actorI) };
       const principalJ = { userId: new ApplicationUserId(actorJ) };
+      const principalK = { userId: new ApplicationUserId(actorK) };
       const repoOne = new PostgresHouseholdInvitationRepository(databaseOne.db);
       const repoTwo = new PostgresHouseholdInvitationRepository(databaseTwo.db);
       const codes = new TestInvitationCodes();
@@ -285,11 +295,9 @@ it("enforces Household invitation lifecycle, authorization, rate limit and atomi
       if (!admittedMembership)
         throw new Error("Expected approved member period");
       const closedAt = new Date(admittedMembership.created_at.getTime() + 1000);
-      const membershipAdministration =
-        new PostgresHouseholdMembershipAdministrationRepository(databaseOne.db);
       await expect(
         new RemoveHouseholdMember(
-          membershipAdministration,
+          createHouseholdCommandUnitOfWork(databaseOne.db),
           () => closedAt,
         ).execute({
           principal: principalA,
@@ -381,10 +389,9 @@ it("enforces Household invitation lifecycle, authorization, rate limit and atomi
         ],
       });
       expect(
-        await new SelectMyHousehold(householdRepository).execute(
-          principalA,
-          new Uuid(houseC),
-        ),
+        await new SelectMyHousehold(
+          createHouseholdCommandUnitOfWork(databaseOne.db),
+        ).execute(principalA, new Uuid(houseC)),
       ).toEqual({
         ok: true,
         value: { householdId: new Uuid(houseC), changed: true },
@@ -399,10 +406,9 @@ it("enforces Household invitation lifecycle, authorization, rate limit and atomi
         },
       });
       expect(
-        await new SelectMyHousehold(householdRepository).execute(
-          principalA,
-          new Uuid(houseC),
-        ),
+        await new SelectMyHousehold(
+          createHouseholdCommandUnitOfWork(databaseOne.db),
+        ).execute(principalA, new Uuid(houseC)),
       ).toEqual({
         ok: true,
         value: { householdId: new Uuid(houseC), changed: false },
@@ -412,18 +418,16 @@ it("enforces Household invitation lifecycle, authorization, rate limit and atomi
         error: "not-authorized",
       });
       expect(
-        await new SelectMyHousehold(householdRepository).execute(
-          principalG,
-          new Uuid(houseC),
-        ),
+        await new SelectMyHousehold(
+          createHouseholdCommandUnitOfWork(databaseOne.db),
+        ).execute(principalG, new Uuid(houseC)),
       ).toEqual({ ok: false, error: "not-member" });
       const competingSelections = await Promise.all([
-        new SelectMyHousehold(householdRepository).execute(
-          principalA,
-          new Uuid(houseA),
-        ),
         new SelectMyHousehold(
-          new PostgresHouseholdRepository(databaseTwo.db),
+          createHouseholdCommandUnitOfWork(databaseOne.db),
+        ).execute(principalA, new Uuid(houseA)),
+        new SelectMyHousehold(
+          createHouseholdCommandUnitOfWork(databaseTwo.db),
         ).execute(principalA, new Uuid(houseC)),
       ]);
       expect(competingSelections.every((value) => value.ok)).toBe(true);
@@ -436,15 +440,77 @@ it("enforces Household invitation lifecycle, authorization, rate limit and atomi
         selectedAfterRace.rows[0]?.household_id,
       );
       expect(selectedAfterRace.rows).toHaveLength(1);
-      expect(
-        await new SelectMyHousehold(householdRepository).execute(
-          principalA,
-          new Uuid(houseA),
-        ),
-      ).toMatchObject({
-        ok: true,
-        value: { changed: selectedAfterRace.rows[0]?.household_id !== houseA },
-      });
+      await new SelectMyHousehold(
+        createHouseholdCommandUnitOfWork(databaseOne.db),
+      ).execute(principalA, new Uuid(houseA));
+      const householdAMembership = await client.query<{
+        id: string;
+        role_version: number;
+      }>(
+        `select id::text as id, role_version from household_membership
+          where household_id = $1::uuid and application_user_id = $2::uuid and ended_at is null`,
+        [houseA, actorK],
+      );
+      const membershipToLeave = householdAMembership.rows[0];
+      if (!membershipToLeave)
+        throw new Error("Expected selected membership fixture");
+      const leaveRaceAt = await client.query<{ at: Date }>(
+        "select clock_timestamp() + interval '1 second' as at",
+      );
+      const leaveAt = leaveRaceAt.rows[0]?.at;
+      if (!leaveAt) throw new Error("Expected concurrent exit timestamp");
+      const selectionAndExit = await Promise.all([
+        new SelectMyHousehold(
+          createHouseholdCommandUnitOfWork(databaseOne.db),
+        ).execute(principalK, new Uuid(houseC)),
+        new LeaveHousehold(
+          createHouseholdCommandUnitOfWork(databaseTwo.db),
+          () => leaveAt,
+        ).execute({
+          principal: principalK,
+          householdId: new Uuid(houseA),
+          membershipId: new Uuid(membershipToLeave.id),
+          expectedRoleVersion: membershipToLeave.role_version,
+        }),
+      ]);
+      expect(selectionAndExit[0]).toMatchObject({ ok: true });
+      expect([
+        "not-selected",
+        "last-active-administrator",
+        undefined,
+      ]).toContain(
+        selectionAndExit[1].ok ? undefined : selectionAndExit[1].error,
+      );
+      const selectionAfterExitRace = await client.query<{
+        household_id: string;
+        count: string;
+      }>(
+        `select max(household_id::text) as household_id, count(*)::text as count
+           from household_membership where application_user_id = $1::uuid and is_selected and ended_at is null`,
+        [actorK],
+      );
+      expect(selectionAfterExitRace.rows[0]?.count).toBe("1");
+      const endedAfterRace = await client.query<{
+        ended_at: Date | null;
+        is_selected: boolean;
+      }>(
+        "select ended_at, is_selected from household_membership where id = $1::uuid",
+        [membershipToLeave.id],
+      );
+      if (endedAfterRace.rows[0]?.ended_at)
+        expect(endedAfterRace.rows[0]?.is_selected).toBe(false);
+      const restoreHouseA = await new SelectMyHousehold(
+        createHouseholdCommandUnitOfWork(databaseOne.db),
+      ).execute(principalK, new Uuid(houseA));
+      if (endedAfterRace.rows[0]?.ended_at)
+        expect(restoreHouseA).toEqual({ ok: false, error: "not-member" });
+      else
+        expect(restoreHouseA).toMatchObject({
+          ok: true,
+          value: {
+            changed: selectionAfterExitRace.rows[0]?.household_id !== houseA,
+          },
+        });
 
       await client.query(
         "insert into household_membership (household_id, application_user_id, role, is_selected) values ($1::uuid, $2::uuid, 'member', false)",
@@ -456,9 +522,11 @@ it("enforces Household invitation lifecycle, authorization, rate limit and atomi
       );
       expect(membershipCount.rows[0]?.count).toBe("2");
 
-      const authorityInvite = await issueWith(principalA);
+      const authorityInvite = await issueWith(principalA, randomUUID(), houseA);
       if (!authorityInvite.ok || !authorityInvite.value.code)
-        throw new Error("Expected authority revalidation invitation");
+        throw new Error(
+          `Expected authority revalidation invitation: ${JSON.stringify(authorityInvite)}`,
+        );
       expect(
         await new ClaimHouseholdInvitation(repoOne, codes, () => clock).execute(
           {
@@ -648,10 +716,9 @@ it("enforces Household invitation lifecycle, authorization, rate limit and atomi
         await new GetMyHousehold(householdRepository).execute(principalJ),
       ).toEqual({ status: "selection-unavailable" });
       expect(
-        await new SelectMyHousehold(householdRepository).execute(
-          principalJ,
-          new Uuid(houseC),
-        ),
+        await new SelectMyHousehold(
+          createHouseholdCommandUnitOfWork(databaseOne.db),
+        ).execute(principalJ, new Uuid(houseC)),
       ).toMatchObject({ ok: true, value: { changed: true } });
       await client.query(
         "update application_user set active = false where id = $1::uuid",
@@ -663,10 +730,9 @@ it("enforces Household invitation lifecycle, authorization, rate limit and atomi
         status: "account-inactive",
       });
       expect(
-        await new SelectMyHousehold(householdRepository).execute(
-          principalJ,
-          new Uuid(houseC),
-        ),
+        await new SelectMyHousehold(
+          createHouseholdCommandUnitOfWork(databaseOne.db),
+        ).execute(principalJ, new Uuid(houseC)),
       ).toEqual({ ok: false, error: "account-inactive" });
 
       const inactiveRequesterInvite = await issueWith(principalA);

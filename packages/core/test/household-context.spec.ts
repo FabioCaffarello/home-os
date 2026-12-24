@@ -3,17 +3,18 @@ import {
   type HouseholdContextRepository,
   HouseholdId,
   HouseholdMembership,
+  HouseholdMembershipId,
   HouseholdName,
   ListMyHouseholds,
   SelectMyHousehold,
 } from "@home-os/core/household";
 import { ApplicationUserId } from "@home-os/core/identity";
-import { Uuid } from "@home-os/kernel";
 import { describe, expect, it } from "vitest";
+import { InMemoryHouseholdCommandStore } from "./support/household/in-memory-household-command-store";
 
 const userId = new ApplicationUserId("123e4567-e89b-42d3-a456-426614174000");
-const firstId = new Uuid("123e4567-e89b-42d3-a456-426614174001");
-const secondId = new Uuid("123e4567-e89b-42d3-a456-426614174002");
+const firstId = new HouseholdId("123e4567-e89b-42d3-a456-426614174001");
+const secondId = new HouseholdId("123e4567-e89b-42d3-a456-426614174002");
 
 describe("Household context use cases", () => {
   it("lists only the local memberships and marks the persisted selection", async () => {
@@ -30,9 +31,11 @@ describe("Household context use cases", () => {
                 name.value,
               ),
               membership: new HouseholdMembership(
-                new Uuid("123e4567-e89b-42d3-a456-426614174003"),
+                new HouseholdMembershipId(
+                  "123e4567-e89b-42d3-a456-426614174003",
+                ),
                 firstId,
-                applicationUserId,
+                new ApplicationUserId(applicationUserId.toString()),
                 "administrator",
               ),
               selected: true,
@@ -43,18 +46,17 @@ describe("Household context use cases", () => {
                 name.value,
               ),
               membership: new HouseholdMembership(
-                new Uuid("123e4567-e89b-42d3-a456-426614174004"),
+                new HouseholdMembershipId(
+                  "123e4567-e89b-42d3-a456-426614174004",
+                ),
                 secondId,
-                applicationUserId,
+                new ApplicationUserId(applicationUserId.toString()),
                 "member",
               ),
               selected: false,
             },
           ],
         };
-      },
-      async selectMyHousehold() {
-        return { ok: false, error: "not-member" };
       },
     };
     await expect(
@@ -69,26 +71,25 @@ describe("Household context use cases", () => {
   });
 
   it("passes only the explicit household target to the selection operation", async () => {
-    let target: Uuid | undefined;
-    const repository: HouseholdContextRepository = {
-      async listMyHouseholds() {
-        return { status: "selection-unavailable" };
-      },
-      async selectMyHousehold(input) {
-        expect(input.applicationUserId).toBe(userId);
-        target = input.householdId;
-        return {
-          ok: true,
-          value: { householdId: input.householdId, changed: false },
-        };
-      },
-    };
+    const name = HouseholdName.parse("Casa Azul");
+    if (!name.ok) throw new Error("Expected valid household name");
+    const store = new InMemoryHouseholdCommandStore();
+    store.seedHousehold(new Household(secondId, name.value));
+    const membership = new HouseholdMembership(
+      new HouseholdMembershipId("123e4567-e89b-42d3-a456-426614174005"),
+      secondId,
+      userId,
+      "member",
+      1,
+      false,
+    );
+    store.seedMembership(membership);
     await expect(
-      new SelectMyHousehold(repository).execute({ userId }, secondId),
+      new SelectMyHousehold(store).execute({ userId }, secondId),
     ).resolves.toEqual({
       ok: true,
-      value: { householdId: secondId, changed: false },
+      value: { householdId: secondId, changed: true },
     });
-    expect(target).toBe(secondId);
+    expect(store.getMembership(membership.id)?.selected).toBe(true);
   });
 });

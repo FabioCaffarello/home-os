@@ -1,11 +1,11 @@
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { promisify } from "node:util";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
-import { promisify } from "node:util";
 import pg from "pg";
 import { expect, it } from "vitest";
 
@@ -50,7 +50,7 @@ it("applies ordered migrations once, reports status, and rejects schema drift", 
     );
     const first = simultaneous.find((result) => result.status === "fulfilled");
     expect(first?.status === "fulfilled" ? first.value.stdout : "").toMatch(
-      /"applied":(0|24)/,
+      /"applied":(0|28)/,
     );
     const second = await run(
       "pnpm",
@@ -77,7 +77,7 @@ it("applies ordered migrations once, reports status, and rejects schema drift", 
       const history = await targetClient.query(
         "select hash,created_at::text from drizzle.__drizzle_migrations order by created_at,id",
       );
-      expect(history.rows).toHaveLength(24);
+      expect(history.rows).toHaveLength(28);
       await targetClient.query(
         "update drizzle.__drizzle_migrations set hash=$1",
         ["0".repeat(64)],
@@ -251,7 +251,7 @@ it("continues from the verified baseline migration without rewriting it", async 
       ["exec", "tsx", "packages/database/src/migrate.ts"],
       { env, timeout: 30000 },
     );
-    expect(applied.stdout).toContain('"applied":23');
+    expect(applied.stdout).toContain('"applied":27');
     const status = await run(
       "pnpm",
       ["exec", "tsx", "packages/database/src/migrate.ts"],

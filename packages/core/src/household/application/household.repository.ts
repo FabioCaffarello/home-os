@@ -1,5 +1,5 @@
 import type { IdentitySubject } from "@home-os/core/identity";
-import type { Result, Uuid } from "@home-os/kernel";
+import type { Uuid } from "@home-os/kernel";
 import type { Household } from "../domain/household";
 import type { HouseholdMembership } from "../domain/household-membership";
 
@@ -12,14 +12,6 @@ export type HouseholdResolution =
   | { status: "selected"; access: HouseholdAccess }
   | { status: "onboarding" }
   | { status: "selection-unavailable" };
-
-export type HouseholdRenameResult = {
-  household: Household;
-  changed: boolean;
-};
-
-export type HouseholdRenameError =
-  "account-inactive" | "not-authorized" | "not-selected" | "conflict";
 
 export type HouseholdDirectoryMember = {
   membership: HouseholdMembership;
@@ -46,12 +38,6 @@ export interface HouseholdRepository {
   resolveSelectionForMemberId(
     applicationUserId: Uuid,
   ): Promise<HouseholdResolution>;
-
-  renameSelectedForAdministrator(input: {
-    applicationUserId: Uuid;
-    household: Household;
-    expectedName: string;
-  }): Promise<Result<HouseholdRenameResult, HouseholdRenameError>>;
 
   listMyHouseholdMembers(input: {
     applicationUserId: Uuid;

@@ -261,6 +261,12 @@ export class HouseholdWorkerE2eDatabase {
             `ALTER FUNCTION public.leave_household_membership(uuid, uuid, uuid, integer, timestamptz) OWNER TO ${pg.escapeIdentifier(this.roleTarget.migrator)}`,
           );
           for (const signature of [
+            "lock_household_command_state(uuid, uuid, uuid, text)",
+            "lock_household_command_state(uuid, uuid, uuid, uuid, text)",
+            "persist_household_name_from_core(uuid, uuid, text, text)",
+            "persist_household_selection_from_core(uuid, uuid, uuid)",
+            "persist_household_membership_role_from_core(uuid, uuid, uuid, uuid, integer, integer, text)",
+            "persist_household_membership_end_from_core(uuid, uuid, uuid, uuid, integer, integer, text, timestamptz)",
             "issue_household_invitation(uuid, uuid, uuid, uuid, text, timestamptz)",
             "list_household_invitations(uuid, timestamptz)",
             "revoke_household_invitation(uuid, uuid, timestamptz)",

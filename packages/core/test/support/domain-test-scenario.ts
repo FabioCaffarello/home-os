@@ -8,7 +8,7 @@ import {
   HouseholdId,
   HouseholdInvitation,
   HouseholdMembership,
-  HouseholdMembershipPeriod,
+  HouseholdMembershipId,
   HouseholdName,
   type HouseholdRole,
   INVITATION_LIFETIME_MS,
@@ -63,18 +63,20 @@ export class DomainTestScenario {
 
   membership(
     input: {
-      householdId?: Uuid;
-      applicationUserId?: Uuid;
+      householdId?: HouseholdId;
+      applicationUserId?: LocalApplicationUserId;
       role?: HouseholdRole;
       roleVersion?: number;
     } = {},
   ): HouseholdMembership {
     return new HouseholdMembership(
-      this.uuid(),
-      input.householdId ?? this.uuid(),
-      input.applicationUserId ?? this.uuid(),
+      new HouseholdMembershipId(this.nextUuid()),
+      input.householdId ?? new HouseholdId(this.nextUuid()),
+      input.applicationUserId ?? new LocalApplicationUserId(this.nextUuid()),
       input.role ?? "member",
       input.roleVersion ?? 1,
+      false,
+      this.clock.now(),
     );
   }
 
@@ -88,13 +90,15 @@ export class DomainTestScenario {
       endedByUserId?: LocalApplicationUserId;
       endReason?: "admin-removed" | "voluntary-exit";
     } = {},
-  ): HouseholdMembershipPeriod {
+  ): HouseholdMembership {
     const endedAt = input.endedAt ?? null;
-    return new HouseholdMembershipPeriod(
-      this.uuid(),
+    return new HouseholdMembership(
+      new HouseholdMembershipId(this.nextUuid()),
       input.householdId ?? new HouseholdId(this.nextUuid()),
       input.applicationUserId ?? new LocalApplicationUserId(this.nextUuid()),
       input.role ?? "member",
+      1,
+      false,
       input.createdAt ?? this.clock.now(),
       endedAt,
       input.endedByUserId ??
@@ -140,12 +144,12 @@ export class DomainTestScenario {
     const terms = new AgreementTerms([
       {
         membershipId: firstMembershipId,
-        applicationUserId: proposerId,
+        applicationUserId: new LocalApplicationUserId(proposerId.toString()),
         weightBasisPoints: 5_000,
       },
       {
         membershipId: secondMembershipId,
-        applicationUserId: this.uuid(),
+        applicationUserId: new LocalApplicationUserId(this.nextUuid()),
         weightBasisPoints: 5_000,
       },
     ]);

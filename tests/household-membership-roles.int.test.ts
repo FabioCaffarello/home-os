@@ -3,9 +3,63 @@ import { drizzle } from "drizzle-orm/node-postgres";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import pg from "pg";
 import { expect, it } from "vitest";
+import {
+  ChangeHouseholdMemberRole,
+  LeaveHousehold,
+  RemoveHouseholdMember,
+} from "../packages/core/src/household";
+import { ApplicationUserId } from "../packages/core/src/identity";
 import { openDatabase } from "../packages/database/src/index";
 import { Uuid } from "../packages/kernel/src/index";
-import { PostgresHouseholdMembershipAdministrationRepository } from "../packages/persistence-postgres/src/household";
+import { createHouseholdCommandUnitOfWork } from "../packages/persistence-postgres/src/household";
+
+function administrationCommands(
+  database: ReturnType<typeof openDatabase>["db"],
+) {
+  const unitOfWork = createHouseholdCommandUnitOfWork(database);
+  const principal = (userId: Uuid) => ({
+    userId: new ApplicationUserId(userId.toString()),
+  });
+  return {
+    changeRole: (input: {
+      actorUserId: Uuid;
+      householdId: Uuid;
+      targetUserId: Uuid;
+      membershipId: Uuid;
+      role: "administrator" | "member";
+      expectedRoleVersion: number;
+      expectedActorRoleVersion: number;
+    }) =>
+      new ChangeHouseholdMemberRole(unitOfWork).execute({
+        principal: principal(input.actorUserId),
+        ...input,
+      }),
+    removeMember: (input: {
+      actorUserId: Uuid;
+      householdId: Uuid;
+      targetUserId: Uuid;
+      membershipId: Uuid;
+      expectedTargetRoleVersion: number;
+      expectedActorRoleVersion: number;
+      now: Date;
+    }) =>
+      new RemoveHouseholdMember(unitOfWork, () => input.now).execute({
+        principal: principal(input.actorUserId),
+        ...input,
+      }),
+    leaveHousehold: (input: {
+      actorUserId: Uuid;
+      householdId: Uuid;
+      membershipId: Uuid;
+      expectedRoleVersion: number;
+      now: Date;
+    }) =>
+      new LeaveHousehold(unitOfWork, () => input.now).execute({
+        principal: principal(input.actorUserId),
+        ...input,
+      }),
+  };
+}
 
 const adminUrl = process.env.HOME_OS_TEST_DATABASE_URL;
 if (
@@ -106,12 +160,8 @@ it("serializes Household role changes and protects the last active administrator
         ],
       );
 
-      const first = new PostgresHouseholdMembershipAdministrationRepository(
-        firstDatabase.db,
-      );
-      const second = new PostgresHouseholdMembershipAdministrationRepository(
-        secondDatabase.db,
-      );
+      const first = administrationCommands(firstDatabase.db);
+      const second = administrationCommands(secondDatabase.db);
       const membershipIdFor = async (householdId: string, userId: string) => {
         const result = await client.query<{ id: string }>(
           `select id::text as id from household_membership
@@ -303,6 +353,21 @@ it("serializes Household role changes and protects the last active administrator
             and ended_at is null`,
         [houseA, actorA],
       );
+      await client.query(
+        "update application_user set active = false where id = $1::uuid",
+        [actorC],
+      );
+      await expect(
+        first.changeRole({
+          actorUserId: new Uuid(actorA),
+          householdId: new Uuid(houseA),
+          targetUserId: new Uuid(actorA),
+          membershipId: actorAMembershipId,
+          role: "member",
+          expectedRoleVersion: 1,
+          expectedActorRoleVersion: 1,
+        }),
+      ).resolves.toEqual({ ok: false, error: "last-active-administrator" });
       await expect(
         first.removeMember({
           actorUserId: new Uuid(actorA),
@@ -311,7 +376,7 @@ it("serializes Household role changes and protects the last active administrator
           membershipId: actorCMembershipId,
           expectedTargetRoleVersion: 1,
           expectedActorRoleVersion: 1,
-          now: new Date("2026-12-23T12:00:00.000Z"),
+          now: new Date("2030-12-23T12:00:00.000Z"),
         }),
       ).resolves.toEqual({ ok: true, value: { changed: true } });
 
@@ -363,7 +428,7 @@ it("serializes Household role changes and protects the last active administrator
           householdId: new Uuid(houseA),
           membershipId: actorAMembershipId,
           expectedRoleVersion: 1,
-          now: new Date("2026-12-23T12:00:00.000Z"),
+          now: new Date("2030-12-23T12:00:00.000Z"),
         }),
       ).resolves.toEqual({
         ok: false,
@@ -457,7 +522,7 @@ it("serializes Household role changes and protects the last active administrator
           membershipId: memberDMembershipId,
           expectedTargetRoleVersion: 1,
           expectedActorRoleVersion: 1,
-          now: new Date("2026-12-23T12:00:00.000Z"),
+          now: new Date("2030-12-23T12:00:00.000Z"),
         }),
       ).resolves.toEqual({ ok: true, value: { changed: true } });
 
@@ -473,26 +538,57 @@ it("serializes Household role changes and protects the last active administrator
         }),
       ).resolves.toEqual({ ok: false, error: "last-active-administrator" });
 
-      const concurrency = await Promise.all([
-        first.changeRole({
-          actorUserId: new Uuid(concurrentF),
-          householdId: new Uuid(houseC),
-          targetUserId: new Uuid(concurrentF),
-          membershipId: concurrentFMembershipId,
-          role: "member",
-          expectedRoleVersion: 1,
-          expectedActorRoleVersion: 1,
-        }),
-        second.changeRole({
-          actorUserId: new Uuid(concurrentG),
-          householdId: new Uuid(houseC),
-          targetUserId: new Uuid(concurrentG),
-          membershipId: concurrentGMembershipId,
-          role: "member",
-          expectedRoleVersion: 1,
-          expectedActorRoleVersion: 1,
-        }),
-      ]);
+      const barrier = new pg.Client({ connectionString: target.toString() });
+      await barrier.connect();
+      await barrier.query("begin");
+      await barrier.query(
+        "select id from household where id = $1::uuid for update",
+        [houseC],
+      );
+      let signalFirstStarted!: () => void;
+      let signalSecondStarted!: () => void;
+      const firstStarted = new Promise<void>((resolve) => {
+        signalFirstStarted = resolve;
+      });
+      const secondStarted = new Promise<void>((resolve) => {
+        signalSecondStarted = resolve;
+      });
+      let concurrency: [
+        Awaited<ReturnType<typeof first.changeRole>>,
+        Awaited<ReturnType<typeof second.changeRole>>,
+      ];
+      try {
+        const firstCommand = (() => {
+          signalFirstStarted();
+          return first.changeRole({
+            actorUserId: new Uuid(concurrentF),
+            householdId: new Uuid(houseC),
+            targetUserId: new Uuid(concurrentF),
+            membershipId: concurrentFMembershipId,
+            role: "member",
+            expectedRoleVersion: 1,
+            expectedActorRoleVersion: 1,
+          });
+        })();
+        const secondCommand = (() => {
+          signalSecondStarted();
+          return second.changeRole({
+            actorUserId: new Uuid(concurrentG),
+            householdId: new Uuid(houseC),
+            targetUserId: new Uuid(concurrentG),
+            membershipId: concurrentGMembershipId,
+            role: "member",
+            expectedRoleVersion: 1,
+            expectedActorRoleVersion: 1,
+          });
+        })();
+        await Promise.all([firstStarted, secondStarted]);
+        await barrier.query("commit");
+        concurrency = await Promise.all([firstCommand, secondCommand]);
+      } finally {
+        await barrier.query("rollback").catch(() => {});
+        await barrier.end();
+      }
       expect(concurrency.filter((result) => result.ok)).toHaveLength(1);
       expect(concurrency).toContainEqual({
         ok: false,
@@ -516,7 +612,7 @@ it("serializes Household role changes and protects the last active administrator
           membershipId: concurrentIMembershipId,
           expectedTargetRoleVersion: 1,
           expectedActorRoleVersion: 1,
-          now: new Date("2026-12-23T12:00:00.000Z"),
+          now: new Date("2030-12-23T12:00:00.000Z"),
         }),
         second.removeMember({
           actorUserId: new Uuid(concurrentI),
@@ -600,4 +696,4 @@ it("serializes Household role changes and protects the last active administrator
     }
     await admin.end();
   }
-});
+}, 15_000);

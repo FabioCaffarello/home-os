@@ -7,12 +7,67 @@ import {
   Household,
   HouseholdId,
   HouseholdMembership,
+  HouseholdMembershipId,
   HouseholdName,
 } from "@home-os/core/household";
-import { IdentitySubject } from "@home-os/core/identity";
+import { ApplicationUserId, IdentitySubject } from "@home-os/core/identity";
 import type { PostgresQueryExecutor } from "@home-os/database";
-import { Uuid } from "@home-os/kernel";
+import type { Uuid } from "@home-os/kernel";
 import { sql } from "drizzle-orm";
+import { PersistedStateError } from "../persistence-error";
+
+export function persistedMembership(input: {
+  id: string;
+  householdId: string;
+  applicationUserId: string;
+  role: unknown;
+  roleVersion: unknown;
+  selected: unknown;
+  createdAt: string | null;
+  endedAt: string | null;
+  endedByUserId: string | null;
+  endReason: unknown;
+}) {
+  try {
+    const createdAt = input.createdAt ? new Date(input.createdAt) : null;
+    const endedAt = input.endedAt ? new Date(input.endedAt) : null;
+    if (
+      !createdAt ||
+      !Number.isFinite(createdAt.getTime()) ||
+      (endedAt && !Number.isFinite(endedAt.getTime())) ||
+      typeof input.roleVersion !== "number" ||
+      typeof input.selected !== "boolean"
+    )
+      throw new Error("Invalid persisted membership facts");
+    return HouseholdMembership.reconstitute({
+      id: new HouseholdMembershipId(input.id),
+      householdId: new HouseholdId(input.householdId),
+      applicationUserId: new ApplicationUserId(input.applicationUserId),
+      role: input.role,
+      roleVersion: input.roleVersion,
+      selected: input.selected,
+      createdAt,
+      endedAt,
+      endedByUserId: input.endedByUserId
+        ? new ApplicationUserId(input.endedByUserId)
+        : null,
+      endReason: input.endReason,
+    });
+  } catch (cause) {
+    throw new PersistedStateError("HouseholdMembership", { cause });
+  }
+}
+
+export function persistedHousehold(id: string, rawName: string): Household {
+  try {
+    const name = HouseholdName.parse(rawName);
+    if (!name.ok || name.value.value !== rawName)
+      throw new Error("Invalid persisted Household name");
+    return new Household(new HouseholdId(id), name.value);
+  } catch (cause) {
+    throw new PersistedStateError("Household", { cause });
+  }
+}
 
 /** PostgreSQL adapter for membership-scoped Household reads and rename. */
 export class PostgresHouseholdRepository
@@ -27,10 +82,12 @@ export class PostgresHouseholdRepository
       role: "administrator" | "member";
       role_version: number;
       membership_id: string;
+      created_at: string;
       has_membership: boolean;
       onboarding_complete: boolean;
     }>(sql`
       select h.id::text as id, h.name, m.role, m.role_version,
+             m.created_at::text as created_at,
              m.id::text as membership_id,
              exists (
                select 1 from household_membership all_memberships
@@ -54,20 +111,23 @@ export class PostgresHouseholdRepository
       return { status: "onboarding" as const };
     if (!row.has_membership || !row.id || !row.name || !row.role)
       return { status: "selection-unavailable" as const };
-    const name = HouseholdName.parse(row.name);
-    if (!name.ok) throw new Error("Stored household name is invalid");
-    const household = new Household(new HouseholdId(row.id), name.value);
+    const household = persistedHousehold(row.id, row.name);
     return {
       status: "selected" as const,
       access: {
         household,
-        membership: new HouseholdMembership(
-          new Uuid(row.membership_id),
-          household.id,
-          applicationUserId,
-          row.role,
-          row.role_version,
-        ),
+        membership: persistedMembership({
+          id: row.membership_id,
+          householdId: household.id.toString(),
+          applicationUserId: applicationUserId.toString(),
+          role: row.role,
+          roleVersion: row.role_version,
+          selected: true,
+          createdAt: row.created_at,
+          endedAt: null,
+          endedByUserId: null,
+          endReason: null,
+        }),
       },
     };
   }
@@ -84,6 +144,10 @@ export class PostgresHouseholdRepository
       role_version: number | null;
       membership_id: string | null;
       is_selected: boolean | null;
+      membership_created_at: string | null;
+      membership_ended_at: string | null;
+      membership_ended_by: string | null;
+      membership_end_reason: string | null;
     }>(sql`
       select account.active,
              exists (
@@ -102,7 +166,11 @@ export class PostgresHouseholdRepository
              membership.role,
              membership.role_version,
              membership.id::text as membership_id,
-             membership.is_selected
+             membership.is_selected,
+             membership.created_at::text as membership_created_at,
+             membership.ended_at::text as membership_ended_at,
+             membership.ended_by_user_id::text as membership_ended_by,
+             membership.end_reason as membership_end_reason
         from public.application_user account
         left join public.household_membership membership
           on membership.application_user_id = account.id
@@ -127,106 +195,30 @@ export class PostgresHouseholdRepository
     return {
       status: "available" as const,
       households: memberships.map((row) => {
-        const name = HouseholdName.parse(row.household_name as string);
-        if (!name.ok) throw new Error("Stored household name is invalid");
-        const householdId = new Uuid(row.household_id as string);
+        const household = persistedHousehold(
+          row.household_id as string,
+          row.household_name as string,
+        );
+        const householdId = household.id;
         return {
-          household: new Household(
-            new HouseholdId(householdId.toString()),
-            name.value,
-          ),
-          membership: new HouseholdMembership(
-            new Uuid(row.membership_id as string),
-            householdId,
-            applicationUserId,
-            row.role as "administrator" | "member",
-            row.role_version as number,
-          ),
+          household,
+          membership: persistedMembership({
+            id: row.membership_id as string,
+            householdId: householdId.toString(),
+            applicationUserId: applicationUserId.toString(),
+            role: row.role,
+            roleVersion: row.role_version as number,
+            selected: row.is_selected === true,
+            createdAt: row.membership_created_at,
+            endedAt: row.membership_ended_at,
+            endedByUserId: row.membership_ended_by
+              ? row.membership_ended_by
+              : null,
+            endReason: row.membership_end_reason,
+          }),
           selected: row.is_selected === true,
         };
       }),
-    };
-  }
-
-  async selectMyHousehold(input: {
-    applicationUserId: Uuid;
-    householdId: Uuid;
-  }) {
-    const rows = await this.database.execute<{
-      outcome: string;
-      household_id: string | null;
-    }>(sql`
-      select outcome, household_id::text as household_id
-        from public.select_my_household(
-          ${input.applicationUserId.toString()}::uuid,
-          ${input.householdId.toString()}::uuid
-        )
-    `);
-    const row = rows.rows[0];
-    if (!row) throw new Error("Household selection returned no outcome");
-    if (row.outcome === "account-inactive")
-      return { ok: false as const, error: "account-inactive" as const };
-    if (row.outcome === "not-member")
-      return { ok: false as const, error: "not-member" as const };
-    if (row.outcome === "conflict")
-      return { ok: false as const, error: "conflict" as const };
-    if (
-      (row.outcome !== "selected" && row.outcome !== "unchanged") ||
-      row.household_id !== input.householdId.toString()
-    )
-      throw new Error("Household selection returned an invalid outcome");
-    return {
-      ok: true as const,
-      value: {
-        householdId: input.householdId,
-        changed: row.outcome === "selected",
-      },
-    };
-  }
-
-  async renameSelectedForAdministrator(input: {
-    applicationUserId: Uuid;
-    household: Household;
-    expectedName: string;
-  }) {
-    const result = await this.database.execute<{
-      outcome: string;
-      current_name: string | null;
-    }>(sql`
-      select outcome, current_name
-      from public.rename_selected_household(
-        ${input.applicationUserId.toString()}::uuid,
-        ${input.household.id.toString()}::uuid,
-        ${input.expectedName},
-        ${input.household.name.value}
-      )
-    `);
-    const row = result.rows[0];
-    if (!row) throw new Error("Household rename returned no outcome");
-    if (row.outcome === "account-inactive")
-      return { ok: false as const, error: "account-inactive" as const };
-    if (row.outcome === "not-authorized")
-      return { ok: false as const, error: "not-authorized" as const };
-    if (row.outcome === "not-selected")
-      return { ok: false as const, error: "not-selected" as const };
-    if (row.outcome === "conflict")
-      return { ok: false as const, error: "conflict" as const };
-    if (
-      (row.outcome !== "updated" && row.outcome !== "unchanged") ||
-      row.current_name === null
-    )
-      throw new Error("Household rename returned an invalid outcome");
-    const name = HouseholdName.parse(row.current_name);
-    if (!name.ok) throw new Error("Stored household name is invalid");
-    return {
-      ok: true as const,
-      value: {
-        household: new Household(
-          new HouseholdId(input.household.id.toString()),
-          name.value,
-        ),
-        changed: row.outcome === "updated",
-      },
     };
   }
 
@@ -244,10 +236,13 @@ export class PostgresHouseholdRepository
       viewer_role: "administrator" | "member" | null;
       viewer_role_version: number | null;
       viewer_membership_id: string | null;
+      viewer_created_at: string | null;
       member_user_id: string | null;
       member_role: "administrator" | "member" | null;
       member_role_version: number | null;
       member_membership_id: string | null;
+      member_is_selected: boolean | null;
+      member_created_at: string | null;
       identity_subject: string | null;
       member_active: boolean | null;
     }>(sql`
@@ -268,11 +263,12 @@ export class PostgresHouseholdRepository
                selected.role as viewer_role,
                selected.role_version as viewer_role_version,
                selected.id::text as viewer_membership_id,
+               selected.created_at::text as viewer_created_at,
                household.name as household_name
           from public.application_user account
           left join lateral (
             select membership.id, membership.household_id, membership.role,
-                   membership.role_version
+                   membership.role_version, membership.created_at
               from public.household_membership membership
              where membership.application_user_id = account.id
                and membership.is_selected
@@ -287,6 +283,8 @@ export class PostgresHouseholdRepository
                membership.role,
                membership.role_version,
                membership.id as membership_id,
+               membership.is_selected as member_is_selected,
+               membership.created_at::text as member_created_at,
                account.identity_subject,
                account.active as member_active
           from viewer
@@ -308,10 +306,13 @@ export class PostgresHouseholdRepository
              viewer.viewer_role,
              viewer.viewer_role_version,
              viewer.viewer_membership_id,
+             viewer.viewer_created_at,
              directory_page.application_user_id::text as member_user_id,
              directory_page.role as member_role,
              directory_page.role_version as member_role_version,
              directory_page.membership_id::text as member_membership_id,
+             directory_page.member_is_selected,
+             directory_page.member_created_at,
              directory_page.identity_subject,
              directory_page.member_active
         from viewer
@@ -327,21 +328,22 @@ export class PostgresHouseholdRepository
     if (!row.household_name || !row.viewer_role)
       return { status: "selection-unavailable" as const };
 
-    const householdName = HouseholdName.parse(row.household_name);
-    if (!householdName.ok) throw new Error("Stored household name is invalid");
-    const householdId = new Uuid(row.household_id);
+    const household = persistedHousehold(row.household_id, row.household_name);
+    const householdId = household.id;
     const access = {
-      household: new Household(
-        new HouseholdId(householdId.toString()),
-        householdName.value,
-      ),
-      membership: new HouseholdMembership(
-        new Uuid(row.viewer_membership_id as string),
-        householdId,
-        input.applicationUserId,
-        row.viewer_role,
-        row.viewer_role_version as number,
-      ),
+      household,
+      membership: persistedMembership({
+        id: row.viewer_membership_id as string,
+        householdId: householdId.toString(),
+        applicationUserId: input.applicationUserId.toString(),
+        role: row.viewer_role,
+        roleVersion: row.viewer_role_version as number,
+        selected: true,
+        createdAt: row.viewer_created_at,
+        endedAt: null,
+        endedByUserId: null,
+        endReason: null,
+      }),
     };
 
     const directoryRows = result.rows.filter(
@@ -366,13 +368,18 @@ export class PostgresHouseholdRepository
           if (!identitySubject.ok)
             throw new Error("Stored application identity is invalid");
           return {
-            membership: new HouseholdMembership(
-              new Uuid(member.member_membership_id as string),
-              householdId,
-              new Uuid(member.member_user_id as string),
-              member.member_role as "administrator" | "member",
-              member.member_role_version as number,
-            ),
+            membership: persistedMembership({
+              id: member.member_membership_id as string,
+              householdId: householdId.toString(),
+              applicationUserId: member.member_user_id as string,
+              role: member.member_role,
+              roleVersion: member.member_role_version as number,
+              selected: member.member_is_selected as boolean,
+              createdAt: member.member_created_at,
+              endedAt: null,
+              endedByUserId: null,
+              endReason: null,
+            }),
             identitySubject: identitySubject.value,
             active: member.member_active as boolean,
           };

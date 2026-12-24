@@ -6,7 +6,7 @@ import {
   RemoveHouseholdMember,
 } from "@home-os/core/household";
 import { InvalidUuidError, Uuid } from "@home-os/kernel";
-import { PostgresHouseholdMembershipAdministrationRepository } from "@home-os/persistence-postgres/household";
+import { createHouseholdCommandUnitOfWork } from "@home-os/persistence-postgres/household";
 import { withHouseholdOperationPrincipal } from "./access";
 
 export async function changeHouseholdMemberRole(input: {
@@ -35,7 +35,7 @@ export async function changeHouseholdMemberRole(input: {
 
   return withHouseholdOperationPrincipal((principal, database) =>
     new ChangeHouseholdMemberRole(
-      new PostgresHouseholdMembershipAdministrationRepository(database),
+      createHouseholdCommandUnitOfWork(database),
     ).execute({
       principal,
       householdId,
@@ -73,7 +73,7 @@ export async function removeHouseholdMember(input: {
 
   return withHouseholdOperationPrincipal((principal, database) =>
     new RemoveHouseholdMember(
-      new PostgresHouseholdMembershipAdministrationRepository(database),
+      createHouseholdCommandUnitOfWork(database),
     ).execute({
       principal,
       householdId,
@@ -105,9 +105,7 @@ export async function leaveHousehold(input: {
   }
 
   return withHouseholdOperationPrincipal((principal, database) =>
-    new LeaveHousehold(
-      new PostgresHouseholdMembershipAdministrationRepository(database),
-    ).execute({
+    new LeaveHousehold(createHouseholdCommandUnitOfWork(database)).execute({
       principal,
       householdId,
       membershipId,

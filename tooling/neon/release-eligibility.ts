@@ -153,8 +153,12 @@ async function main(): Promise<void> {
         not has_table_privilege('home_os_runtime','drizzle.__drizzle_migrations','SELECT') and
         not has_table_privilege('home_os_runtime','drizzle.__drizzle_migrations','INSERT') and
         has_function_privilege('home_os_runtime',to_regprocedure('public.lock_active_application_user(uuid)'),'EXECUTE') and
+        not has_function_privilege('home_os_runtime',to_regprocedure('public.lock_household_command_state(uuid,uuid,uuid,text)'),'EXECUTE') and
         (select pg_get_userbyid(p.proowner)='home_os_migrator' and p.prosecdef and p.proconfig=ARRAY['search_path=pg_catalog, pg_temp'] from pg_proc p where p.oid=to_regprocedure('public.lock_active_application_user(uuid)')) and
-        not exists (select 1 from pg_proc p cross join lateral aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) acl where p.oid=to_regprocedure('public.lock_active_application_user(uuid)') and acl.grantee=0 and acl.privilege_type='EXECUTE') as valid
+        not exists (select 1 from pg_proc p cross join lateral aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) acl where p.oid=to_regprocedure('public.lock_active_application_user(uuid)') and acl.grantee=0 and acl.privilege_type='EXECUTE') and
+        (select count(function.oid)=5 and bool_and(has_function_privilege('home_os_runtime',capability.oid,'EXECUTE') and pg_get_userbyid(function.proowner)='home_os_migrator' and function.prosecdef and function.proconfig=ARRAY['search_path=pg_catalog, pg_temp'] and not exists (select 1 from aclexplode(coalesce(function.proacl,acldefault('f',function.proowner))) acl where acl.grantee=0 and acl.privilege_type='EXECUTE'))
+           from unnest(ARRAY[to_regprocedure('public.lock_household_command_state(uuid,uuid,uuid,uuid,text)'),to_regprocedure('public.persist_household_name_from_core(uuid,uuid,text,text)'),to_regprocedure('public.persist_household_selection_from_core(uuid,uuid,uuid)'),to_regprocedure('public.persist_household_membership_role_from_core(uuid,uuid,uuid,uuid,integer,integer,text)'),to_regprocedure('public.persist_household_membership_end_from_core(uuid,uuid,uuid,uuid,integer,integer,text,timestamptz)')]) as capability(oid)
+           left join pg_proc function on function.oid=capability.oid) as valid
       `);
       runtimePrivilegesVerified =
         runtimeContract.rows[0]?.valid === true &&
