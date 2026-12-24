@@ -20,6 +20,14 @@ Before delivery, validate the affected behavior and relevant quality gates, insp
 
 Planning and local review are read-only. Remote infrastructure, Jira mutation, secrets, migrations, deployment and destructive operations need explicit authorization for the specific target and action. A Jira issue, merged PR, environment variable or green CI check is not itself that authorization.
 
+### Selective delegation and validation
+
+Run simple changes directly. For intermediate or cross-cutting work, delegate only an independent investigation or read-only review when it reduces a concrete risk; complex work may parallelize disjoint research, but keep one writer for a shared change. The primary agent owns scope, edits, conflict resolution and integration. Project reviewer profiles under `.codex/agents/` are instructed not to edit, but inherit the parent session's permissions; use a read-only sandbox for review when the client supports it. Do not delegate credentials or provider operations.
+
+Use `.agents/skills/architecture-review`, `testing-strategy` and `code-review` when their distinct triggers apply. The `work-item-delivery` skill owns Jira-to-PR evidence, including release verification; `docs/operations.md` remains the canonical production procedure. Skills guide behavior, while Make, Git hooks, tests and required CI checks enforce deterministic rules. Do not add Codex hooks that duplicate those gates.
+
+During implementation, run focused checks. Before commit, inspect the staged content and let Husky validate it. Before PR, map acceptance criteria to relevant tests and inspect the complete diff. At integration, preserve the required `verify` check and distinguish PR CI, main CI, automatic CD and post-deployment acceptance. Avoid repeating passed checks unless the relevant inputs changed.
+
 ## Repository and evidence ownership
 
 - Jira: work, acceptance, status, technical debt and concise handoff.
