@@ -3,14 +3,22 @@ import {
   activeSessionSubject,
   authorizeSession,
 } from "../apps/web/src/server/identity/authorize-session";
-import { ApplicationUser, IdentitySubject } from "../packages/core/src/index";
+import {
+  ApplicationUser,
+  ApplicationUserId,
+  IdentitySubject,
+} from "../packages/core/src/identity";
 import { Uuid } from "../packages/kernel/src/index";
 
 const subject = IdentitySubject.parse("user_123");
 if (!subject.ok) throw new Error("Invalid test subject");
 const id = new Uuid("123e4567-e89b-42d3-a456-426614174000");
 const user = (active: boolean) =>
-  new ApplicationUser(id, subject.value, active);
+  new ApplicationUser(
+    new ApplicationUserId(id.toString()),
+    subject.value,
+    active,
+  );
 
 describe("server session authorization", () => {
   it("accepts only an active authenticated Clerk session", () => {
@@ -100,7 +108,10 @@ describe("server session authorization", () => {
       const result = await authorizeSession(async () => "user_123", open);
       expect(result.status).toBe(status);
       if (status === "authorized")
-        expect(result).toEqual({ status, principal: { userId: id } });
+        expect(result).toEqual({
+          status,
+          principal: { userId: new ApplicationUserId(id.toString()) },
+        });
       expect(close).toHaveBeenCalledOnce();
     },
   );

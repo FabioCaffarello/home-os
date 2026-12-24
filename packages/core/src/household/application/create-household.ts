@@ -1,9 +1,10 @@
+import type { AuthenticatedPrincipal } from "@home-os/core/identity";
 import type { Result } from "@home-os/kernel";
-import { Uuid as UuidValue } from "@home-os/kernel";
-import type { AuthenticatedPrincipal } from "../identity/application-user.repository";
-import { Household } from "./household";
+import { Uuid } from "@home-os/kernel";
+import { Household } from "../domain/household";
+import { HouseholdId } from "../domain/household-id";
+import { HouseholdName } from "../domain/household-name";
 import type { HouseholdRepository } from "./household.repository";
-import { HouseholdName } from "./household-name";
 
 export type CreateHouseholdError =
   | "empty"
@@ -36,7 +37,7 @@ export class CreateHousehold {
     if (!name.ok) return name;
 
     const household = new Household(
-      UuidValue.generate(this.createId),
+      new HouseholdId(Uuid.generate(this.createId).toString()),
       name.value,
     );
     const created = await this.households.createWithInitialAdministrator({

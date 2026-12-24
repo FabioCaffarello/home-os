@@ -1,15 +1,17 @@
+import { HouseholdId } from "@home-os/core/household";
 import { Uuid } from "@home-os/kernel";
 import { describe, expect, it } from "vitest";
 import {
   Household,
+  type HouseholdContextRepository,
   HouseholdMembership,
   HouseholdName,
   ListMyHouseholds,
   SelectMyHousehold,
-  type HouseholdContextRepository,
-} from "../src";
+} from "../src/household";
+import { ApplicationUserId } from "../src/identity";
 
-const userId = new Uuid("123e4567-e89b-42d3-a456-426614174000");
+const userId = new ApplicationUserId("123e4567-e89b-42d3-a456-426614174000");
 const firstId = new Uuid("123e4567-e89b-42d3-a456-426614174001");
 const secondId = new Uuid("123e4567-e89b-42d3-a456-426614174002");
 
@@ -23,7 +25,10 @@ describe("Household context use cases", () => {
           status: "available",
           households: [
             {
-              household: new Household(firstId, name.value),
+              household: new Household(
+                new HouseholdId(firstId.toString()),
+                name.value,
+              ),
               membership: new HouseholdMembership(
                 new Uuid("123e4567-e89b-42d3-a456-426614174003"),
                 firstId,
@@ -33,7 +38,10 @@ describe("Household context use cases", () => {
               selected: true,
             },
             {
-              household: new Household(secondId, name.value),
+              household: new Household(
+                new HouseholdId(secondId.toString()),
+                name.value,
+              ),
               membership: new HouseholdMembership(
                 new Uuid("123e4567-e89b-42d3-a456-426614174004"),
                 secondId,

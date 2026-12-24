@@ -1,9 +1,9 @@
 import "server-only";
 
-import { ListMyHouseholds, SelectMyHousehold } from "@home-os/core";
+import { ListMyHouseholds, SelectMyHousehold } from "@home-os/core/household";
 import { InvalidUuidError, Uuid } from "@home-os/kernel";
-import { PostgresHouseholdRepository } from "./postgres-households";
 import { withHouseholdOperationPrincipal } from "./access";
+import { PostgresHouseholdRepository } from "./postgres-households";
 
 export async function loadMyHouseholds() {
   return withHouseholdOperationPrincipal((principal, database) =>

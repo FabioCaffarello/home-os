@@ -59,6 +59,13 @@ describe("Uuid", () => {
     expect(() => new Uuid(invalid)).toThrow(InvalidUuidError);
   });
 
+  test("keeps a validated identifier immutable at runtime", () => {
+    const uuid = new Uuid("123e4567-e89b-42d3-a456-426614174000");
+
+    expect(() => Object.assign(uuid, { id: "invalid" })).toThrow(TypeError);
+    expect(uuid.toString()).toBe("123e4567-e89b-42d3-a456-426614174000");
+  });
+
   test("dois Uuid com o mesmo id são iguais", () => {
     const id = Uuid.generate(randomUUID).id;
     expect(new Uuid(id).equals(new Uuid(id))).toBe(true);

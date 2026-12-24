@@ -1,10 +1,11 @@
-import { Entity, type Uuid } from "@home-os/kernel";
+import { Entity } from "@home-os/kernel";
+import type { ApplicationUserId } from "./application-user-id";
 import type { IdentitySubject } from "./identity-subject";
 
 /** A locally provisioned account; profile attributes remain with its provider. */
-export class ApplicationUser extends Entity<Uuid> {
+export class ApplicationUser extends Entity<ApplicationUserId> {
   constructor(
-    id: Uuid,
+    id: ApplicationUserId,
     readonly identitySubject: IdentitySubject,
     readonly active: boolean,
   ) {

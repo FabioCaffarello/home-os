@@ -51,6 +51,11 @@ export class ApplicationService {
     }
   }
 
+  /**
+   * Any resolved value, including a domain Result failure, commits. Callers that
+   * need to persist a rejection or audit outcome must model that explicitly;
+   * only thrown failures trigger rollback here.
+   */
   async run<T>(callback: () => Promise<T>): Promise<T> {
     await this.start();
     let committed = false;

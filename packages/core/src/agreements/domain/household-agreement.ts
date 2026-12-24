@@ -1,4 +1,4 @@
-import { AggregateRoot, Entity, type Uuid } from "@home-os/kernel";
+import { AggregateRoot, Entity, type Uuid, ValueObject } from "@home-os/kernel";
 
 export type AgreementVersionState =
   "draft" | "proposed" | "active" | "superseded" | "rejected" | "withdrawn";
@@ -18,10 +18,11 @@ export type AgreementConsentRecord = Readonly<{
 }>;
 
 /** Version terms for shared expenses. Salary values are intentionally absent. */
-export class AgreementTerms {
+export class AgreementTerms extends ValueObject {
   readonly participants: readonly AgreementParticipant[];
 
   constructor(participants: readonly AgreementParticipant[]) {
+    super();
     if (participants.length < 2)
       throw new RangeError("An agreement requires at least two participants");
     const membershipIds = new Set<string>();
@@ -74,7 +75,12 @@ export class AgreementVersion extends Entity<Uuid> {
   readonly proposedAtMs: number;
   readonly effectiveFromMs: number | null;
   readonly effectiveUntilMs: number | null;
-  readonly consents: readonly AgreementConsentRecord[];
+  readonly terminalAtMs: number | null;
+  private readonly consentRecords: readonly {
+    membershipId: Uuid;
+    decision: AgreementConsent;
+    decidedAtMs: number | null;
+  }[];
 
   constructor(
     id: Uuid,
@@ -87,7 +93,7 @@ export class AgreementVersion extends Entity<Uuid> {
     readonly terms: AgreementTerms,
     effectiveFrom: Date | null = null,
     effectiveUntil: Date | null = null,
-    readonly terminalAt: Date | null = null,
+    terminalAt: Date | null = null,
     consents?: readonly AgreementConsentRecord[],
   ) {
     super(id);
@@ -162,19 +168,39 @@ export class AgreementVersion extends Entity<Uuid> {
       throw new RangeError(
         "A rejected agreement requires a rejection decision",
       );
-    this.consents = Object.freeze(
+    this.consentRecords = Object.freeze(
       [...records]
         .sort((left, right) =>
           left.membershipId
             .toString()
             .localeCompare(right.membershipId.toString()),
         )
-        .map((record) => Object.freeze({ ...record })),
+        .map((record) =>
+          Object.freeze({
+            membershipId: record.membershipId,
+            decision: record.decision,
+            decidedAtMs: record.decidedAt?.getTime() ?? null,
+          }),
+        ),
     );
     this.proposedAtMs = proposedAt.getTime();
     this.effectiveFromMs = effectiveFrom?.getTime() ?? null;
     this.effectiveUntilMs = effectiveUntil?.getTime() ?? null;
+    this.terminalAtMs = terminalAt?.getTime() ?? null;
     Object.freeze(this);
+  }
+
+  get consents(): readonly AgreementConsentRecord[] {
+    return Object.freeze(
+      this.consentRecords.map((record) =>
+        Object.freeze({
+          membershipId: record.membershipId,
+          decision: record.decision,
+          decidedAt:
+            record.decidedAtMs === null ? null : new Date(record.decidedAtMs),
+        }),
+      ),
+    );
   }
 
   get proposedAt(): Date {
@@ -191,6 +217,10 @@ export class AgreementVersion extends Entity<Uuid> {
     return this.effectiveUntilMs === null
       ? null
       : new Date(this.effectiveUntilMs);
+  }
+
+  get terminalAt(): Date | null {
+    return this.terminalAtMs === null ? null : new Date(this.terminalAtMs);
   }
 
   appliesAt(instant: Date): boolean {
@@ -328,13 +358,14 @@ export class AgreementVersion extends Entity<Uuid> {
 /** Agreement identity and version collection; Household does not own its terms. */
 export class HouseholdAgreement extends AggregateRoot<Uuid> {
   readonly versions: readonly AgreementVersion[];
+  private readonly blockedAtMs: number | null;
 
   constructor(
     id: Uuid,
     readonly householdId: Uuid,
     versions: readonly AgreementVersion[],
     readonly blocked: boolean,
-    readonly blockedAt: Date | null,
+    blockedAt: Date | null,
   ) {
     super(id);
     if (versions.some((version) => !version.agreementId.equals(id)))
@@ -348,7 +379,14 @@ export class HouseholdAgreement extends AggregateRoot<Uuid> {
         "Agreement can have at most one active and one pending version",
       );
     this.versions = Object.freeze([...versions]);
+    if (blockedAt !== null && !Number.isFinite(blockedAt.getTime()))
+      throw new RangeError("Agreement block time is invalid");
+    this.blockedAtMs = blockedAt?.getTime() ?? null;
     Object.freeze(this);
+  }
+
+  get blockedAt(): Date | null {
+    return this.blockedAtMs === null ? null : new Date(this.blockedAtMs);
   }
 
   get currentVersion(): AgreementVersion | null {

@@ -17,6 +17,12 @@ class ComplexValueObject extends ValueObject {
   }
 }
 
+class StructuredValueObject extends ValueObject {
+  constructor(readonly value: unknown) {
+    super();
+  }
+}
+
 class OtherStringValueObject extends ValueObject {
   constructor(readonly value: string) {
     super();
@@ -48,6 +54,27 @@ describe("ValueObject", () => {
       false,
     );
     expect(complexValueObject1.equals(null as never)).toBe(false);
+  });
+
+  test("compara Date, Map, Set e grafos de valores estruturados", () => {
+    const left = new StructuredValueObject({
+      date: new Date("2026-12-24T00:00:00.000Z"),
+      map: new Map([["key", { amount: 4 }]]),
+      set: new Set(["a", "b"]),
+    });
+    const same = new StructuredValueObject({
+      date: new Date("2026-12-24T00:00:00.000Z"),
+      map: new Map([["key", { amount: 4 }]]),
+      set: new Set(["b", "a"]),
+    });
+    const different = new StructuredValueObject({
+      date: new Date("2026-12-25T00:00:00.000Z"),
+      map: new Map([["key", { amount: 4 }]]),
+      set: new Set(["a", "b"]),
+    });
+
+    expect(left.equals(same)).toBe(true);
+    expect(left.equals(different)).toBe(false);
   });
 
   test("mesmo conteúdo em classes diferentes não são iguais", () => {

@@ -1,10 +1,11 @@
-import { AggregateRoot, type Uuid } from "@home-os/kernel";
+import { AggregateRoot } from "@home-os/kernel";
+import type { HouseholdId } from "./household-id";
 import type { HouseholdName } from "./household-name";
 
 /** Household resource identity. Membership grants access to this aggregate. */
-export class Household extends AggregateRoot<Uuid> {
+export class Household extends AggregateRoot<HouseholdId> {
   constructor(
-    id: Uuid,
+    id: HouseholdId,
     readonly name: HouseholdName,
   ) {
     super(id);

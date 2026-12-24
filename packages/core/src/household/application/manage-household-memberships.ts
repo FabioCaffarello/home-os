@@ -1,5 +1,5 @@
+import type { AuthenticatedPrincipal } from "@home-os/core/identity";
 import type { Uuid } from "@home-os/kernel";
-import type { AuthenticatedPrincipal } from "../identity/application-user.repository";
 import type { HouseholdMembershipAdministrationRepository } from "./household-membership-administration.repository";
 
 /** Changes one explicitly targeted membership role in the authenticated actor's Household. */

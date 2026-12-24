@@ -1,5 +1,5 @@
+import type { AuthenticatedPrincipal } from "@home-os/core/identity";
 import { Uuid } from "@home-os/kernel";
-import type { AuthenticatedPrincipal } from "../identity/application-user.repository";
 import type {
   AgreementError,
   HouseholdAgreementRepository,

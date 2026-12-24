@@ -1,6 +1,6 @@
-import type { AuthenticatedPrincipal } from "../identity/application-user.repository";
-import type { HouseholdContextRepository } from "./household-context.repository";
+import type { AuthenticatedPrincipal } from "@home-os/core/identity";
 import type { Uuid } from "@home-os/kernel";
+import type { HouseholdContextRepository } from "./household-context.repository";
 
 /** Lists only memberships belonging to the authenticated local account. */
 export class ListMyHouseholds {

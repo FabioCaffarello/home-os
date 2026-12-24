@@ -1,8 +1,9 @@
 import { randomUUID } from "node:crypto";
 import pg from "pg";
 import { describe, expect, it } from "vitest";
-import { ListMyHouseholdMembers } from "../packages/core/src/index";
 import { PostgresHouseholdRepository } from "../apps/web/src/server/household/postgres-households";
+import { ListMyHouseholdMembers } from "../packages/core/src/household";
+import { ApplicationUserId } from "../packages/core/src/identity";
 import { openDatabase } from "../packages/database/src/index";
 import { Uuid } from "../packages/kernel/src/index";
 
@@ -104,7 +105,7 @@ describe("Household member directory persistence", () => {
       }
 
       const firstPage = await list.execute(
-        { userId: new Uuid(adminId) },
+        { userId: new ApplicationUserId(adminId) },
         { page: 1 },
       );
       expect(firstPage.ok).toBe(true);
@@ -119,7 +120,7 @@ describe("Household member directory persistence", () => {
       ).toBe(false);
 
       const secondPage = await list.execute(
-        { userId: new Uuid(adminId) },
+        { userId: new ApplicationUserId(adminId) },
         { page: 2 },
       );
       expect(secondPage.ok).toBe(true);
@@ -138,7 +139,7 @@ describe("Household member directory persistence", () => {
       expect(activeAdminIds).toEqual([...activeAdminIds].sort());
 
       const memberPage = await list.execute(
-        { userId: new Uuid(memberId) },
+        { userId: new ApplicationUserId(memberId) },
         { page: 1 },
       );
       expect(memberPage).toMatchObject({
@@ -157,7 +158,7 @@ describe("Household member directory persistence", () => {
         ),
       );
       const memberSecondPage = await list.execute(
-        { userId: new Uuid(memberId) },
+        { userId: new ApplicationUserId(memberId) },
         { page: 2 },
       );
       if (!memberSecondPage.ok || memberSecondPage.value.status !== "selected")
@@ -170,7 +171,7 @@ describe("Household member directory persistence", () => {
       ).toBe(false);
 
       const otherPage = await list.execute(
-        { userId: new Uuid(otherId) },
+        { userId: new ApplicationUserId(otherId) },
         { page: 1 },
       );
       expect(otherPage).toMatchObject({
@@ -191,16 +192,25 @@ describe("Household member directory persistence", () => {
       });
 
       await expect(
-        list.execute({ userId: new Uuid(inactiveId) }, { page: 1 }),
+        list.execute(
+          { userId: new ApplicationUserId(inactiveId) },
+          { page: 1 },
+        ),
       ).resolves.toEqual({ ok: true, value: { status: "account-inactive" } });
       await expect(
-        list.execute({ userId: new Uuid(inconsistentId) }, { page: 1 }),
+        list.execute(
+          { userId: new ApplicationUserId(inconsistentId) },
+          { page: 1 },
+        ),
       ).resolves.toEqual({
         ok: true,
         value: { status: "selection-unavailable" },
       });
       await expect(
-        list.execute({ userId: new Uuid(noMembershipId) }, { page: 1 }),
+        list.execute(
+          { userId: new ApplicationUserId(noMembershipId) },
+          { page: 1 },
+        ),
       ).resolves.toEqual({ ok: true, value: { status: "onboarding" } });
     } finally {
       if (fixturesCreated) {

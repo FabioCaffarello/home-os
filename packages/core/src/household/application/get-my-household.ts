@@ -1,4 +1,4 @@
-import type { AuthenticatedPrincipal } from "../identity/application-user.repository";
+import type { AuthenticatedPrincipal } from "@home-os/core/identity";
 import type { HouseholdRepository } from "./household.repository";
 
 /** Returns a household through a membership resolved for the local principal. */

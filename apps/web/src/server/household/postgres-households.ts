@@ -1,14 +1,15 @@
 import type {
   HouseholdContextRepository,
   HouseholdRepository,
-} from "@home-os/core";
+} from "@home-os/core/household";
 import {
   HOUSEHOLD_DIRECTORY_PAGE_SIZE,
   Household,
+  HouseholdId,
   HouseholdMembership,
   HouseholdName,
-  IdentitySubject,
-} from "@home-os/core";
+} from "@home-os/core/household";
+import { IdentitySubject } from "@home-os/core/identity";
 import type { openDatabase } from "@home-os/database";
 import { Uuid } from "@home-os/kernel";
 import { sql } from "drizzle-orm";
@@ -69,7 +70,7 @@ export class PostgresHouseholdRepository
           if (!membership.rows[0]) throw new OnboardingAlreadyStarted();
           const name = HouseholdName.parse(claim.household_name);
           if (!name.ok) throw new Error("Stored household name is invalid");
-          return new Household(new Uuid(claim.household_id), name.value);
+          return new Household(new HouseholdId(claim.household_id), name.value);
         }
 
         const existing = await transaction.execute<{
@@ -158,7 +159,7 @@ export class PostgresHouseholdRepository
       return { status: "selection-unavailable" as const };
     const name = HouseholdName.parse(row.name);
     if (!name.ok) throw new Error("Stored household name is invalid");
-    const household = new Household(new Uuid(row.id), name.value);
+    const household = new Household(new HouseholdId(row.id), name.value);
     return {
       status: "selected" as const,
       access: {
@@ -233,7 +234,10 @@ export class PostgresHouseholdRepository
         if (!name.ok) throw new Error("Stored household name is invalid");
         const householdId = new Uuid(row.household_id as string);
         return {
-          household: new Household(householdId, name.value),
+          household: new Household(
+            new HouseholdId(householdId.toString()),
+            name.value,
+          ),
           membership: new HouseholdMembership(
             new Uuid(row.membership_id as string),
             householdId,
@@ -320,7 +324,10 @@ export class PostgresHouseholdRepository
     return {
       ok: true as const,
       value: {
-        household: new Household(input.household.id, name.value),
+        household: new Household(
+          new HouseholdId(input.household.id.toString()),
+          name.value,
+        ),
         changed: row.outcome === "updated",
       },
     };
@@ -427,7 +434,10 @@ export class PostgresHouseholdRepository
     if (!householdName.ok) throw new Error("Stored household name is invalid");
     const householdId = new Uuid(row.household_id);
     const access = {
-      household: new Household(householdId, householdName.value),
+      household: new Household(
+        new HouseholdId(householdId.toString()),
+        householdName.value,
+      ),
       membership: new HouseholdMembership(
         new Uuid(row.viewer_membership_id as string),
         householdId,

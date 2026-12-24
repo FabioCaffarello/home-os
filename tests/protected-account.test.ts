@@ -1,10 +1,12 @@
 import { describe, expect, it, vi } from "vitest";
 import { protectedAccountResult } from "../apps/web/src/server/identity/protected-account-result";
-import { Uuid } from "../packages/kernel/src/index";
+import { ApplicationUserId } from "../packages/core/src/identity";
 
 const authorized = {
   status: "authorized" as const,
-  principal: { userId: new Uuid("123e4567-e89b-42d3-a456-426614174000") },
+  principal: {
+    userId: new ApplicationUserId("123e4567-e89b-42d3-a456-426614174000"),
+  },
 };
 
 describe("protected account result mapping", () => {

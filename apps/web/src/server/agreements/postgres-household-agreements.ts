@@ -6,12 +6,12 @@ import type {
   AgreementVersion,
   HouseholdAgreement,
   HouseholdAgreementRepository,
-} from "@home-os/core";
+} from "@home-os/core/agreements";
 import {
+  HouseholdAgreement as Agreement,
   AgreementTerms as Terms,
   AgreementVersion as Version,
-  HouseholdAgreement as Agreement,
-} from "@home-os/core";
+} from "@home-os/core/agreements";
 import { Uuid } from "@home-os/kernel";
 import { sql } from "drizzle-orm";
 

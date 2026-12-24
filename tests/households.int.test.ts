@@ -3,7 +3,11 @@ import { sql } from "drizzle-orm";
 import pg from "pg";
 import { describe, expect, it } from "vitest";
 import { PostgresHouseholdRepository } from "../apps/web/src/server/household/postgres-households";
-import { Household, HouseholdName } from "../packages/core/src/index";
+import {
+  Household,
+  HouseholdId,
+  HouseholdName,
+} from "../packages/core/src/household";
 import { openDatabase } from "../packages/database/src/index";
 import { provisionHouseholdMember } from "../packages/database/src/provision-household-member";
 import { Uuid } from "../packages/kernel/src/index";
@@ -106,15 +110,15 @@ describe("PostgreSQL Household repository", () => {
       if (!firstName.ok || !changedName.ok)
         throw new Error("Test household names must be valid");
       const first = new Household(
-        new Uuid("123e4567-e89b-42d3-a456-426614174001"),
+        new HouseholdId("123e4567-e89b-42d3-a456-426614174001"),
         firstName.value,
       );
       const concurrent = new Household(
-        new Uuid("123e4567-e89b-42d3-a456-426614174002"),
+        new HouseholdId("123e4567-e89b-42d3-a456-426614174002"),
         firstName.value,
       );
       const otherName = new Household(
-        new Uuid("123e4567-e89b-42d3-a456-426614174003"),
+        new HouseholdId("123e4567-e89b-42d3-a456-426614174003"),
         changedName.value,
       );
       const one = new PostgresHouseholdRepository(firstDb.db);
@@ -165,7 +169,7 @@ describe("PostgreSQL Household repository", () => {
       await expect(
         two.createWithInitialAdministrator({
           household: new Household(
-            new Uuid("123e4567-e89b-42d3-a456-426614174005"),
+            new HouseholdId("123e4567-e89b-42d3-a456-426614174005"),
             changedName.value,
           ),
           applicationUserId: new Uuid(userId),
@@ -178,7 +182,7 @@ describe("PostgreSQL Household repository", () => {
       const [secondCreated, duplicateOnboarding] = await Promise.all([
         one.createWithInitialAdministrator({
           household: new Household(
-            new Uuid("123e4567-e89b-42d3-a456-426614174007"),
+            new HouseholdId("123e4567-e89b-42d3-a456-426614174007"),
             secondName.value,
           ),
           applicationUserId: new Uuid(secondUserId),
@@ -186,7 +190,7 @@ describe("PostgreSQL Household repository", () => {
         }),
         two.createWithInitialAdministrator({
           household: new Household(
-            new Uuid("123e4567-e89b-42d3-a456-426614174008"),
+            new HouseholdId("123e4567-e89b-42d3-a456-426614174008"),
             secondName.value,
           ),
           applicationUserId: new Uuid(secondUserId),
@@ -282,7 +286,7 @@ describe("PostgreSQL Household repository", () => {
       await expect(
         one.createWithInitialAdministrator({
           household: new Household(
-            new Uuid("123e4567-e89b-42d3-a456-426614174009"),
+            new HouseholdId("123e4567-e89b-42d3-a456-426614174009"),
             firstName.value,
           ),
           applicationUserId: new Uuid(userId),
@@ -301,7 +305,7 @@ describe("PostgreSQL Household repository", () => {
       await expect(
         two.createWithInitialAdministrator({
           household: new Household(
-            new Uuid("123e4567-e89b-42d3-a456-426614174010"),
+            new HouseholdId("123e4567-e89b-42d3-a456-426614174010"),
             firstName.value,
           ),
           applicationUserId: new Uuid(secondUserId),
@@ -329,7 +333,7 @@ describe("PostgreSQL Household repository", () => {
       await expect(
         one.createWithInitialAdministrator({
           household: new Household(
-            new Uuid("123e4567-e89b-42d3-a456-426614174004"),
+            new HouseholdId("123e4567-e89b-42d3-a456-426614174004"),
             firstName.value,
           ),
           applicationUserId: new Uuid(rollbackUserId),

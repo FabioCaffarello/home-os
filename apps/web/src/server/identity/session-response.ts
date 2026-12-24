@@ -1,4 +1,4 @@
-import type { ApplicationUserRepository } from "@home-os/core";
+import type { ApplicationUserRepository } from "@home-os/core/identity";
 import { authorizeSession, type SessionResult } from "./authorize-session";
 
 type SessionStore = {

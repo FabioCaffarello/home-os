@@ -1,5 +1,5 @@
-import type { HouseholdInvitationRepository } from "@home-os/core";
-import { HouseholdInvitation } from "@home-os/core";
+import type { HouseholdInvitationRepository } from "@home-os/core/household";
+import { HouseholdInvitation } from "@home-os/core/household";
 import type { openDatabase } from "@home-os/database";
 import { Uuid } from "@home-os/kernel";
 import { sql } from "drizzle-orm";
@@ -233,7 +233,8 @@ export class PostgresHouseholdInvitationRepository
     `);
     return rows.rows.map((row) => ({
       id: new Uuid(row.invitation_id),
-      state: row.state as import("@home-os/core").HouseholdInvitationViewState,
+      state:
+        row.state as import("@home-os/core/household").HouseholdInvitationViewState,
       issuedAt: date(row.issued_at),
       expiresAt: date(row.expires_at),
       claimedAt: row.claimed_at ? date(row.claimed_at) : null,

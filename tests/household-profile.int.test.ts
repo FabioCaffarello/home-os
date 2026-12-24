@@ -1,8 +1,12 @@
 import { randomUUID } from "node:crypto";
 import pg from "pg";
 import { describe, expect, it } from "vitest";
-import { CreateHousehold, RenameHousehold } from "../packages/core/src/index";
 import { PostgresHouseholdRepository } from "../apps/web/src/server/household/postgres-households";
+import {
+  CreateHousehold,
+  RenameHousehold,
+} from "../packages/core/src/household";
+import { ApplicationUserId } from "../packages/core/src/identity";
 import { openDatabase } from "../packages/database/src/index";
 import { Uuid } from "../packages/kernel/src/index";
 
@@ -49,7 +53,7 @@ describe("Household profile persistence", () => {
       name: string,
     ) =>
       useCase.execute({
-        principal: { userId: new Uuid(applicationUserId) },
+        principal: { userId: new ApplicationUserId(applicationUserId) },
         householdId: new Uuid(targetHouseholdId),
         expectedName,
         name,
@@ -247,7 +251,7 @@ describe("Household profile persistence", () => {
           new PostgresHouseholdRepository(firstDatabase.db),
           randomUUID,
         ).execute({
-          principal: { userId: new Uuid(adminId) },
+          principal: { userId: new ApplicationUserId(adminId) },
           name: "Casa inicial",
           requestKey: "h1-create",
         }),

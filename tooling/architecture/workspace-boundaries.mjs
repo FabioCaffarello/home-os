@@ -745,6 +745,66 @@ export function validateImport(specifier, sourceFile, owner, workspaces) {
   if (owner.name === "@home-os/core" && nodeBuiltins.has(specifier))
     errors.push(`${specifier}: core must not depend on runtime APIs`);
 
+  if (owner.name === "@home-os/core" && owner.source) {
+    const sourceRelative = relative(owner.source, sourceFile).split(sep);
+    const sourceContext = sourceRelative[0];
+    const sourceLayer = sourceRelative[1];
+    const contexts = new Set(["identity", "household", "agreements"]);
+    if (contexts.has(sourceContext) && sourceLayer === "domain") {
+      const localTarget = specifier.startsWith(".")
+        ? resolve(dirname(sourceFile), specifier)
+        : undefined;
+      if (localTarget && isInside(owner.source, localTarget)) {
+        const targetRelative = relative(owner.source, localTarget).split(sep);
+        if (
+          targetRelative[0] === sourceContext &&
+          targetRelative[1] === "application"
+        )
+          errors.push(
+            `${specifier}: ${sourceContext} domain cannot depend on application`,
+          );
+      }
+    }
+    if (contexts.has(sourceContext) && specifier.startsWith(".")) {
+      const localTarget = resolve(dirname(sourceFile), specifier);
+      if (isInside(owner.source, localTarget)) {
+        const sourceTarget = localTarget.replace(/\.js$/, ".ts");
+        const resolvedTarget =
+          resolveFile(localTarget) ?? resolveFile(sourceTarget) ?? sourceTarget;
+        const targetParts = relative(owner.source, resolvedTarget).split(sep);
+        const targetContext = targetParts[0];
+        if (
+          targetContext === sourceContext &&
+          targetParts.length === 2 &&
+          ["index", "index.ts"].includes(targetParts[1])
+        )
+          errors.push(
+            `${specifier}: context internals must not import their own public barrel`,
+          );
+        if (contexts.has(targetContext) && targetContext !== sourceContext)
+          errors.push(
+            `${specifier}: context imports must use an authorized public contract`,
+          );
+      }
+    }
+    if (contexts.has(sourceContext) && specifier.startsWith("@home-os/core/")) {
+      const targetContext = specifier.split("/")[2];
+      const allowed = {
+        identity: new Set(),
+        household: new Set(["identity"]),
+        agreements: new Set(["identity", "household"]),
+      };
+      if (targetContext === sourceContext)
+        errors.push(
+          `${specifier}: context internals must not import their own public barrel`,
+        );
+      else if (!allowed[sourceContext].has(targetContext))
+        errors.push(
+          `${specifier}: unauthorized context dependency from ${sourceContext}`,
+        );
+    }
+  }
+
   if (specifier.startsWith("@home-os/")) {
     const [scope, name, ...subpath] = specifier.split("/");
     const packageName = `${scope}/${name}`;
@@ -772,6 +832,15 @@ export function validateImport(specifier, sourceFile, owner, workspaces) {
     }
   } else if (specifier.startsWith(".")) {
     const targetPath = resolve(dirname(sourceFile), specifier);
+    const resolvedTarget = resolveFile(targetPath);
+    if (
+      sourceFile.includes(`${sep}src${sep}`) &&
+      resolvedTarget &&
+      relative(owner.directory, resolvedTarget)
+        .split(sep)
+        .some((segment) => segment === "test" || segment === "tests")
+    )
+      errors.push(`${specifier}: production source must not import test code`);
     if (
       targetPath.endsWith("package.json") &&
       sourceFile.includes(`${sep}src${sep}`)

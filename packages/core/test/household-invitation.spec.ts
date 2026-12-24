@@ -4,7 +4,7 @@ import {
   ADMISSION_REQUEST_LIFETIME_MS,
   HouseholdInvitation,
   INVITATION_LIFETIME_MS,
-} from "../src/household/household-invitation";
+} from "../src/household/domain/household-invitation";
 
 const id = (tail: string) =>
   new Uuid(`123e4567-e89b-42d3-a456-4266141740${tail}`);

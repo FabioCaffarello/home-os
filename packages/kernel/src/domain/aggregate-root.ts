@@ -17,8 +17,17 @@ export abstract class AggregateRoot<
     super(id);
   }
 
-  events: Set<IDomainEvent> = new Set<IDomainEvent>();
-  dispatchedEvents: Set<IDomainEvent> = new Set<IDomainEvent>();
+  private readonly pendingEvents = new Set<IDomainEvent>();
+  private readonly completedEvents = new Set<IDomainEvent>();
+
+  /** Snapshots prevent callers from mutating the aggregate event lifecycle. */
+  get events(): ReadonlySet<IDomainEvent> {
+    return new Set(this.pendingEvents);
+  }
+
+  get dispatchedEvents(): ReadonlySet<IDomainEvent> {
+    return new Set(this.completedEvents);
+  }
   private readonly localHandlers = new Map<string, DomainEventHandler[]>();
 
   applyEvent(event: IDomainEvent): void {
@@ -28,7 +37,7 @@ export abstract class AggregateRoot<
     ) {
       throw new InvalidArgumentError("Event name is required.");
     }
-    this.events.add(event);
+    this.pendingEvents.add(event);
     for (const handler of this.localHandlers.get(event.event_name) ?? []) {
       handler(event);
     }
@@ -44,21 +53,21 @@ export abstract class AggregateRoot<
   }
 
   markEventAsDispatched(event: IDomainEvent): void {
-    this.dispatchedEvents.add(event);
+    this.completedEvents.add(event);
   }
 
   resetDispatchedEvents(): void {
-    this.dispatchedEvents.clear();
+    this.completedEvents.clear();
   }
 
   getUncommittedEvents(): IDomainEvent[] {
-    return Array.from(this.events).filter(
-      (event) => !this.dispatchedEvents.has(event),
+    return Array.from(this.pendingEvents).filter(
+      (event) => !this.completedEvents.has(event),
     );
   }
 
   clearEvents(): void {
-    this.events.clear();
-    this.dispatchedEvents.clear();
+    this.pendingEvents.clear();
+    this.completedEvents.clear();
   }
 }

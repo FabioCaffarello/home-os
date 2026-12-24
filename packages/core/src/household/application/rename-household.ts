@@ -1,8 +1,9 @@
+import type { AuthenticatedPrincipal } from "@home-os/core/identity";
 import type { Result, Uuid } from "@home-os/kernel";
-import type { AuthenticatedPrincipal } from "../identity/application-user.repository";
-import { Household } from "./household";
+import { Household } from "../domain/household";
+import { HouseholdId } from "../domain/household-id";
+import { HouseholdName } from "../domain/household-name";
 import type { HouseholdRepository } from "./household.repository";
-import { HouseholdName } from "./household-name";
 
 export type RenameHouseholdError =
   | "empty"
@@ -36,7 +37,7 @@ export class RenameHousehold {
     const name = HouseholdName.parse(input.name);
     if (!name.ok) return name;
     const household = new Household(
-      input.householdId,
+      new HouseholdId(input.householdId.toString()),
       expectedName.value,
     ).rename(name.value);
 

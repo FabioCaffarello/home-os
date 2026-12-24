@@ -2,7 +2,7 @@ import type { Result, Uuid } from "@home-os/kernel";
 import type {
   AgreementVersion,
   HouseholdAgreement,
-} from "./household-agreement";
+} from "../domain/household-agreement";
 
 export type AgreementError =
   | "account-inactive"

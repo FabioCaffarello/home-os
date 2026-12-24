@@ -1,4 +1,4 @@
-import { type Uuid, Entity } from "@home-os/kernel";
+import { Entity, type Uuid } from "@home-os/kernel";
 
 export type HouseholdRole = "administrator" | "member";
 

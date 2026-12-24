@@ -1,6 +1,7 @@
+import type { AuthenticatedPrincipal } from "@home-os/core/identity";
 import "server-only";
 
-import { type AuthenticatedPrincipal, CreateHousehold } from "@home-os/core";
+import { CreateHousehold } from "@home-os/core/household";
 import type { openDatabase } from "@home-os/database";
 import { PostgresHouseholdRepository } from "./postgres-households";
 

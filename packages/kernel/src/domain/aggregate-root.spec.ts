@@ -103,6 +103,24 @@ describe("AggregateRoot", () => {
     expect(aggregate.getUncommittedEvents()).toHaveLength(1);
   });
 
+  test("event collection snapshots cannot mutate the aggregate lifecycle", () => {
+    const aggregate = new StubAggregateRoot("name", Uuid.generate(randomUUID));
+    aggregate.operation();
+    const exposed = aggregate.events as Set<IDomainEvent>;
+    // @ts-expect-error Aggregate event snapshots are read only by contract.
+    aggregate.events.add(new StubEvent(aggregate.aggregate_id, "outside"));
+    exposed.clear();
+    expect(aggregate.getUncommittedEvents()).toHaveLength(1);
+
+    const [event] = aggregate.getUncommittedEvents();
+    if (!event) throw new Error("Expected a pending domain event");
+    aggregate.markEventAsDispatched(event);
+    const dispatched = aggregate.dispatchedEvents as Set<IDomainEvent>;
+    dispatched.clear();
+    expect(aggregate.dispatchedEvents.has(event)).toBe(true);
+    expect(aggregate.getUncommittedEvents()).toHaveLength(0);
+  });
+
   test("rejeita um evento sem nome antes de adicioná-lo ao agregado", () => {
     const aggregate = new StubAggregateRoot("name", Uuid.generate(randomUUID));
     const invalid = {

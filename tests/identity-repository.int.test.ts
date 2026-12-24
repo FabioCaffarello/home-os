@@ -1,8 +1,8 @@
-import { describe, expect, it } from "vitest";
 import { sql } from "drizzle-orm";
-import { openDatabase } from "../packages/database/src/index";
-import { IdentitySubject } from "../packages/core/src/index";
+import { describe, expect, it } from "vitest";
 import { PostgresApplicationUserRepository } from "../apps/web/src/server/identity/postgres-users";
+import { IdentitySubject } from "../packages/core/src/identity";
+import { openDatabase } from "../packages/database/src/index";
 
 const url = process.env.HOME_OS_TEST_DATABASE_URL;
 if (

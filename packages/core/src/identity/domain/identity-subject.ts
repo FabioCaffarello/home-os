@@ -1,5 +1,5 @@
-import { ValueObject } from "@home-os/kernel";
 import type { Result } from "@home-os/kernel";
+import { ValueObject } from "@home-os/kernel";
 
 export type InvalidIdentitySubject = "empty" | "too-long" | "not-normalized";
 
