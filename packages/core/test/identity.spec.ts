@@ -17,6 +17,13 @@ describe("Home OS identity core", () => {
       ok: false,
       error: "too-long",
     });
+    const caseSensitive = IdentitySubject.parse("User_1");
+    const differentSubject = IdentitySubject.parse("user_1");
+    expect(caseSensitive.ok && differentSubject.ok).toBe(true);
+    if (caseSensitive.ok && differentSubject.ok) {
+      expect(caseSensitive.value.equals(differentSubject.value)).toBe(false);
+      expect(caseSensitive.value.value).toBe("User_1");
+    }
   });
 
   it("authorizes only an active locally provisioned account", async () => {
@@ -64,5 +71,20 @@ describe("Home OS identity core", () => {
     await expect(
       seeded.findByIdentitySubject(user.identitySubject),
     ).resolves.toMatchObject({ active: true });
+  });
+
+  it("preserves unexpected repository failures for the server boundary", async () => {
+    const scenario = new DomainTestScenario();
+    const user = scenario.applicationUser().build();
+    const failure = new Error("repository unavailable");
+    const repository = {
+      findByIdentitySubject: async () => {
+        throw failure;
+      },
+    };
+
+    await expect(
+      authorizeApplicationUser(user.identitySubject, repository),
+    ).rejects.toBe(failure);
   });
 });

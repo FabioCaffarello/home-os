@@ -72,4 +72,73 @@ describe("private operation principal propagation", () => {
     expect(invalid).toEqual({ status: "forbidden" });
     expect(operation).not.toHaveBeenCalled();
   });
+
+  it("closes the request store and maps unexpected operation failures to unavailable", async () => {
+    const close = vi.fn().mockResolvedValue(undefined);
+    const operation = vi.fn().mockRejectedValue(new Error("private detail"));
+    const result = await withAuthorizedPrincipal(
+      async () => identity.value.value,
+      async () => ({
+        users: {
+          async findByIdentitySubject() {
+            return new ApplicationUser(
+              new ApplicationUserId(userId.toString()),
+              identity.value,
+              true,
+            );
+          },
+        },
+        database: "request-database",
+        close,
+      }),
+      operation,
+    );
+
+    expect(result).toEqual({ status: "unavailable" });
+    expect(JSON.stringify(result)).not.toContain("private detail");
+    expect(close).toHaveBeenCalledOnce();
+  });
+
+  it("resolves each request independently after a transient identity lookup failure", async () => {
+    const firstClose = vi.fn().mockResolvedValue(undefined);
+    const secondClose = vi.fn().mockResolvedValue(undefined);
+    const openStore = vi
+      .fn()
+      .mockImplementationOnce(async () => ({
+        users: {
+          async findByIdentitySubject() {
+            throw new Error("temporary database failure");
+          },
+        },
+        database: "first-request-database",
+        close: firstClose,
+      }))
+      .mockImplementationOnce(async () => ({
+        users: {
+          async findByIdentitySubject() {
+            return new ApplicationUser(
+              new ApplicationUserId(userId.toString()),
+              identity.value,
+              true,
+            );
+          },
+        },
+        database: "fresh-request-database",
+        close: secondClose,
+      }));
+    const authenticate = async () => identity.value.value;
+    const operation = vi.fn().mockResolvedValue("ok");
+
+    await expect(
+      withAuthorizedPrincipal(authenticate, openStore, operation),
+    ).resolves.toEqual({ status: "unavailable" });
+    await expect(
+      withAuthorizedPrincipal(authenticate, openStore, operation),
+    ).resolves.toEqual({ status: "authorized", value: "ok" });
+
+    expect(openStore).toHaveBeenCalledTimes(2);
+    expect(operation).toHaveBeenCalledOnce();
+    expect(firstClose).toHaveBeenCalledOnce();
+    expect(secondClose).toHaveBeenCalledOnce();
+  });
 });
