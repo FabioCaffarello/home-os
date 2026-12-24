@@ -15,6 +15,7 @@ export class Uuid extends ValueObject {
     super();
     this.id = id;
     this.validate();
+    Object.freeze(this);
   }
 
   static generate(createId: () => string): Uuid {

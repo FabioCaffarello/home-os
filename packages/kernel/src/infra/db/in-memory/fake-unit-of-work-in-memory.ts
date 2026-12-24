@@ -21,10 +21,6 @@ export class UnitOfWorkFakeInMemory implements IUnitOfWork {
     return workFn(this);
   }
 
-  getTransaction(): unknown {
-    return undefined;
-  }
-
   addAggregateRoot(aggregateRoot: AggregateRoot): void {
     this.aggregateRoots.add(aggregateRoot);
   }

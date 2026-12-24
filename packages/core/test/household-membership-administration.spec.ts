@@ -1,9 +1,10 @@
 import { Uuid } from "@home-os/kernel";
 import { describe, expect, it, vi } from "vitest";
-import type { HouseholdMembershipAdministrationRepository } from "../src";
-import { ChangeHouseholdMemberRole } from "../src";
+import type { HouseholdMembershipAdministrationRepository } from "../src/household";
+import { ChangeHouseholdMemberRole } from "../src/household";
+import { ApplicationUserId } from "../src/identity";
 
-const actorId = new Uuid("123e4567-e89b-42d3-a456-426614174000");
+const actorId = new ApplicationUserId("123e4567-e89b-42d3-a456-426614174000");
 const householdId = new Uuid("123e4567-e89b-42d3-a456-426614174001");
 const targetId = new Uuid("123e4567-e89b-42d3-a456-426614174002");
 const membershipId = new Uuid("123e4567-e89b-42d3-a456-426614174003");

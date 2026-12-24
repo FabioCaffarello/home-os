@@ -1,11 +1,11 @@
+import type { AuthenticatedPrincipal } from "@home-os/core/identity";
 import "server-only";
 
 import { auth, clerkClient } from "@clerk/nextjs/server";
 import {
-  type AuthenticatedPrincipal,
   GetMyHousehold,
   ListMyHouseholdMembers,
-} from "@home-os/core";
+} from "@home-os/core/household";
 import { openDatabase } from "@home-os/database";
 import { getCloudflareContext } from "@opennextjs/cloudflare";
 import { activeSessionSubject } from "../identity/authorize-session";

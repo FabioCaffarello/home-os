@@ -3,7 +3,7 @@ import {
   type AuthenticatedPrincipal,
   authorizeApplicationUser,
   IdentitySubject,
-} from "@home-os/core";
+} from "@home-os/core/identity";
 
 type Store<Database> = {
   users: ApplicationUserRepository;

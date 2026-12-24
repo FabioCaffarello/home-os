@@ -4,7 +4,7 @@ import {
   ChangeHouseholdMemberRole,
   LeaveHousehold,
   RemoveHouseholdMember,
-} from "@home-os/core";
+} from "@home-os/core/household";
 import { InvalidUuidError, Uuid } from "@home-os/kernel";
 import { withHouseholdOperationPrincipal } from "./access";
 import { PostgresHouseholdMembershipAdministrationRepository } from "./postgres-household-memberships";

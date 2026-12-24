@@ -1,6 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
 import { withAuthorizedPrincipal } from "../apps/web/src/server/identity/with-authorized-principal";
-import { ApplicationUser, IdentitySubject } from "../packages/core/src/index";
+import {
+  ApplicationUser,
+  ApplicationUserId,
+  IdentitySubject,
+} from "../packages/core/src/identity";
 import { Uuid } from "../packages/kernel/src/index";
 
 const userId = new Uuid("123e4567-e89b-42d3-a456-426614174000");
@@ -16,7 +20,11 @@ describe("private operation principal propagation", () => {
       async () => ({
         users: {
           async findByIdentitySubject() {
-            return new ApplicationUser(userId, identity.value, true);
+            return new ApplicationUser(
+              new ApplicationUserId(userId.toString()),
+              identity.value,
+              true,
+            );
           },
         },
         database: "request-database",
@@ -26,7 +34,10 @@ describe("private operation principal propagation", () => {
     );
 
     expect(result).toEqual({ status: "authorized", value: "result" });
-    expect(operation).toHaveBeenCalledWith({ userId }, "request-database");
+    expect(operation).toHaveBeenCalledWith(
+      { userId: new ApplicationUserId(userId.toString()) },
+      "request-database",
+    );
     expect(close).toHaveBeenCalledOnce();
   });
 
@@ -37,7 +48,11 @@ describe("private operation principal propagation", () => {
       async () => ({
         users: {
           async findByIdentitySubject() {
-            return new ApplicationUser(userId, identity.value, false);
+            return new ApplicationUser(
+              new ApplicationUserId(userId.toString()),
+              identity.value,
+              false,
+            );
           },
         },
         database: {},

@@ -1,11 +1,12 @@
+import { ApplicationUserId } from "@home-os/core/identity";
+import { Uuid } from "@home-os/kernel";
 import { describe, expect, it } from "vitest";
+import type { ApplicationUserRepository } from "../src/identity";
 import {
   ApplicationUser,
-  IdentitySubject,
   authorizeApplicationUser,
-} from "../src";
-import type { ApplicationUserRepository } from "../src";
-import { Uuid } from "@home-os/kernel";
+  IdentitySubject,
+} from "../src/identity";
 
 const id = new Uuid("123e4567-e89b-42d3-a456-426614174000");
 const subject = IdentitySubject.parse("user_external_123");
@@ -25,11 +26,21 @@ describe("Home OS identity core", () => {
   });
 
   it("authorizes only an active locally provisioned account", async () => {
-    const user = new ApplicationUser(id, subject.value, true);
-    expect(user.entity_id).toBe(user.id);
-    expect(user.equals(new ApplicationUser(id, subject.value, true))).toBe(
+    const user = new ApplicationUser(
+      new ApplicationUserId(id.toString()),
+      subject.value,
       true,
     );
+    expect(user.entity_id).toBe(user.id);
+    expect(
+      user.equals(
+        new ApplicationUser(
+          new ApplicationUserId(id.toString()),
+          subject.value,
+          true,
+        ),
+      ),
+    ).toBe(true);
     expect(user.toJSON()).toEqual({ id: id.toString(), active: true });
     const repository: ApplicationUserRepository = {
       async findByIdentitySubject() {
@@ -38,7 +49,10 @@ describe("Home OS identity core", () => {
     };
     await expect(
       authorizeApplicationUser(subject.value, repository),
-    ).resolves.toEqual({ ok: true, value: { userId: id } });
+    ).resolves.toEqual({
+      ok: true,
+      value: { userId: new ApplicationUserId(id.toString()) },
+    });
   });
 
   it("denies unknown and inactive accounts with no provider-specific policy", async () => {
@@ -49,7 +63,11 @@ describe("Home OS identity core", () => {
     };
     const inactive: ApplicationUserRepository = {
       async findByIdentitySubject() {
-        return new ApplicationUser(id, subject.value, false);
+        return new ApplicationUser(
+          new ApplicationUserId(id.toString()),
+          subject.value,
+          false,
+        );
       },
     };
     await expect(

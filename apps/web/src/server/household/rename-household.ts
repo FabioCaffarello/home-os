@@ -1,11 +1,11 @@
+import type { AuthenticatedPrincipal } from "@home-os/core/identity";
 import "server-only";
 
 import {
-  type AuthenticatedPrincipal,
+  RenameHousehold,
   type RenameHouseholdError,
   type RenameHouseholdResult,
-  RenameHousehold,
-} from "@home-os/core";
+} from "@home-os/core/household";
 import type { openDatabase } from "@home-os/database";
 import { InvalidUuidError, Uuid } from "@home-os/kernel";
 import { PostgresHouseholdRepository } from "./postgres-households";

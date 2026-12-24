@@ -1,15 +1,15 @@
 import "server-only";
 
+import { clerkClient } from "@clerk/nextjs/server";
 import {
   DecideHouseholdAgreement,
-  ListMyHouseholdMembers,
   ProposeHouseholdAgreement,
   WithdrawHouseholdAgreementProposal,
-} from "@home-os/core";
+} from "@home-os/core/agreements";
+import { ListMyHouseholdMembers } from "@home-os/core/household";
 import { Uuid } from "@home-os/kernel";
-import { clerkClient } from "@clerk/nextjs/server";
-import { PostgresHouseholdRepository } from "../household/postgres-households";
 import { withHouseholdOperationPrincipal } from "../household/access";
+import { PostgresHouseholdRepository } from "../household/postgres-households";
 import { PostgresHouseholdAgreementRepository } from "./postgres-household-agreements";
 
 export type AgreementPageData =

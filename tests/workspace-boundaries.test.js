@@ -1031,3 +1031,130 @@ it("requires App Router handlers to go through server composition for runtime se
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+it("allows only public acyclic context dependencies and rejects private cross-context imports", () => {
+  const core = {
+    name: "@home-os/core",
+    source: "/repo/packages/core/src",
+    directory: "/repo/packages/core",
+    manifest: {
+      exports: {
+        "./identity": "./src/identity/index.ts",
+        "./household": "./src/household/index.ts",
+        "./agreements": "./src/agreements/index.ts",
+      },
+    },
+  };
+  const workspaces = new Map([[core.name, core]]);
+
+  expect(
+    validateImport(
+      "@home-os/core/identity",
+      "/repo/packages/core/src/household/application/create-household.ts",
+      core,
+      workspaces,
+    ),
+  ).toEqual([]);
+  expect(
+    validateImport(
+      "../../identity/application/application-user.repository",
+      "/repo/packages/core/src/household/application/create-household.ts",
+      core,
+      workspaces,
+    ),
+  ).toContain(
+    "../../identity/application/application-user.repository: context imports must use an authorized public contract",
+  );
+  expect(
+    validateImport(
+      "../application/use-case",
+      "/repo/packages/core/src/household/domain/household.ts",
+      core,
+      workspaces,
+    ),
+  ).toContain(
+    "../application/use-case: household domain cannot depend on application",
+  );
+  expect(
+    validateImport(
+      "@home-os/core/household",
+      "/repo/packages/core/src/household/application/create-household.ts",
+      core,
+      workspaces,
+    ),
+  ).toContain(
+    "@home-os/core/household: context internals must not import their own public barrel",
+  );
+  expect(
+    validateImport(
+      "../index",
+      "/repo/packages/core/src/household/application/create-household.ts",
+      core,
+      workspaces,
+    ),
+  ).toContain(
+    "../index: context internals must not import their own public barrel",
+  );
+  expect(
+    validateImport(
+      "../index.js",
+      "/repo/packages/core/src/household/application/create-household.ts",
+      core,
+      workspaces,
+    ),
+  ).toContain(
+    "../index.js: context internals must not import their own public barrel",
+  );
+  expect(
+    validateImport(
+      "@home-os/core/agreements",
+      "/repo/packages/core/src/identity/application/authorize-application-user.ts",
+      core,
+      workspaces,
+    ),
+  ).toContain(
+    "@home-os/core/agreements: unauthorized context dependency from identity",
+  );
+});
+
+it("rejects private context subpaths and production imports of test fixtures", () => {
+  const root = mkdtempSync(join(tmpdir(), "home-os-core-test-boundary-"));
+  const core = {
+    name: "@home-os/core",
+    source: join(root, "packages/core/src"),
+    directory: join(root, "packages/core"),
+    manifest: {
+      exports: {
+        "./identity": "./src/identity/index.ts",
+        "./household": "./src/household/index.ts",
+        "./agreements": "./src/agreements/index.ts",
+      },
+    },
+  };
+  const sourceFile = join(core.source, "identity/application/authorize.ts");
+  const fixture = join(core.directory, "test/fixture.ts");
+  try {
+    mkdirSync(dirname(sourceFile), { recursive: true });
+    mkdirSync(dirname(fixture), { recursive: true });
+    writeFileSync(sourceFile, "export {};\n");
+    writeFileSync(fixture, "export {};\n");
+    const workspaces = new Map([[core.name, core]]);
+    expect(
+      validateImport(
+        "@home-os/core/identity/domain/application-user",
+        sourceFile,
+        core,
+        workspaces,
+      ),
+    ).toContain(
+      "@home-os/core/identity/domain/application-user: subpath not exported by @home-os/core",
+    );
+    expect(
+      validateImport("../../../test/fixture", sourceFile, core, workspaces),
+    ).toContain(
+      "../../../test/fixture: production source must not import test code",
+    );
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});

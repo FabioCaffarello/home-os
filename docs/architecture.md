@@ -1,13 +1,13 @@
 # Architecture
 
-Home OS is a modular monolith with one web application, the identity/account domain, and the Household business context. Keep boundaries executable and proportional: add a package only when there is a real ownership or runtime boundary.
+Home OS is a modular monolith with one web application and three business contexts: Identity, Household and Agreements. Keep boundaries executable and proportional: add a package only when there is a real ownership or runtime boundary.
 
 ## Runtime map
 
 - `apps/web`: Next.js App Router deployed to Cloudflare Workers through OpenNext. The root route is a public landing page; Clerk sign-in/sign-out and private session routes are separate server-rendered/API routes.
 - `apps/web/src/proxy.ts`: Clerk request middleware. Server-only session and authorization logic stays in server route handlers and adapters.
-- `packages/kernel`: shared domain and application structures plus narrowly scoped infrastructure adapters; public exports are explicit.
-- `packages/core`: Home OS application domains; currently the identity/account domain; depends on the kernel.
+- `packages/kernel`: runtime-independent shared domain and application contracts, plus narrowly scoped infrastructure/test adapters.
+- `packages/core`: Identity, Household and Agreements contexts; depends on the kernel and publishes one entry point per context.
 - `packages/database`: PostgreSQL schema, request-scoped `pg`/Drizzle lifecycle and explicit migration administration.
 - `packages/object-storage`: private R2 binding adapter. No public object routes exist.
 - `tooling`: Node administration and CI/provider operations. It is never imported by browser or Worker production code.
@@ -29,6 +29,36 @@ tooling → provider APIs, CLIs and administration interfaces
 ```
 
 Applications do not import each other. Runtime packages expose explicit public entry points; production code does not deep-import another package's source. Browser transitive imports must not reach database or object storage. Next.js server entry points must not reach migration administration. `make architecture` and the runtime-specific TypeScript projects enforce these boundaries; build checks do not prove live Cloudflare behavior.
+
+## Context map and module contracts
+
+The context map is acyclic:
+
+```text
+Household ──→ Identity
+Agreements ──→ Household
+Agreements ──→ Identity
+```
+
+More precisely, Household may consume the public Identity contract, and Agreements may consume public Household and Identity contracts. Identity has no dependency on another Home OS context. Cross-context imports use only `@home-os/core/identity`, `@home-os/core/household` or `@home-os/core/agreements`; relative imports into another context and unexported package subpaths are rejected by `make architecture`. There is no `@home-os/core` aggregate entry point.
+
+Each context has `domain/`, `application/` and an explicit `index.ts`. Domain owns entities, aggregates and value semantics. Application owns use cases and the current workflow ports. A `*Repository` contract that coordinates a complete PostgreSQL workflow is an application port today; it is not evidence that persistence is aggregate-oriented. PostgreSQL adapters remain in the Worker composition layer. No context imports another context's implementation.
+
+- **Identity** owns `ApplicationUser`, `ApplicationUserId`, `IdentitySubject`, local activation and authorization resolution. `IdentitySubject` is the external provider subject contract; Clerk SDKs and profile values stay in the web adapter.
+- **Household** owns `Household`, membership, membership periods, selection, onboarding and invitations/admission. Admission remains an internal Household module because its authorization and lifecycle terminate in Household membership and share its transaction and invariants; its lifecycle alone does not establish a separate bounded context.
+- **Agreements** owns agreement identity, terms, versions, participants, consent and effective lifecycle. It stores the exact Household and membership identifiers supplied by public contracts and does not own Household membership or authorization invariants.
+
+Identifiers shared between contexts are values carried through public contracts. `ApplicationUserId` and `HouseholdId` are nominal `Uuid` subclasses defined by their owning contexts; they retain UUID validation and string serialization. Other persisted identifiers still use generic `Uuid` while their owning workflows migrate in later domain work. No UUID storage format changes in F05.
+
+## Kernel contracts and current limits
+
+`Entity.equals` requires the same runtime constructor and equal typed identity. Value objects require the same constructor and structural values; aggregate roots inherit entity identity. UUID values are validated at construction and frozen. Domain constructors validate state, adapters parse external input and translate expected input failures at the boundary, and adapters reconstruct domain objects from persisted UUID strings and values. `AgreementTerms` is an immutable `ValueObject`; its participant list is sorted, copied and frozen. Temporal domain state is stored as numeric instants where necessary and exposed through defensive `Date` copies so callers cannot mutate an entity through a retained date reference.
+
+Expected business outcomes use the discriminated `Result<T, E>` union. Input parsing returns explicit validation errors, authorization denial is a typed result, and persistence concurrency conflicts are mapped by the workflow port. Invalid persisted/domain construction and unexpected infrastructure failures are not silently translated to business errors. `Either` had no product consumer and was removed. Notification remains available for accumulated validation; Zod stays in infrastructure and is not imported by core domains.
+
+Aggregates may be immutable and return a new instance from transitions while retaining the same aggregate ID; mutable event bookkeeping remains in the kernel base. Event collection getters return snapshots, local handlers run synchronously when an event is applied, and a handler exception leaves the event pending. `ApplicationService` dispatches domain events before commit, rearms them on rollback, and sends integration events after commit in process memory. Integration delivery is best effort and has no outbox guarantee. Current product aggregates do not emit domain events.
+
+The generic CRUD/search repository and `IUnitOfWork` contracts are legacy kernel facilities, not mandatory domain contracts. Aggregate repositories should expose only lifecycle operations they need. `getTransaction` was removed from `IUnitOfWork`; the F05 fake performs no persistence, isolation or rollback simulation. `ApplicationService.run` commits any resolved return value, including a `Result` business failure; only a thrown failure triggers rollback. F07 owns transaction/commit semantics and PostgreSQL persistence. The current use cases inject ID factories and, where needed, clocks as functions; F06 will standardize deterministic reusable test providers.
 
 ## Household context
 
@@ -67,6 +97,10 @@ Household administration does not grant access to agreement terms. A household a
 The shared kernel is a deliberate foundation for this application. Keep it free of platform APIs and application-specific household models. Decimal arithmetic is the only approved external domain dependency and must remain runtime-portable. Zod is limited to infrastructure adapters; new external dependencies require an explicit architectural decision and a matching boundary test. The imported provenance model, measurement serializer, evidence confidence value object and `InsufficientEvidenceError` were removed because no Home OS domain consumes their reference-specific semantics. Add evidence, measurement or provenance concepts only within a product domain that defines their invariants and consumers.
 
 `ApplicationService` dispatches domain events within the unit of work before commit and rearms them if rollback occurs; handlers must tolerate retries. Integration events dispatch after commit in process memory, so delivery is best effort and does not provide an outbox guarantee.
+
+## Persistence-owned decisions awaiting domain migration
+
+F05 reorganizes context ownership and contracts without changing business behavior or database authority. Household creation, membership administration, context selection and Admission operations still delegate atomic workflow decisions to existing PostgreSQL adapters/functions. Agreements proposal and consent decisions likewise remain in the current persistence workflow. These SQL paths retain their existing locks, authorization checks, constraints, grants and transaction boundaries. F05 does not claim these policies have moved into aggregate methods; future household and agreement domain work must characterize each rule, move the decision into its owning domain where appropriate, then preserve the SQL security/concurrency guarantees during F07 persistence integration. Migrations, schema and privileges are unchanged.
 
 ## Persistence and lifecycle
 

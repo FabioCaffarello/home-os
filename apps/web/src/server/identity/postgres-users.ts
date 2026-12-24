@@ -1,10 +1,10 @@
 import {
   ApplicationUser,
-  IdentitySubject,
+  ApplicationUserId,
   type ApplicationUserRepository,
-} from "@home-os/core";
+  IdentitySubject,
+} from "@home-os/core/identity";
 import type { openDatabase } from "@home-os/database";
-import { Uuid } from "@home-os/kernel";
 import { sql } from "drizzle-orm";
 
 type Database = ReturnType<typeof openDatabase>["db"];
@@ -29,6 +29,10 @@ export class PostgresApplicationUserRepository
     if (!row) return undefined;
     const stored = IdentitySubject.parse(row.identity_subject);
     if (!stored.ok) throw new Error("Stored application identity is invalid");
-    return new ApplicationUser(new Uuid(row.id), stored.value, row.active);
+    return new ApplicationUser(
+      new ApplicationUserId(row.id),
+      stored.value,
+      row.active,
+    );
   }
 }

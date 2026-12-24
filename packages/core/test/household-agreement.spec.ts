@@ -1,10 +1,10 @@
-import { describe, expect, it } from "vitest";
 import { Uuid } from "@home-os/kernel";
+import { describe, expect, it } from "vitest";
 import {
   AgreementTerms,
   AgreementVersion,
   HouseholdAgreement,
-} from "../src/agreements/household-agreement";
+} from "../src/agreements/domain/household-agreement";
 
 const id = (last: string) =>
   new Uuid(`00000000-0000-4000-8000-00000000000${last}`);
@@ -52,6 +52,50 @@ describe("AgreementTerms", () => {
           },
         ]),
     ).toThrow();
+  });
+
+  it("uses semantic value equality independent of participant input order", () => {
+    const participants = [
+      {
+        membershipId: id("1"),
+        applicationUserId: id("3"),
+        weightBasisPoints: 6000,
+      },
+      {
+        membershipId: id("2"),
+        applicationUserId: id("4"),
+        weightBasisPoints: 4000,
+      },
+    ];
+
+    expect(
+      new AgreementTerms(participants).equals(
+        new AgreementTerms([...participants].reverse()),
+      ),
+    ).toBe(true);
+  });
+
+  it("protects participant identity values and canonical terms state", () => {
+    const firstMembershipId = id("1");
+    const terms = new AgreementTerms([
+      {
+        membershipId: firstMembershipId,
+        applicationUserId: id("3"),
+        weightBasisPoints: 5000,
+      },
+      {
+        membershipId: id("2"),
+        applicationUserId: id("4"),
+        weightBasisPoints: 5000,
+      },
+    ]);
+
+    expect(() => Object.assign(firstMembershipId, { id: "invalid" })).toThrow(
+      TypeError,
+    );
+    expect(terms.participants[0]?.membershipId.toString()).toBe(
+      id("1").toString(),
+    );
   });
 
   it("rejects duplicate membership periods and a participant count below two", () => {
@@ -110,6 +154,25 @@ describe("AgreementTerms", () => {
       at: new Date(at.getTime() + 2000),
     });
     expect(finalDecision.ok && finalDecision.version.state).toBe("active");
+    const rejectedAt = new Date("2026-12-23T14:00:00.000Z");
+    const rejected = draft.decide({
+      membershipId: id("1"),
+      decision: "reject",
+      at: rejectedAt,
+    });
+    expect(rejected.ok).toBe(true);
+    if (rejected.ok) {
+      rejectedAt.setUTCFullYear(2020);
+      rejected.version.terminalAt?.setUTCFullYear(2021);
+      rejected.version.consents[0]?.decidedAt?.setUTCFullYear(2022);
+      expect(rejected.version.terminalAt?.toISOString()).toBe(
+        "2026-12-23T14:00:00.000Z",
+      );
+      expect(rejected.version.consents[0]?.decidedAt?.toISOString()).toBe(
+        "2026-12-23T14:00:00.000Z",
+      );
+    }
+
     if (finalDecision.ok) expect(finalDecision.version.terms).toBe(terms);
     expect(terms.toJSON()).toMatchObject({
       participants: [{ weightBasisPoints: 6000 }, { weightBasisPoints: 4000 }],
@@ -174,5 +237,17 @@ describe("HouseholdAgreement version", () => {
     );
     expect(agreement.currentVersion).toBe(active);
     expect(agreement.versions).toHaveLength(1);
+
+    const blockedAt = new Date("2026-12-23T13:00:00.000Z");
+    const blocked = new HouseholdAgreement(
+      id("8"),
+      id("6"),
+      [],
+      true,
+      blockedAt,
+    );
+    blockedAt.setUTCFullYear(2020);
+    blocked.blockedAt?.setUTCFullYear(2021);
+    expect(blocked.blockedAt?.toISOString()).toBe("2026-12-23T13:00:00.000Z");
   });
 });

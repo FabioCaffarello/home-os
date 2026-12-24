@@ -1,10 +1,10 @@
+import type { AuthenticatedPrincipal } from "@home-os/core/identity";
 import type { Result, Uuid } from "@home-os/kernel";
-import type { AuthenticatedPrincipal } from "../identity/application-user.repository";
 import type {
   HouseholdInvitation,
   HouseholdInvitationDecision,
   HouseholdInvitationViewState,
-} from "./household-invitation";
+} from "../domain/household-invitation";
 
 export type InvitationAdmissionError =
   | "account-inactive"
@@ -21,7 +21,7 @@ export type InvitationAdmissionError =
 
 export type AdmissionRequestStatus = {
   id: Uuid;
-  state: import("./household-invitation").HouseholdInvitationViewState;
+  state: import("../domain/household-invitation").HouseholdInvitationViewState;
   issuedAt: Date;
   expiresAt: Date;
   claimedAt: Date | null;

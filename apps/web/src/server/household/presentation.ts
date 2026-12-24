@@ -1,7 +1,7 @@
 import type {
   HouseholdDirectoryResolution,
   HouseholdResolution,
-} from "@home-os/core";
+} from "@home-os/core/household";
 import type { PrivateOperationResult } from "../identity/with-authorized-principal";
 
 export type HouseholdView =

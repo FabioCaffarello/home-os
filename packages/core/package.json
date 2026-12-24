@@ -4,7 +4,9 @@
   "private": true,
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    "./identity": "./src/identity/index.ts",
+    "./household": "./src/household/index.ts",
+    "./agreements": "./src/agreements/index.ts"
   },
   "dependencies": {
     "@home-os/kernel": "workspace:*"

@@ -1,16 +1,17 @@
+import {
+  Household,
+  HouseholdId,
+  HouseholdMembership,
+  HouseholdName,
+} from "@home-os/core/household";
+import { IdentitySubject } from "@home-os/core/identity";
+import { Uuid } from "@home-os/kernel";
 import { describe, expect, it } from "vitest";
 import {
   enrichHouseholdDirectory,
   householdDirectoryView,
   householdView,
 } from "./presentation";
-import {
-  Household,
-  HouseholdMembership,
-  HouseholdName,
-  IdentitySubject,
-} from "@home-os/core";
-import { Uuid } from "@home-os/kernel";
 
 function selectedDirectory() {
   const householdId = new Uuid("123e4567-e89b-42d3-a456-426614174000");
@@ -21,7 +22,10 @@ function selectedDirectory() {
   const otherSubject = IdentitySubject.parse("user_other_private_subject");
   if (!name.ok || !viewerSubject.ok || !otherSubject.ok)
     throw new Error("Directory fixtures must be valid");
-  const household = new Household(householdId, name.value);
+  const household = new Household(
+    new HouseholdId(householdId.toString()),
+    name.value,
+  );
   return {
     status: "selected" as const,
     access: {

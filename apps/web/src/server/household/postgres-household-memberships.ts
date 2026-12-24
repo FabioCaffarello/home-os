@@ -1,7 +1,7 @@
 import type {
   HouseholdMembershipAdministrationRepository,
-  HouseholdMembershipRole,
-} from "@home-os/core";
+  HouseholdRole,
+} from "@home-os/core/household";
 import type { openDatabase } from "@home-os/database";
 import type { Uuid } from "@home-os/kernel";
 import { sql } from "drizzle-orm";
@@ -18,7 +18,7 @@ export class PostgresHouseholdMembershipAdministrationRepository
     householdId: Uuid;
     targetUserId: Uuid;
     membershipId: Uuid;
-    role: HouseholdMembershipRole;
+    role: HouseholdRole;
     expectedRoleVersion: number;
     expectedActorRoleVersion: number;
   }) {

@@ -3,7 +3,7 @@ import {
   type AuthenticatedPrincipal,
   authorizeApplicationUser,
   IdentitySubject,
-} from "@home-os/core";
+} from "@home-os/core/identity";
 
 type Store = { users: ApplicationUserRepository; close(): Promise<void> };
 export type SessionResult =

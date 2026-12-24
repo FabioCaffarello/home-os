@@ -1,7 +1,7 @@
+import type { IdentitySubject } from "@home-os/core/identity";
 import type { Result, Uuid } from "@home-os/kernel";
-import type { IdentitySubject } from "../identity/identity-subject";
-import type { Household } from "./household";
-import type { HouseholdMembership } from "./household-membership";
+import type { Household } from "../domain/household";
+import type { HouseholdMembership } from "../domain/household-membership";
 
 export type HouseholdAccess = {
   household: Household;

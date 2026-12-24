@@ -4,23 +4,24 @@ import { migrate } from "drizzle-orm/node-postgres/migrator";
 import pg from "pg";
 import { expect, it } from "vitest";
 import { PostgresHouseholdInvitationRepository } from "../apps/web/src/server/household/postgres-household-invitations";
+import { PostgresHouseholdMembershipAdministrationRepository } from "../apps/web/src/server/household/postgres-household-memberships";
+import { PostgresHouseholdRepository } from "../apps/web/src/server/household/postgres-households";
 import {
   ClaimHouseholdInvitation,
   DecideAdmissionRequest,
   GetMyHousehold,
   type InvitationCodeService,
   IssueHouseholdInvitation,
-  ListMyHouseholds,
   ListHouseholdInvitations,
   ListMyAdmissionRequests,
+  ListMyHouseholds,
+  RemoveHouseholdMember,
   RevokeHouseholdInvitation,
   SelectMyHousehold,
   WithdrawAdmissionRequest,
-} from "../packages/core/src/index";
-import { PostgresHouseholdRepository } from "../apps/web/src/server/household/postgres-households";
-import { PostgresHouseholdMembershipAdministrationRepository } from "../apps/web/src/server/household/postgres-household-memberships";
+} from "../packages/core/src/household";
+import { ApplicationUserId } from "../packages/core/src/identity";
 import { openDatabase } from "../packages/database/src/index";
-import { RemoveHouseholdMember } from "../packages/core/src/index";
 import { Uuid } from "../packages/kernel/src/index";
 
 const adminUrl = process.env.HOME_OS_TEST_DATABASE_URL;
@@ -113,16 +114,16 @@ it("enforces Household invitation lifecycle, authorization, rate limit and atomi
         [houseA, actorA, actorE, houseC, actorC],
       );
 
-      const principalA = { userId: new Uuid(actorA) };
-      const principalB = { userId: new Uuid(actorB) };
-      const principalC = { userId: new Uuid(actorC) };
-      const principalD = { userId: new Uuid(actorD) };
-      const principalE = { userId: new Uuid(actorE) };
-      const principalF = { userId: new Uuid(actorF) };
-      const principalG = { userId: new Uuid(actorG) };
-      const principalH = { userId: new Uuid(actorH) };
-      const principalI = { userId: new Uuid(actorI) };
-      const principalJ = { userId: new Uuid(actorJ) };
+      const principalA = { userId: new ApplicationUserId(actorA) };
+      const principalB = { userId: new ApplicationUserId(actorB) };
+      const principalC = { userId: new ApplicationUserId(actorC) };
+      const principalD = { userId: new ApplicationUserId(actorD) };
+      const principalE = { userId: new ApplicationUserId(actorE) };
+      const principalF = { userId: new ApplicationUserId(actorF) };
+      const principalG = { userId: new ApplicationUserId(actorG) };
+      const principalH = { userId: new ApplicationUserId(actorH) };
+      const principalI = { userId: new ApplicationUserId(actorI) };
+      const principalJ = { userId: new ApplicationUserId(actorJ) };
       const repoOne = new PostgresHouseholdInvitationRepository(databaseOne.db);
       const repoTwo = new PostgresHouseholdInvitationRepository(databaseTwo.db);
       const codes = new TestInvitationCodes();

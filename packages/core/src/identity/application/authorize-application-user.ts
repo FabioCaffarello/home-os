@@ -1,6 +1,8 @@
-import type { ApplicationAuthorization } from "./application-user.repository";
-import type { ApplicationUserRepository } from "./application-user.repository";
-import type { IdentitySubject } from "./identity-subject";
+import type { IdentitySubject } from "../domain/identity-subject";
+import type {
+  ApplicationAuthorization,
+  ApplicationUserRepository,
+} from "./application-user.repository";
 
 /** Resolves an authenticated external identity to an active local account. */
 export async function authorizeApplicationUser(

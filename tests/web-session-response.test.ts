@@ -1,7 +1,11 @@
-import { ApplicationUser, IdentitySubject } from "../packages/core/src/index";
-import { Uuid } from "../packages/kernel/src/index";
 import { expect, it, vi } from "vitest";
 import { createSessionResponse } from "../apps/web/src/server/identity/session-response";
+import {
+  ApplicationUser,
+  ApplicationUserId,
+  IdentitySubject,
+} from "../packages/core/src/identity";
+import { Uuid } from "../packages/kernel/src/index";
 
 const parsedSubject = IdentitySubject.parse("user_123");
 if (!parsedSubject.ok) throw new Error("Invalid test subject");
@@ -19,7 +23,11 @@ function store(
         .mockResolvedValue(
           active === undefined
             ? undefined
-            : new ApplicationUser(id, identity, active),
+            : new ApplicationUser(
+                new ApplicationUserId(id.toString()),
+                identity,
+                active,
+              ),
         ),
     },
     close,

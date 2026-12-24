@@ -1,3 +1,4 @@
+import { HouseholdId } from "@home-os/core/household";
 import { Uuid } from "@home-os/kernel";
 import { describe, expect, it } from "vitest";
 import {
@@ -6,12 +7,13 @@ import {
   Household,
   HouseholdMembership,
   HouseholdName,
+  type HouseholdRepository,
   ListMyHouseholdMembers,
   RenameHousehold,
-  type HouseholdRepository,
-} from "../src";
+} from "../src/household";
+import { ApplicationUserId } from "../src/identity";
 
-const userId = new Uuid("123e4567-e89b-42d3-a456-426614174000");
+const userId = new ApplicationUserId("123e4567-e89b-42d3-a456-426614174000");
 const householdId = "123e4567-e89b-42d3-a456-426614174001";
 
 describe("Household application use cases", () => {
@@ -65,7 +67,7 @@ describe("Household application use cases", () => {
     });
     await expect(
       new GetMyHousehold(repository).execute({
-        userId: new Uuid("123e4567-e89b-42d3-a456-426614174002"),
+        userId: new ApplicationUserId("123e4567-e89b-42d3-a456-426614174002"),
       }),
     ).resolves.toEqual({ status: "onboarding" });
   });
@@ -150,7 +152,10 @@ describe("Household application use cases", () => {
     });
     expect(call).toEqual({
       applicationUserId: userId,
-      household: new Household(targetId, name.value),
+      household: new Household(
+        new HouseholdId(targetId.toString()),
+        name.value,
+      ),
       expectedName: "Casa Azul",
     });
   });

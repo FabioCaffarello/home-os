@@ -1,6 +1,11 @@
 import { Uuid } from "@home-os/kernel";
 import { describe, expect, it } from "vitest";
-import { Household, HouseholdMembership, HouseholdName } from "../src";
+import {
+  Household,
+  HouseholdId,
+  HouseholdMembership,
+  HouseholdName,
+} from "../src/household";
 
 const householdId = new Uuid("123e4567-e89b-42d3-a456-426614174000");
 const otherHouseholdId = new Uuid("123e4567-e89b-42d3-a456-426614174001");
@@ -55,7 +60,10 @@ describe("Household domain", () => {
   it("keeps household identity and membership as separate domain concepts", () => {
     const name = HouseholdName.parse("Casa do Vale");
     if (!name.ok) throw new Error("Test household name must be valid");
-    const household = new Household(householdId, name.value);
+    const household = new Household(
+      new HouseholdId(householdId.toString()),
+      name.value,
+    );
 
     expect(household.toJSON()).toEqual({
       id: householdId.toString(),
@@ -82,7 +90,10 @@ describe("Household domain", () => {
     const nextName = HouseholdName.parse("Casa Verde");
     if (!initialName.ok || !nextName.ok)
       throw new Error("Test household names must be valid");
-    const household = new Household(householdId, initialName.value);
+    const household = new Household(
+      new HouseholdId(householdId.toString()),
+      initialName.value,
+    );
 
     const renamed = household.rename(nextName.value);
 

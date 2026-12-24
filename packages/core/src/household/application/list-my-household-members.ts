@@ -1,10 +1,10 @@
+import type { AuthenticatedPrincipal } from "@home-os/core/identity";
 import type { Result } from "@home-os/kernel";
-import type { AuthenticatedPrincipal } from "../identity/application-user.repository";
+import type { HouseholdRepository } from "./household.repository";
 import {
   HOUSEHOLD_DIRECTORY_PAGE_SIZE,
   type HouseholdDirectoryResolution,
 } from "./household.repository";
-import type { HouseholdRepository } from "./household.repository";
 
 export type ListMyHouseholdMembersError = "invalid-page";
 
