@@ -1,9 +1,11 @@
-import { randomUUID } from "node:crypto";
 import { describe, expect, it } from "vitest";
 
-import { AggregateRoot } from "../../../domain/aggregate-root";
-import { Uuid } from "../../../domain/value-objects/uuid.vo";
+import { AggregateRoot } from "../../../src/domain/aggregate-root";
+import { Uuid } from "../../../src/domain/value-objects/uuid.vo";
+import { sequentialUuidGenerator } from "../sequential-uuid";
 import { UnitOfWorkFakeInMemory } from "./fake-unit-of-work-in-memory";
+
+const nextUuid = sequentialUuidGenerator();
 
 class StubAggregateRoot extends AggregateRoot<Uuid> {
   toJSON(): unknown {
@@ -11,7 +13,7 @@ class StubAggregateRoot extends AggregateRoot<Uuid> {
   }
 
   constructor() {
-    super(Uuid.generate(randomUUID));
+    super(new Uuid(nextUuid()));
   }
 }
 

@@ -1,5 +1,5 @@
-import type { AggregateRoot } from "../../../domain/aggregate-root";
-import type { IUnitOfWork } from "../../../domain/repository/unit-of-work.interface";
+import type { AggregateRoot } from "../../../src/domain/aggregate-root";
+import type { IUnitOfWork } from "../../../src/domain/repository/unit-of-work.interface";
 
 /** Unit of Work test adapter without transaction or persistence semantics. */
 export class UnitOfWorkFakeInMemory implements IUnitOfWork {

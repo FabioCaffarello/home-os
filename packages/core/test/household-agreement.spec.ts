@@ -1,10 +1,11 @@
-import { Uuid } from "@home-os/kernel";
-import { describe, expect, it } from "vitest";
 import {
   AgreementTerms,
   AgreementVersion,
   HouseholdAgreement,
-} from "../src/agreements/domain/household-agreement";
+} from "@home-os/core/agreements";
+import { Uuid } from "@home-os/kernel";
+import { describe, expect, it } from "vitest";
+import { DomainTestScenario } from "./support/domain-test-scenario";
 
 const id = (last: string) =>
   new Uuid(`00000000-0000-4000-8000-00000000000${last}`);
@@ -182,66 +183,33 @@ describe("AgreementTerms", () => {
 
 describe("HouseholdAgreement version", () => {
   it("requires unanimous confirmation for activation and preserves effective boundaries", () => {
-    const terms = new AgreementTerms([
-      {
-        membershipId: id("1"),
-        applicationUserId: id("3"),
-        weightBasisPoints: 5000,
-      },
-      {
-        membershipId: id("2"),
-        applicationUserId: id("4"),
-        weightBasisPoints: 5000,
-      },
-    ]);
-
-    const active = new AgreementVersion(
-      id("5"),
-      id("7"),
-      id("6"),
-      1,
-      "active",
-      id("3"),
-      at,
-      terms,
-      at,
-      null,
-      null,
-      [
-        { membershipId: id("1"), decision: "confirmed", decidedAt: at },
-        { membershipId: id("2"), decision: "confirmed", decidedAt: at },
-      ],
-    );
+    const scenario = new DomainTestScenario(at);
+    const agreement = scenario.activeAgreement();
+    const active = agreement.currentVersion;
+    if (!active) throw new Error("Scenario did not activate its agreement");
     expect(active.effectiveFrom).toEqual(at);
     expect(active.effectiveUntil).toBeNull();
     expect(
       () =>
         new AgreementVersion(
-          id("5"),
-          id("7"),
-          id("6"),
+          active.id,
+          active.agreementId,
+          active.householdId,
           1,
           "active",
-          id("3"),
+          active.proposedByUserId,
           at,
-          terms,
+          active.terms,
           at,
         ),
     ).toThrow(/unanimous/);
-    const agreement = new HouseholdAgreement(
-      id("7"),
-      id("6"),
-      [active],
-      false,
-      null,
-    );
     expect(agreement.currentVersion).toBe(active);
     expect(agreement.versions).toHaveLength(1);
 
     const blockedAt = new Date("2026-12-23T13:00:00.000Z");
     const blocked = new HouseholdAgreement(
-      id("8"),
-      id("6"),
+      scenario.uuid(),
+      active.householdId,
       [],
       true,
       blockedAt,

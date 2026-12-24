@@ -1,7 +1,8 @@
-import { randomUUID } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-
+import { sequentialUuidGenerator } from "../../../test/support/sequential-uuid";
 import { InvalidUuidError, Uuid } from "./uuid.vo";
+
+const nextUuid = sequentialUuidGenerator();
 
 describe("Uuid", () => {
   let validateSpy: ReturnType<typeof vi.spyOn>;
@@ -20,7 +21,7 @@ describe("Uuid", () => {
   });
 
   test("gera um uuid válido", () => {
-    const uuid = Uuid.generate(randomUUID);
+    const uuid = Uuid.generate(nextUuid);
 
     expect(uuid.id).toBeDefined();
     expect(new Uuid(uuid.id).id).toBe(uuid.id);
@@ -67,7 +68,7 @@ describe("Uuid", () => {
   });
 
   test("dois Uuid com o mesmo id são iguais", () => {
-    const id = Uuid.generate(randomUUID).id;
+    const id = Uuid.generate(nextUuid).id;
     expect(new Uuid(id).equals(new Uuid(id))).toBe(true);
   });
 });

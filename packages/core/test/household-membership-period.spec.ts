@@ -1,53 +1,31 @@
-import { Uuid } from "@home-os/kernel";
+import { HouseholdMembershipPeriod } from "@home-os/core/household";
 import { describe, expect, it } from "vitest";
-import { HouseholdMembershipPeriod } from "../src/household";
-
-const id = new Uuid("123e4567-e89b-42d3-a456-426614174000");
-const householdId = new Uuid("123e4567-e89b-42d3-a456-426614174001");
-const userId = new Uuid("123e4567-e89b-42d3-a456-426614174002");
-const adminId = new Uuid("123e4567-e89b-42d3-a456-426614174003");
-const createdAt = new Date("2026-01-01T00:00:00.000Z");
+import { DomainTestScenario } from "./support/domain-test-scenario";
 
 describe("HouseholdMembershipPeriod", () => {
   it("represents an active period and an irreversible historical closure", () => {
-    const active = new HouseholdMembershipPeriod(
-      id,
-      householdId,
-      userId,
-      "member",
-      createdAt,
-      null,
-      null,
-      null,
+    const scenario = new DomainTestScenario(
+      new Date("2026-01-01T00:00:00.000Z"),
     );
-    const ended = new HouseholdMembershipPeriod(
-      id,
-      householdId,
-      userId,
-      "member",
-      createdAt,
-      new Date("2026-02-01T00:00:00.000Z"),
-      adminId,
-      "admin-removed",
-    );
+    const active = scenario.membershipPeriod();
+    const ended = scenario.membershipPeriod({
+      endedAt: new Date("2026-02-01T00:00:00.000Z"),
+      endReason: "admin-removed",
+    });
     expect(active.active).toBe(true);
     expect(ended.active).toBe(false);
     expect(ended.toJSON()).toMatchObject({ endReason: "admin-removed" });
   });
 
   it("protects temporal values from mutable Date references", () => {
+    const scenario = new DomainTestScenario();
     const created = new Date("2026-01-01T00:00:00.000Z");
     const endedAt = new Date("2026-02-01T00:00:00.000Z");
-    const period = new HouseholdMembershipPeriod(
-      id,
-      householdId,
-      userId,
-      "member",
-      created,
+    const period = scenario.membershipPeriod({
+      createdAt: created,
       endedAt,
-      adminId,
-      "admin-removed",
-    );
+      endReason: "admin-removed",
+    });
 
     created.setUTCFullYear(2020);
     endedAt.setUTCFullYear(2020);
@@ -58,14 +36,18 @@ describe("HouseholdMembershipPeriod", () => {
   });
 
   it("rejects incomplete or chronologically inconsistent end state", () => {
+    const scenario = new DomainTestScenario(
+      new Date("2026-01-01T00:00:00.000Z"),
+    );
+    const active = scenario.membershipPeriod();
     expect(
       () =>
         new HouseholdMembershipPeriod(
-          id,
-          householdId,
-          userId,
+          active.id,
+          active.householdId,
+          active.applicationUserId,
           "member",
-          createdAt,
+          active.createdAt,
           new Date("2026-02-01T00:00:00.000Z"),
           null,
           null,
@@ -74,13 +56,13 @@ describe("HouseholdMembershipPeriod", () => {
     expect(
       () =>
         new HouseholdMembershipPeriod(
-          id,
-          householdId,
-          userId,
+          active.id,
+          active.householdId,
+          active.applicationUserId,
           "member",
-          createdAt,
+          active.createdAt,
           new Date("2025-12-31T00:00:00.000Z"),
-          adminId,
+          scenario.applicationUser().build().id,
           "voluntary-exit",
         ),
     ).toThrow(/end state is invalid/u);

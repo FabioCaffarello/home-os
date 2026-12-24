@@ -1,17 +1,17 @@
-import { HouseholdId } from "@home-os/core/household";
-import { Uuid } from "@home-os/kernel";
-import { describe, expect, it } from "vitest";
 import {
   CreateHousehold,
   GetMyHousehold,
   Household,
+  HouseholdId,
   HouseholdMembership,
   HouseholdName,
   type HouseholdRepository,
   ListMyHouseholdMembers,
   RenameHousehold,
-} from "../src/household";
-import { ApplicationUserId } from "../src/identity";
+} from "@home-os/core/household";
+import { ApplicationUserId } from "@home-os/core/identity";
+import { Uuid } from "@home-os/kernel";
+import { describe, expect, it } from "vitest";
 
 const userId = new ApplicationUserId("123e4567-e89b-42d3-a456-426614174000");
 const householdId = "123e4567-e89b-42d3-a456-426614174001";

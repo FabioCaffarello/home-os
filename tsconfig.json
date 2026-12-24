@@ -17,7 +17,9 @@
     "tests/**/*.ts",
     "tests/**/*.tsx",
     "packages/**/*.spec.ts",
-    "packages/**/*.int-spec.ts"
+    "packages/**/*.int-spec.ts",
+    "packages/kernel/test/**/*.ts",
+    "packages/core/test/**/*.ts"
   ],
   "exclude": ["tests/fixtures/**"]
 }

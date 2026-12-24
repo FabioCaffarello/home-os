@@ -1,15 +1,6 @@
-import { Uuid } from "@home-os/kernel";
+import { HouseholdName } from "@home-os/core/household";
 import { describe, expect, it } from "vitest";
-import {
-  Household,
-  HouseholdId,
-  HouseholdMembership,
-  HouseholdName,
-} from "../src/household";
-
-const householdId = new Uuid("123e4567-e89b-42d3-a456-426614174000");
-const otherHouseholdId = new Uuid("123e4567-e89b-42d3-a456-426614174001");
-const applicationUserId = new Uuid("123e4567-e89b-42d3-a456-426614174002");
+import { DomainTestScenario } from "./support/domain-test-scenario";
 
 describe("Household domain", () => {
   it("normalizes whitespace and Unicode before validating a name", () => {
@@ -36,64 +27,54 @@ describe("Household domain", () => {
   });
 
   it("keeps administrator authority within the household membership", () => {
-    const administrator = new HouseholdMembership(
-      new Uuid("123e4567-e89b-42d3-a456-426614174004"),
-      householdId,
-      applicationUserId,
-      "administrator",
-    );
-    const member = new HouseholdMembership(
-      new Uuid("123e4567-e89b-42d3-a456-426614174005"),
-      householdId,
-      new Uuid("123e4567-e89b-42d3-a456-426614174003"),
-      "member",
-    );
+    const scenario = new DomainTestScenario();
+    const household = scenario.household();
+    const administrator = scenario.membership({
+      householdId: household.id,
+      role: "administrator",
+    });
+    const member = scenario.membership({ householdId: household.id });
 
-    expect(administrator.canAccessHousehold(householdId)).toBe(true);
-    expect(administrator.canAdministerHousehold(householdId)).toBe(true);
-    expect(member.canAccessHousehold(householdId)).toBe(true);
-    expect(member.canAdministerHousehold(householdId)).toBe(false);
-    expect(administrator.canAccessHousehold(otherHouseholdId)).toBe(false);
-    expect(administrator.canAdministerHousehold(otherHouseholdId)).toBe(false);
+    expect(administrator.canAccessHousehold(household.id)).toBe(true);
+    expect(administrator.canAdministerHousehold(household.id)).toBe(true);
+    expect(member.canAccessHousehold(household.id)).toBe(true);
+    expect(member.canAdministerHousehold(household.id)).toBe(false);
+    const otherHousehold = scenario.household();
+    expect(administrator.canAccessHousehold(otherHousehold.id)).toBe(false);
+    expect(administrator.canAdministerHousehold(otherHousehold.id)).toBe(false);
   });
 
   it("keeps household identity and membership as separate domain concepts", () => {
-    const name = HouseholdName.parse("Casa do Vale");
-    if (!name.ok) throw new Error("Test household name must be valid");
-    const household = new Household(
-      new HouseholdId(householdId.toString()),
-      name.value,
-    );
+    const scenario = new DomainTestScenario();
+    const household = scenario.household("Casa do Vale");
 
     expect(household.toJSON()).toEqual({
-      id: householdId.toString(),
+      id: household.id.toString(),
       name: "Casa do Vale",
     });
     expect(
-      new HouseholdMembership(
-        new Uuid("123e4567-e89b-42d3-a456-426614174006"),
-        householdId,
-        applicationUserId,
-        "administrator",
-      ).toJSON(),
+      scenario
+        .membership({
+          householdId: household.id,
+          role: "administrator",
+        })
+        .toJSON(),
     ).toEqual({
-      id: "123e4567-e89b-42d3-a456-426614174006",
-      householdId: householdId.toString(),
-      applicationUserId: applicationUserId.toString(),
+      id: expect.any(String),
+      householdId: household.id.toString(),
+      applicationUserId: expect.any(String),
       role: "administrator",
       roleVersion: 1,
     });
   });
 
   it("renames without changing the aggregate identity", () => {
+    const scenario = new DomainTestScenario();
     const initialName = HouseholdName.parse("Casa Azul");
     const nextName = HouseholdName.parse("Casa Verde");
     if (!initialName.ok || !nextName.ok)
       throw new Error("Test household names must be valid");
-    const household = new Household(
-      new HouseholdId(householdId.toString()),
-      initialName.value,
-    );
+    const household = scenario.household("Casa Azul");
 
     const renamed = household.rename(nextName.value);
 

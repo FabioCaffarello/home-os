@@ -1,11 +1,13 @@
-import { randomUUID } from "node:crypto";
 import { beforeEach, describe, expect, it, test, vi } from "vitest";
 
-import { Entity } from "../../../domain/entity";
-import { SearchParams } from "../../../domain/repository/search-params";
-import { SearchResult } from "../../../domain/repository/search-result";
-import { Uuid } from "../../../domain/value-objects/uuid.vo";
+import { Entity } from "../../../src/domain/entity";
+import { SearchParams } from "../../../src/domain/repository/search-params";
+import { SearchResult } from "../../../src/domain/repository/search-result";
+import { Uuid } from "../../../src/domain/value-objects/uuid.vo";
+import { sequentialUuidGenerator } from "../sequential-uuid";
 import { InMemorySearchableRepository } from "./in-memory.repository";
+
+let nextUuid = sequentialUuidGenerator();
 
 type StubEntityConstructorProps = {
   entity_id?: Uuid;
@@ -18,7 +20,7 @@ class StubEntity extends Entity<Uuid> {
   amount: number;
 
   constructor(props: StubEntityConstructorProps) {
-    super(props.entity_id ?? Uuid.generate(randomUUID));
+    super(props.entity_id ?? new Uuid(nextUuid()));
     this.name = props.name;
     this.amount = +props.amount;
   }
@@ -33,6 +35,18 @@ class StubInMemorySearchableRepository extends InMemorySearchableRepository<
   Uuid
 > {
   override sortableFields: string[] = ["name"];
+
+  protected clone(entity: StubEntity): StubEntity {
+    return new StubEntity({
+      entity_id: new Uuid(entity.entity_id.toString()),
+      name: entity.name,
+      amount: entity.amount,
+    });
+  }
+
+  seed(entities: readonly StubEntity[]): void {
+    this.replaceStoredItems(entities);
+  }
 
   getEntity(): new (...args: never[]) => StubEntity {
     return StubEntity;
@@ -75,6 +89,7 @@ describe("InMemorySearchableRepository", () => {
   let internals: Internals;
 
   beforeEach(() => {
+    nextUuid = sequentialUuidGenerator();
     repository = new StubInMemorySearchableRepository();
     internals = repository as unknown as Internals;
   });
@@ -172,7 +187,7 @@ describe("InMemorySearchableRepository", () => {
   describe("search", () => {
     it("aplica só paginação quando os demais params são nulos", async () => {
       const entity = new StubEntity({ name: "a", amount: 5 });
-      repository.items = Array(16).fill(entity);
+      repository.seed(Array.from({ length: 16 }, () => entity));
 
       const result = await repository.search(new SearchParams());
 
@@ -186,6 +201,20 @@ describe("InMemorySearchableRepository", () => {
       );
     });
 
+    it("retorna resultados destacados do estado interno", async () => {
+      const entity = new StubEntity({ name: "stored", amount: 5 });
+      repository.seed([entity]);
+
+      const result = await repository.search(new SearchParams());
+      const returned = result.items[0];
+      if (!returned) throw new Error("Search result was empty");
+      returned.name = "changed after read";
+
+      expect((await repository.search(new SearchParams())).items[0]?.name).toBe(
+        "stored",
+      );
+    });
+
     it("aplica paginação e filtro", async () => {
       const items = [
         new StubEntity({ name: "test", amount: 5 }),
@@ -193,7 +222,7 @@ describe("InMemorySearchableRepository", () => {
         new StubEntity({ name: "TEST", amount: 5 }),
         new StubEntity({ name: "TeSt", amount: 5 }),
       ];
-      repository.items = items;
+      repository.seed(items);
 
       expect(
         await repository.search(
@@ -228,7 +257,7 @@ describe("InMemorySearchableRepository", () => {
       );
 
       beforeEach(() => {
-        repository.items = items;
+        repository.seed(items);
       });
 
       test.each([
@@ -286,7 +315,7 @@ describe("InMemorySearchableRepository", () => {
         new StubEntity({ name: "e", amount: 5 }),
         new StubEntity({ name: "TeSt", amount: 5 }),
       ];
-      repository.items = items;
+      repository.seed(items);
 
       expect(
         await repository.search(

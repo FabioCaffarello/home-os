@@ -98,6 +98,20 @@ The shared kernel is a deliberate foundation for this application. Keep it free 
 
 `ApplicationService` dispatches domain events within the unit of work before commit and rearms them if rollback occurs; handlers must tolerate retries. Integration events dispatch after commit in process memory, so delivery is best effort and does not provide an outbox guarantee.
 
+## Domain and application test support
+
+Core domain and application suites live under `packages/core/test`; existing kernel behavior specs remain beside their source under `packages/kernel/src`, while reusable kernel test utilities live under `packages/kernel/test/support`. All are included in the root TypeScript check, but test support is not a package export or production source. The workspace boundary check rejects production imports from `test` or `tests` paths, and test support must not be added to Worker or browser entries.
+
+`ControlledClock` and `sequentialUuidGenerator` are per-instance test dependencies. A `DomainTestScenario` composes valid Identity, Household and Agreements values with unique IDs and an isolated clock. Use actual domain transitions for reachable states; use validated constructors to reconstitute historical states. Do not make domain constructors depend on builders or test libraries.
+
+The generic kernel in-memory repository is test support, not persistence. A concrete test repository must implement `clone` by explicitly rebuilding its model. Inserts, updates and query results are detached from stored state; generic JSON cloning is not used. The Identity `InMemoryApplicationUserRepository` is a narrow read-port adapter that stores row-shaped snapshots and reconstitutes `ApplicationUser` on reads. Its `seed` method is test setup, not part of the production port.
+
+`defineApplicationUserRepositoryContract` exercises shared lookup, absence, identity and active-state behavior against the in-memory and PostgreSQL adapters. PostgreSQL-only constraints, grants, locking, concurrency and transaction guarantees remain in integration suites. Household and Agreements workflow ports still represent complete persistence workflows; F06 does not implement in-memory business workflows for them.
+
+`UnitOfWorkFakeInMemory` only tracks aggregate roots and clears that tracking on commit or rollback. It has no stored state, rollback simulation, transaction isolation or concurrency semantics. F07 must validate those guarantees against PostgreSQL and decide whether the fake needs transaction state when real aggregate repositories exist.
+
+Use `make test` for the service-independent unit suite, `make test-integration` for isolated PostgreSQL tests, and `make test-scope SCOPE=kernel|core|identity|household|agreements` for focused domain/application feedback. `core` includes shared core scenario support; an invalid scope exits with an error. Browser/component behavior remains under the existing frontend and Playwright suites.
+
 ## Persistence-owned decisions awaiting domain migration
 
 F05 reorganizes context ownership and contracts without changing business behavior or database authority. Household creation, membership administration, context selection and Admission operations still delegate atomic workflow decisions to existing PostgreSQL adapters/functions. Agreements proposal and consent decisions likewise remain in the current persistence workflow. These SQL paths retain their existing locks, authorization checks, constraints, grants and transaction boundaries. F05 does not claim these policies have moved into aggregate methods; future household and agreement domain work must characterize each rule, move the decision into its owning domain where appropriate, then preserve the SQL security/concurrency guarantees during F07 persistence integration. Migrations, schema and privileges are unchanged.

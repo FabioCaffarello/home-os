@@ -1,14 +1,15 @@
-import { randomUUID } from "node:crypto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-
-import { InvalidArgumentError } from "../errors/invalid-argument.error";
+import { sequentialUuidGenerator } from "../../../test/support/sequential-uuid";
 import { AggregateRoot } from "../aggregate-root";
+import { InvalidArgumentError } from "../errors/invalid-argument.error";
 import { Uuid } from "../value-objects/uuid.vo";
-import {
-  DomainEventMediator,
-  type DomainEventDispatcher,
-} from "./domain-event-mediator";
 import type { IDomainEvent, IIntegrationEvent } from "./domain-event.interface";
+import {
+  type DomainEventDispatcher,
+  DomainEventMediator,
+} from "./domain-event-mediator";
+
+const nextUuid = sequentialUuidGenerator();
 
 const STUB_EVENT = "StubEvent";
 const STUB_INTEGRATION_EVENT = "StubIntegrationEvent";
@@ -50,7 +51,7 @@ class StubEvent implements IDomainEvent {
     public aggregate_id: Uuid,
     public name: string,
   ) {
-    this.occurred_on = new Date();
+    this.occurred_on = new Date("2026-12-24T12:00:00.000Z");
   }
 
   getIntegrationEvent(): StubIntegrationEvent {
@@ -75,7 +76,7 @@ class StubAggregate extends AggregateRoot<Uuid> {
   name = "";
 
   constructor() {
-    super(Uuid.generate(randomUUID));
+    super(Uuid.generate(nextUuid));
   }
 
   action(name: string): void {

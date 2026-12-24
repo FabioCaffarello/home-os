@@ -1,15 +1,15 @@
-import type { Entity } from "../../../domain/entity";
-import { NotFoundError } from "../../../domain/errors/not-found.error";
+import type { Entity } from "../../../src/domain/entity";
+import { NotFoundError } from "../../../src/domain/errors/not-found.error";
 import type {
   IRepository,
   ISearchableRepository,
-} from "../../../domain/repository/repository-interface";
+} from "../../../src/domain/repository/repository-interface";
 import type {
   SearchParams,
   SortDirection,
-} from "../../../domain/repository/search-params";
-import { SearchResult } from "../../../domain/repository/search-result";
-import type { ValueObject } from "../../../domain/value-object";
+} from "../../../src/domain/repository/search-params";
+import { SearchResult } from "../../../src/domain/repository/search-result";
+import type { ValueObject } from "../../../src/domain/value-object";
 
 /**
  * In-memory repository adapter for domain and application tests.
@@ -21,52 +21,67 @@ export abstract class InMemoryRepository<
   EntityId extends ValueObject,
 > implements IRepository<E, EntityId>
 {
-  items: E[] = [];
+  private readonly storedItems: E[] = [];
+
+  /** Rebuild an independent domain value from its persisted test snapshot. */
+  protected abstract clone(entity: E): E;
+
+  protected replaceStoredItems(entities: readonly E[]): void {
+    this.storedItems.splice(
+      0,
+      this.storedItems.length,
+      ...entities.map((entity) => this.clone(entity)),
+    );
+  }
+
+  protected storedSnapshot(): E[] {
+    return this.storedItems.map((item) => this.clone(item));
+  }
 
   async insert(entity: E): Promise<void> {
-    this.items.push(entity);
+    this.storedItems.push(this.clone(entity));
   }
 
   async bulkInsert(entities: E[]): Promise<void> {
-    this.items.push(...entities);
+    this.storedItems.push(...entities.map((entity) => this.clone(entity)));
   }
 
   async update(entity: E): Promise<void> {
-    const indexFound = this.items.findIndex((item) =>
+    const indexFound = this.storedItems.findIndex((item) =>
       item.entity_id.equals(entity.entity_id),
     );
     if (indexFound === -1) {
       throw new NotFoundError(entity.entity_id, this.getEntity());
     }
-    this.items[indexFound] = entity;
+    this.storedItems[indexFound] = this.clone(entity);
   }
 
   async delete(entity_id: EntityId): Promise<void> {
-    const indexFound = this.items.findIndex((item) =>
+    const indexFound = this.storedItems.findIndex((item) =>
       item.entity_id.equals(entity_id),
     );
     if (indexFound === -1) {
       throw new NotFoundError(entity_id, this.getEntity());
     }
-    this.items.splice(indexFound, 1);
+    this.storedItems.splice(indexFound, 1);
   }
 
   async findById(entity_id: EntityId): Promise<E | null> {
-    const item = this.items.find((candidate) =>
+    const item = this.storedItems.find((candidate) =>
       candidate.entity_id.equals(entity_id),
     );
-    return item ?? null;
+    return item ? this.clone(item) : null;
   }
 
   async findAll(): Promise<E[]> {
-    return [...this.items];
+    return this.storedItems.map((item) => this.clone(item));
   }
 
   async findByIds(ids: EntityId[]): Promise<E[]> {
     // Evita repetir itens quando o mesmo id aparece duas vezes na entrada.
-    return this.items.filter((entity) =>
-      ids.some((id) => entity.entity_id.equals(id)),
-    );
+    return this.storedItems
+      .filter((entity) => ids.some((id) => entity.entity_id.equals(id)))
+      .map((entity) => this.clone(entity));
   }
 
   async existsById(
@@ -76,7 +91,7 @@ export abstract class InMemoryRepository<
       return { exists: [], not_exists: [] };
     }
 
-    if (this.items.length === 0) {
+    if (this.storedItems.length === 0) {
       return { exists: [], not_exists: ids };
     }
 
@@ -84,7 +99,9 @@ export abstract class InMemoryRepository<
     const notExistsId = new Set<EntityId>();
 
     ids.forEach((id) => {
-      const item = this.items.find((entity) => entity.entity_id.equals(id));
+      const item = this.storedItems.find((entity) =>
+        entity.entity_id.equals(id),
+      );
       if (item) existsId.add(id);
       else notExistsId.add(id);
     });
@@ -109,7 +126,10 @@ export abstract class InMemorySearchableRepository<
   sortableFields: string[] = [];
 
   async search(props: SearchParams<Filter>): Promise<SearchResult<E>> {
-    const itemsFiltered = await this.applyFilter(this.items, props.filter);
+    const itemsFiltered = await this.applyFilter(
+      this.storedSnapshot(),
+      props.filter,
+    );
     const itemsSorted = this.applySort(
       itemsFiltered,
       props.sort,

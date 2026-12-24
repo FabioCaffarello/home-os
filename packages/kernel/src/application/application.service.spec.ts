@@ -1,12 +1,14 @@
-import { randomUUID } from "node:crypto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-
+import { UnitOfWorkFakeInMemory } from "../../test/support/in-memory/fake-unit-of-work-in-memory";
+import { sequentialUuidGenerator } from "../../test/support/sequential-uuid";
 import { AggregateRoot } from "../domain/aggregate-root";
 import { DomainEventMediator } from "../domain/events/domain-event-mediator";
 import type { IUnitOfWork } from "../domain/repository/unit-of-work.interface";
 import { Uuid } from "../domain/value-objects/uuid.vo";
-import { UnitOfWorkFakeInMemory } from "../infra/db/in-memory/fake-unit-of-work-in-memory";
 import { ApplicationService } from "./application.service";
+
+let nextUuid = sequentialUuidGenerator();
+const testInstant = () => new Date("2026-12-24T12:00:00.000Z");
 
 class StubAggregateRoot extends AggregateRoot<Uuid> {
   toJSON(): unknown {
@@ -14,7 +16,7 @@ class StubAggregateRoot extends AggregateRoot<Uuid> {
   }
 
   constructor() {
-    super(Uuid.generate(randomUUID));
+    super(new Uuid(nextUuid()));
   }
 }
 
@@ -24,6 +26,7 @@ describe("ApplicationService", () => {
   let applicationService: ApplicationService;
 
   beforeEach(() => {
+    nextUuid = sequentialUuidGenerator();
     uow = new UnitOfWorkFakeInMemory();
     domainEventMediator = new DomainEventMediator({
       on: () => undefined,
@@ -123,7 +126,7 @@ describe("ApplicationService", () => {
       const aggregateRoot = new StubAggregateRoot();
       const event = {
         aggregate_id: aggregateRoot.id,
-        occurred_on: new Date(),
+        occurred_on: testInstant(),
         event_version: 1,
         event_name: "stub.changed",
       };
@@ -152,7 +155,7 @@ describe("ApplicationService", () => {
       const aggregateRoot = new StubAggregateRoot();
       const event = {
         aggregate_id: aggregateRoot.id,
-        occurred_on: new Date(),
+        occurred_on: testInstant(),
         event_version: 1,
         event_name: "stub.changed",
       };

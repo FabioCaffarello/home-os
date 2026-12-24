@@ -1,0 +1,230 @@
+import {
+  AgreementTerms,
+  AgreementVersion,
+  HouseholdAgreement,
+} from "@home-os/core/agreements";
+import {
+  Household as HouseholdAggregate,
+  HouseholdId,
+  HouseholdInvitation,
+  HouseholdMembership,
+  HouseholdMembershipPeriod,
+  HouseholdName,
+  type HouseholdRole,
+  INVITATION_LIFETIME_MS,
+} from "@home-os/core/household";
+import {
+  ApplicationUser as LocalApplicationUser,
+  ApplicationUserId as LocalApplicationUserId,
+  IdentitySubject as LocalIdentitySubject,
+} from "@home-os/core/identity";
+import { Uuid } from "@home-os/kernel";
+import { ControlledClock } from "../../../kernel/test/support/controlled-clock";
+import { sequentialUuidGenerator } from "../../../kernel/test/support/sequential-uuid";
+
+/** A small, isolated source of valid domain values for each test scenario. */
+export class DomainTestScenario {
+  private readonly nextUuid = sequentialUuidGenerator();
+  private nextSubjectNumber = 1;
+  readonly clock: ControlledClock;
+
+  constructor(initialInstant = new Date("2026-12-24T12:00:00.000Z")) {
+    this.clock = new ControlledClock(initialInstant);
+  }
+
+  uuid(): Uuid {
+    return new Uuid(this.nextUuid());
+  }
+
+  applicationUser(): ApplicationUserBuilder {
+    const id = new LocalApplicationUserId(this.nextUuid());
+    const subject = this.identitySubject();
+    return ApplicationUserBuilder.anActiveUser(id, subject);
+  }
+
+  identitySubject(
+    value = `test_subject_${this.nextSubjectNumber++}`,
+  ): LocalIdentitySubject {
+    const parsed = LocalIdentitySubject.parse(value);
+    if (!parsed.ok)
+      throw new Error(`Invalid test identity subject: ${parsed.error}`);
+    return parsed.value;
+  }
+
+  household(name = "Casa de teste"): HouseholdAggregate {
+    const parsed = HouseholdName.parse(name);
+    if (!parsed.ok)
+      throw new Error(`Invalid test household name: ${parsed.error}`);
+    return new HouseholdAggregate(
+      new HouseholdId(this.nextUuid()),
+      parsed.value,
+    );
+  }
+
+  membership(
+    input: {
+      householdId?: Uuid;
+      applicationUserId?: Uuid;
+      role?: HouseholdRole;
+      roleVersion?: number;
+    } = {},
+  ): HouseholdMembership {
+    return new HouseholdMembership(
+      this.uuid(),
+      input.householdId ?? this.uuid(),
+      input.applicationUserId ?? this.uuid(),
+      input.role ?? "member",
+      input.roleVersion ?? 1,
+    );
+  }
+
+  membershipPeriod(
+    input: {
+      householdId?: HouseholdId;
+      applicationUserId?: LocalApplicationUserId;
+      role?: HouseholdRole;
+      createdAt?: Date;
+      endedAt?: Date;
+      endedByUserId?: LocalApplicationUserId;
+      endReason?: "admin-removed" | "voluntary-exit";
+    } = {},
+  ): HouseholdMembershipPeriod {
+    const endedAt = input.endedAt ?? null;
+    return new HouseholdMembershipPeriod(
+      this.uuid(),
+      input.householdId ?? new HouseholdId(this.nextUuid()),
+      input.applicationUserId ?? new LocalApplicationUserId(this.nextUuid()),
+      input.role ?? "member",
+      input.createdAt ?? this.clock.now(),
+      endedAt,
+      input.endedByUserId ??
+        (endedAt ? new LocalApplicationUserId(this.nextUuid()) : null),
+      input.endReason ?? (endedAt ? "admin-removed" : null),
+    );
+  }
+
+  issuedInvitation(
+    input: {
+      householdId?: Uuid;
+      issuerId?: Uuid;
+      issuedAt?: Date;
+      expiresAt?: Date;
+    } = {},
+  ): HouseholdInvitation {
+    const issuedAt = input.issuedAt ?? this.clock.now();
+    return new HouseholdInvitation(
+      this.uuid(),
+      input.householdId ?? this.uuid(),
+      input.issuerId ?? this.uuid(),
+      null,
+      issuedAt,
+      input.expiresAt ?? new Date(issuedAt.getTime() + INVITATION_LIFETIME_MS),
+      "issued",
+    );
+  }
+
+  claimedInvitation(claimantId = this.uuid()): HouseholdInvitation {
+    const issued = this.issuedInvitation();
+    const claim = issued.claim(claimantId, this.clock.now());
+    if (!claim.ok)
+      throw new Error(`Test invitation claim failed: ${claim.error}`);
+    return claim.value;
+  }
+
+  proposedAgreement(): HouseholdAgreement {
+    const agreementId = this.uuid();
+    const householdId = this.uuid();
+    const proposerId = this.uuid();
+    const firstMembershipId = this.uuid();
+    const secondMembershipId = this.uuid();
+    const terms = new AgreementTerms([
+      {
+        membershipId: firstMembershipId,
+        applicationUserId: proposerId,
+        weightBasisPoints: 5_000,
+      },
+      {
+        membershipId: secondMembershipId,
+        applicationUserId: this.uuid(),
+        weightBasisPoints: 5_000,
+      },
+    ]);
+    const proposed = new AgreementVersion(
+      this.uuid(),
+      agreementId,
+      householdId,
+      1,
+      "proposed",
+      proposerId,
+      this.clock.now(),
+      terms,
+    );
+    return new HouseholdAgreement(
+      agreementId,
+      householdId,
+      [proposed],
+      false,
+      null,
+    );
+  }
+
+  activeAgreement(): HouseholdAgreement {
+    let agreement = this.proposedAgreement();
+    const version = agreement.pendingVersion;
+    if (!version) throw new Error("Test agreement proposal was not pending");
+    for (const participant of version.terms.participants) {
+      const decision = agreement.decide({
+        versionId: version.id,
+        membershipId: participant.membershipId,
+        decision: "confirm",
+        at: this.clock.now(),
+      });
+      if (!decision.ok)
+        throw new Error(`Test agreement activation failed: ${decision.error}`);
+      agreement = decision.agreement;
+    }
+    return agreement;
+  }
+}
+
+export class ApplicationUserBuilder {
+  private active = true;
+
+  private constructor(
+    private id: LocalApplicationUserId,
+    private subject: LocalIdentitySubject,
+  ) {}
+
+  static anActiveUser(
+    id: LocalApplicationUserId,
+    subject: LocalIdentitySubject,
+  ): ApplicationUserBuilder {
+    return new ApplicationUserBuilder(id, subject);
+  }
+
+  withId(id: LocalApplicationUserId): this {
+    this.id = id;
+    return this;
+  }
+
+  withIdentitySubject(subject: LocalIdentitySubject | string): this {
+    if (typeof subject === "string") {
+      const parsed = LocalIdentitySubject.parse(subject);
+      if (!parsed.ok)
+        throw new Error(`Invalid test identity subject: ${parsed.error}`);
+      this.subject = parsed.value;
+    } else {
+      this.subject = subject;
+    }
+    return this;
+  }
+
+  inactive(): this {
+    this.active = false;
+    return this;
+  }
+
+  build(): LocalApplicationUser {
+    return new LocalApplicationUser(this.id, this.subject, this.active);
+  }
+}

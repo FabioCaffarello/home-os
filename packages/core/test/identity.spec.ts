@@ -1,16 +1,10 @@
-import { ApplicationUserId } from "@home-os/core/identity";
-import { Uuid } from "@home-os/kernel";
-import { describe, expect, it } from "vitest";
-import type { ApplicationUserRepository } from "../src/identity";
 import {
-  ApplicationUser,
   authorizeApplicationUser,
   IdentitySubject,
-} from "../src/identity";
-
-const id = new Uuid("123e4567-e89b-42d3-a456-426614174000");
-const subject = IdentitySubject.parse("user_external_123");
-if (!subject.ok) throw new Error("Test subject must be valid");
+} from "@home-os/core/identity";
+import { describe, expect, it } from "vitest";
+import { DomainTestScenario } from "./support/domain-test-scenario";
+import { InMemoryApplicationUserRepository } from "./support/identity/in-memory-application-user.repository";
 
 describe("Home OS identity core", () => {
   it("rejects invalid external identity subjects", () => {
@@ -26,55 +20,49 @@ describe("Home OS identity core", () => {
   });
 
   it("authorizes only an active locally provisioned account", async () => {
-    const user = new ApplicationUser(
-      new ApplicationUserId(id.toString()),
-      subject.value,
-      true,
-    );
+    const scenario = new DomainTestScenario();
+    const user = scenario
+      .applicationUser()
+      .withIdentitySubject("user_external_123")
+      .build();
+    const repository = new InMemoryApplicationUserRepository();
+    repository.seed(user);
+
     expect(user.entity_id).toBe(user.id);
     expect(
-      user.equals(
-        new ApplicationUser(
-          new ApplicationUserId(id.toString()),
-          subject.value,
-          true,
-        ),
-      ),
+      user.equals(scenario.applicationUser().withId(user.id).build()),
     ).toBe(true);
-    expect(user.toJSON()).toEqual({ id: id.toString(), active: true });
-    const repository: ApplicationUserRepository = {
-      async findByIdentitySubject() {
-        return user;
-      },
-    };
+    expect(user.toJSON()).toEqual({ id: user.id.toString(), active: true });
     await expect(
-      authorizeApplicationUser(subject.value, repository),
+      authorizeApplicationUser(user.identitySubject, repository),
     ).resolves.toEqual({
       ok: true,
-      value: { userId: new ApplicationUserId(id.toString()) },
+      value: { userId: user.id },
     });
   });
 
-  it("denies unknown and inactive accounts with no provider-specific policy", async () => {
-    const unknown: ApplicationUserRepository = {
-      async findByIdentitySubject() {
-        return undefined;
-      },
-    };
-    const inactive: ApplicationUserRepository = {
-      async findByIdentitySubject() {
-        return new ApplicationUser(
-          new ApplicationUserId(id.toString()),
-          subject.value,
-          false,
-        );
-      },
-    };
+  it("denies an inactive provisioned account", async () => {
+    const scenario = new DomainTestScenario();
+    const user = scenario.applicationUser().inactive().build();
+    const repository = new InMemoryApplicationUserRepository();
+    repository.seed(user);
     await expect(
-      authorizeApplicationUser(subject.value, unknown),
+      authorizeApplicationUser(user.identitySubject, repository),
+    ).resolves.toEqual({ ok: false, error: "inactive" });
+  });
+
+  it("denies an unprovisioned identity without leaking state across repositories", async () => {
+    const scenario = new DomainTestScenario();
+    const user = scenario.applicationUser().build();
+    const seeded = new InMemoryApplicationUserRepository();
+    const empty = new InMemoryApplicationUserRepository();
+    seeded.seed(user);
+
+    await expect(
+      authorizeApplicationUser(user.identitySubject, empty),
     ).resolves.toEqual({ ok: false, error: "not-provisioned" });
     await expect(
-      authorizeApplicationUser(subject.value, inactive),
-    ).resolves.toEqual({ ok: false, error: "inactive" });
+      seeded.findByIdentitySubject(user.identitySubject),
+    ).resolves.toMatchObject({ active: true });
   });
 });

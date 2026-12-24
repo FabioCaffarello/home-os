@@ -1,15 +1,15 @@
-import { HouseholdId } from "@home-os/core/household";
-import { Uuid } from "@home-os/kernel";
-import { describe, expect, it } from "vitest";
 import {
   Household,
   type HouseholdContextRepository,
+  HouseholdId,
   HouseholdMembership,
   HouseholdName,
   ListMyHouseholds,
   SelectMyHousehold,
-} from "../src/household";
-import { ApplicationUserId } from "../src/identity";
+} from "@home-os/core/household";
+import { ApplicationUserId } from "@home-os/core/identity";
+import { Uuid } from "@home-os/kernel";
+import { describe, expect, it } from "vitest";
 
 const userId = new ApplicationUserId("123e4567-e89b-42d3-a456-426614174000");
 const firstId = new Uuid("123e4567-e89b-42d3-a456-426614174001");
