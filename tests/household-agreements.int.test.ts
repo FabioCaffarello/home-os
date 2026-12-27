@@ -4,14 +4,18 @@ import { migrate } from "drizzle-orm/node-postgres/migrator";
 import pg from "pg";
 import { expect, it } from "vitest";
 import {
+  AgreementId,
+  AgreementTerms,
   AgreementVersionId,
   DecideHouseholdAgreement,
+  HouseholdAgreement,
   ProposeHouseholdAgreement,
   WithdrawHouseholdAgreementProposal,
 } from "../packages/core/src/agreements";
 import {
   HouseholdId,
   HouseholdMembershipId,
+  LeaveHousehold,
 } from "../packages/core/src/household";
 import { ApplicationUserId } from "../packages/core/src/identity";
 import { runHouseholdAgreementLifecycleContract } from "../packages/core/test/support/household-agreement-lifecycle-contract";
@@ -22,6 +26,10 @@ import {
   PostgresHouseholdAgreementCommandRepository,
   PostgresHouseholdAgreementRepository,
 } from "../packages/persistence-postgres/src/agreements";
+import {
+  createHouseholdCommandUnitOfWork as createHouseholdCommands,
+  PostgresHouseholdCommandRepository,
+} from "../packages/persistence-postgres/src/household";
 
 function agreementOperations(database: ReturnType<typeof openDatabase>["db"]) {
   const reads = new PostgresHouseholdAgreementRepository(database);
@@ -70,6 +78,23 @@ function agreementOperations(database: ReturnType<typeof openDatabase>["db"]) {
       ).execute({
         principal: { userId: new ApplicationUserId(input.actorId.toString()) },
         versionId: input.versionId,
+      });
+    },
+    leave(input: {
+      actorId: Uuid;
+      householdId: Uuid;
+      membershipId: Uuid;
+      expectedRoleVersion: number;
+      now: Date;
+    }) {
+      return new LeaveHousehold(
+        createHouseholdCommands(database),
+        () => input.now,
+      ).execute({
+        principal: { userId: new ApplicationUserId(input.actorId.toString()) },
+        householdId: input.householdId,
+        membershipId: input.membershipId,
+        expectedRoleVersion: input.expectedRoleVersion,
       });
     },
     listForSelectedHousehold(actorId: Uuid) {
@@ -757,15 +782,22 @@ it("keeps agreement versions immutable, private and unanimously activated", asyn
 
       const contractActorId = randomUUID();
       const contractPeerId = randomUUID();
+      const contractExitId = randomUUID();
+      const contractReverseExitId = randomUUID();
       const contractHouseholdId = randomUUID();
       await client.query(
         `insert into application_user (id, identity_subject, active) values
-          ($1::uuid, $3, true), ($2::uuid, $4, true)`,
+          ($1::uuid, $5, true), ($2::uuid, $6, true),
+          ($3::uuid, $7, true), ($4::uuid, $8, true)`,
         [
           contractActorId,
           contractPeerId,
+          contractExitId,
+          contractReverseExitId,
           `agreement-contract-${contractActorId}`,
           `agreement-contract-${contractPeerId}`,
+          `agreement-contract-${contractExitId}`,
+          `agreement-contract-${contractReverseExitId}`,
         ],
       );
       await client.query(
@@ -776,10 +808,20 @@ it("keeps agreement versions immutable, private and unanimously activated", asyn
         id: string;
         application_user_id: string;
       }>(
-        `insert into household_membership (household_id, application_user_id, role, is_selected)
-         values ($1::uuid, $2::uuid, 'member', true), ($1::uuid, $3::uuid, 'member', true)
+        `insert into household_membership (household_id, application_user_id, role, is_selected, created_at)
+         values ($1::uuid, $2::uuid, 'member', true, $6::timestamptz),
+                ($1::uuid, $3::uuid, 'member', true, $6::timestamptz),
+                ($1::uuid, $4::uuid, 'member', true, $6::timestamptz),
+                ($1::uuid, $5::uuid, 'member', true, $6::timestamptz)
          returning id::text, application_user_id::text`,
-        [contractHouseholdId, contractActorId, contractPeerId],
+        [
+          contractHouseholdId,
+          contractActorId,
+          contractPeerId,
+          contractExitId,
+          contractReverseExitId,
+          new Date("2026-12-26T11:00:00.000Z"),
+        ],
       );
       const contractMembership = (userId: string) => {
         const row = contractMemberships.rows.find(
@@ -940,6 +982,7 @@ it("keeps agreement versions immutable, private and unanimously activated", asyn
           verifyCurrent?: boolean;
           assertCompetingResult?: (value: unknown) => void;
         } = {},
+        finalParticipantId = contractPeerId,
       ) => {
         const current = await first.listForSelectedHousehold(
           new Uuid(contractActorId),
@@ -968,7 +1011,7 @@ it("keeps agreement versions immutable, private and unanimously activated", asyn
             },
             {
               membershipId: new Uuid(
-                contractMembership(contractPeerId).toString(),
+                contractMembership(finalParticipantId).toString(),
               ),
               weightBasisPoints: 5000,
             },
@@ -977,7 +1020,7 @@ it("keeps agreement versions immutable, private and unanimously activated", asyn
         });
         if (!proposal.ok) throw new Error("Agreement race proposal failed");
         const peerConsent = await second.decide({
-          actorId: new Uuid(contractPeerId),
+          actorId: new Uuid(finalParticipantId),
           versionId,
           decision: "confirm",
           now: contractNow(),
@@ -1130,21 +1173,333 @@ it("keeps agreement versions immutable, private and unanimously activated", asyn
         ],
         now: contractNow(),
       });
-      const concurrentProposals = await Promise.all([
-        first.propose(proposalRaceInput(new Uuid(randomUUID()))),
-        second.propose(proposalRaceInput(new Uuid(randomUUID()))),
-      ]);
-      expect(concurrentProposals.filter((result) => result.ok)).toHaveLength(1);
-      expect(concurrentProposals.filter((result) => !result.ok)).toMatchObject([
-        { ok: false, error: "pending-proposal" },
-      ]);
-      const pendingProposal = concurrentProposals.find((result) => result.ok);
-      if (!pendingProposal?.ok)
-        throw new Error("Concurrent proposal winner was not persisted");
+      let signalProposalLock!: () => void;
+      let releaseProposalLock!: () => void;
+      const proposalLocked = new Promise<void>(
+        (resolve) => (signalProposalLock = resolve),
+      );
+      const holdProposalLock = new Promise<void>(
+        (resolve) => (releaseProposalLock = resolve),
+      );
+      const winningVersionId = new Uuid(randomUUID());
+      const winningInput = proposalRaceInput(winningVersionId);
+      const lockingProposal = databaseA.db.transaction(async (transaction) => {
+        const repository = new PostgresHouseholdAgreementCommandRepository(
+          transaction,
+        );
+        const actorId = new ApplicationUserId(contractActorId);
+        const householdId = new HouseholdId(contractHouseholdId);
+        const expectedActiveVersionId = new AgreementVersionId(
+          proposalRaceActive.toString(),
+        );
+        const participantIds = winningInput.participants.map(
+          (participant) =>
+            new HouseholdMembershipId(participant.membershipId.toString()),
+        );
+        const facts = await repository.lockForProposal({
+          actorId,
+          householdId,
+          participantIds,
+        });
+        const participants = winningInput.participants.map((participant) => {
+          const membershipId = new HouseholdMembershipId(
+            participant.membershipId.toString(),
+          );
+          const membership = facts.memberships.get(
+            membershipId.toString(),
+          )?.membership;
+          if (!membership?.active)
+            throw new Error(
+              "Serialized proposal lacks active membership facts",
+            );
+          return {
+            membershipId,
+            applicationUserId: membership.applicationUserId,
+            weightBasisPoints: participant.weightBasisPoints,
+          };
+        });
+        const terms = new AgreementTerms(participants);
+        const agreement =
+          facts.agreement ??
+          HouseholdAgreement.create(
+            new AgreementId(contractAgreementId.toString()),
+            householdId,
+          );
+        const proposal = agreement.propose({
+          versionId: new AgreementVersionId(winningVersionId.toString()),
+          proposedByUserId: actorId,
+          terms,
+          at: winningInput.now,
+          expectedActiveVersionId,
+        });
+        if (!proposal.ok || proposal.agreement === agreement)
+          throw new Error("First concurrent proposal failed Core validation");
+        signalProposalLock();
+        await holdProposalLock;
+        if (
+          !(await repository.persistProposal({
+            actorId,
+            householdId,
+            expectedActiveVersionId,
+            agreement: proposal.agreement,
+          }))
+        )
+          throw new Error(
+            "First concurrent proposal failed conditional persistence",
+          );
+      });
+      let proposalLockReleased = false;
+      try {
+        await proposalLocked;
+        const proposalCandidate = second.propose(
+          proposalRaceInput(new Uuid(randomUUID())),
+        );
+        const deadline = Date.now() + 3000;
+        let waitingCount = 0;
+        while (Date.now() < deadline && waitingCount < 1) {
+          const activity = await client.query<{ count: string }>(
+            `select count(*)::text as count from pg_stat_activity
+              where state = 'active' and wait_event_type = 'Lock'
+                and query ilike '%lock_household_agreement_proposal_facts_from_core%'`,
+          );
+          waitingCount = Number(activity.rows[0]?.count ?? 0);
+          if (waitingCount < 1)
+            await new Promise((resolve) => setTimeout(resolve, 10));
+        }
+        expect(waitingCount).toBeGreaterThanOrEqual(1);
+        releaseProposalLock();
+        proposalLockReleased = true;
+        await lockingProposal;
+        await expect(proposalCandidate).resolves.toMatchObject({
+          ok: false,
+          error: "pending-proposal",
+        });
+        await expect(
+          first.withdraw({
+            actorId: new Uuid(contractActorId),
+            versionId: winningVersionId,
+            now: contractNow(),
+          }),
+        ).resolves.toMatchObject({ ok: true, value: { state: "withdrawn" } });
+      } finally {
+        if (!proposalLockReleased) releaseProposalLock();
+        await lockingProposal.catch(() => {});
+      }
+
+      const exitMembershipId = contractMembership(contractExitId);
+      const exitRoleVersion = await client.query<{ role_version: number }>(
+        `select role_version from household_membership where id = $1::uuid`,
+        [exitMembershipId.toString()],
+      );
+      await raceFinalConsent(
+        (_versionId) =>
+          second.leave({
+            actorId: new Uuid(contractExitId),
+            householdId: new Uuid(contractHouseholdId),
+            membershipId: new Uuid(exitMembershipId.toString()),
+            expectedRoleVersion: exitRoleVersion.rows[0]?.role_version ?? 0,
+            now: contractNow(),
+          }),
+        {
+          waitPatterns: ["%lock_household_command_state%"],
+          assertCompetingResult: (value) =>
+            expect(value).toMatchObject({ ok: true, value: { changed: true } }),
+        },
+        contractExitId,
+      );
+      const exitRaceState = await client.query<{
+        version_state: string;
+        membership_ended: boolean;
+      }>(
+        `select version.state as version_state,
+                membership.ended_at is not null as membership_ended
+           from public.household_agreement_version version
+           join public.household_agreement agreement on agreement.id = version.agreement_id
+           join public.household_membership membership
+             on membership.household_id = agreement.household_id
+            and membership.application_user_id = $2::uuid
+          where agreement.id = $1::uuid and version.state = 'active'
+          order by version.version desc limit 1`,
+        [contractAgreementId.toString(), contractExitId],
+      );
+      expect(exitRaceState.rows[0]).toEqual({
+        version_state: "active",
+        membership_ended: true,
+      });
+
+      const beforeExitFirst = await first.listForSelectedHousehold(
+        new Uuid(contractActorId),
+      );
+      const activeBeforeExitFirst =
+        beforeExitFirst.status === "available"
+          ? beforeExitFirst.agreement?.currentVersion?.id
+          : null;
+      if (!activeBeforeExitFirst)
+        throw new Error("Exit-first race requires a current Agreement version");
+      const exitFirstVersionId = new Uuid(randomUUID());
+      const exitFirstProposal = await first.propose({
+        actorId: new Uuid(contractActorId),
+        householdId: new Uuid(contractHouseholdId),
+        agreementId: contractAgreementId,
+        versionId: exitFirstVersionId,
+        expectedActiveVersionId: new Uuid(activeBeforeExitFirst.toString()),
+        participants: [
+          {
+            membershipId: new Uuid(
+              contractMembership(contractActorId).toString(),
+            ),
+            weightBasisPoints: 5000,
+          },
+          {
+            membershipId: new Uuid(
+              contractMembership(contractReverseExitId).toString(),
+            ),
+            weightBasisPoints: 5000,
+          },
+        ],
+        now: contractNow(),
+      });
+      expect(exitFirstProposal.ok).toBe(true);
+      const reverseExitConsentAt = contractNow();
+      await expect(
+        second.decide({
+          actorId: new Uuid(contractReverseExitId),
+          versionId: exitFirstVersionId,
+          decision: "confirm",
+          now: reverseExitConsentAt,
+        }),
+      ).resolves.toMatchObject({ ok: true, value: { activated: false } });
+
+      let signalExitLocked!: () => void;
+      let releaseExit!: () => void;
+      const exitLocked = new Promise<void>(
+        (resolve) => (signalExitLocked = resolve),
+      );
+      const holdExit = new Promise<void>((resolve) => (releaseExit = resolve));
+      const exitingFirst = databaseA.db.transaction(async (transaction) => {
+        const repository = new PostgresHouseholdCommandRepository(transaction);
+        const actorId = new ApplicationUserId(contractReverseExitId);
+        const membershipId = contractMembership(contractReverseExitId);
+        const facts = await repository.lockMembershipState({
+          actorUserId: actorId,
+          householdId: new HouseholdId(contractHouseholdId),
+          targetUserId: actorId,
+          targetMembershipId: membershipId,
+        });
+        const membership = facts.memberships.find((item) =>
+          item.membership.id.equals(membershipId),
+        )?.membership;
+        if (!facts.actorActive || !membership?.active || !membership.selected)
+          throw new Error(
+            "Exit-first race failed to lock an active membership",
+          );
+        signalExitLocked();
+        await holdExit;
+        const ended = membership.end({
+          endedAt: contractNow(),
+          endedByUserId: actorId,
+          reason: "voluntary-exit",
+        });
+        if (!ended.ok)
+          throw new Error("Exit-first race failed to end membership");
+        if (
+          !(await repository.persistMembershipEnd({
+            actorUserId: actorId,
+            expectedActorRoleVersion: membership.roleVersion,
+            membership: ended.value,
+            expectedRoleVersion: membership.roleVersion,
+          }))
+        )
+          throw new Error(
+            "Exit-first race failed to persist the membership end",
+          );
+      });
+      let exitReleased = false;
+      try {
+        await exitLocked;
+        const finalConsent = second.decide({
+          actorId: new Uuid(contractActorId),
+          versionId: exitFirstVersionId,
+          decision: "confirm",
+          now: contractNow(),
+        });
+        const deadline = Date.now() + 3000;
+        let waitingCount = 0;
+        while (Date.now() < deadline && waitingCount < 1) {
+          const activity = await client.query<{ count: string }>(
+            `select count(*)::text as count from pg_stat_activity
+              where state = 'active' and wait_event_type = 'Lock'
+                and query ilike '%lock_household_agreement_decision_facts_from_core%'`,
+          );
+          waitingCount = Number(activity.rows[0]?.count ?? 0);
+          if (waitingCount < 1)
+            await new Promise((resolve) => setTimeout(resolve, 10));
+        }
+        expect(waitingCount).toBeGreaterThanOrEqual(1);
+        releaseExit();
+        exitReleased = true;
+        await exitingFirst;
+        await expect(finalConsent).resolves.toMatchObject({
+          ok: false,
+          error: "membership-ended",
+        });
+      } finally {
+        if (!exitReleased) releaseExit();
+        await exitingFirst.catch(() => {});
+      }
+      const exitFirstState = await client.query<{
+        pending_state: string;
+        actor_consent: string;
+        exiting_consent: string;
+        exiting_decided_at: Date;
+        exiting_membership_id: string;
+        current_version_id: string;
+        exited: boolean;
+      }>(
+        `select pending.state as pending_state,
+                actor.consent as actor_consent,
+                exiting.consent as exiting_consent,
+                exiting.decided_at as exiting_decided_at,
+                exiting.membership_id::text as exiting_membership_id,
+                (select active.id::text
+                   from public.household_agreement_version active
+                  where active.agreement_id = agreement.id
+                    and active.state = 'active') as current_version_id,
+                membership.ended_at is not null as exited
+           from public.household_agreement agreement
+           join public.household_agreement_version pending
+             on pending.agreement_id = agreement.id and pending.id = $2::uuid
+           join public.household_agreement_participant actor
+             on actor.version_id = pending.id and actor.application_user_id = $3::uuid
+           join public.household_agreement_participant exiting
+             on exiting.version_id = pending.id and exiting.application_user_id = $4::uuid
+           join public.household_membership membership
+             on membership.household_id = agreement.household_id
+            and membership.application_user_id = $4::uuid
+            and membership.id = exiting.membership_id
+          where agreement.id = $1::uuid`,
+        [
+          contractAgreementId.toString(),
+          exitFirstVersionId.toString(),
+          contractActorId,
+          contractReverseExitId,
+        ],
+      );
+      expect(exitFirstState.rows[0]).toEqual({
+        pending_state: "proposed",
+        actor_consent: "pending",
+        exiting_consent: "confirmed",
+        exiting_decided_at: reverseExitConsentAt,
+        exiting_membership_id: contractMembership(
+          contractReverseExitId,
+        ).toString(),
+        current_version_id: activeBeforeExitFirst.toString(),
+        exited: true,
+      });
       await expect(
         first.withdraw({
           actorId: new Uuid(contractActorId),
-          versionId: new Uuid(pendingProposal.value.id.toString()),
+          versionId: exitFirstVersionId,
           now: contractNow(),
         }),
       ).resolves.toMatchObject({ ok: true, value: { state: "withdrawn" } });
