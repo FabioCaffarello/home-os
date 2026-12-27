@@ -562,6 +562,11 @@ it("provisions isolated least-privilege roles used by the migration runner", asy
                      'change_household_member_role', 'remove_household_member',
                      'leave_household_membership', 'propose_household_agreement',
                      'decide_household_agreement', 'withdraw_household_agreement_proposal',
+                     'lock_household_agreement_proposal_facts_from_core',
+                     'persist_household_agreement_proposal_from_core',
+                     'lock_household_agreement_decision_facts_from_core',
+                     'persist_household_agreement_decision_from_core',
+                     'persist_household_agreement_withdrawal_from_core',
                      'list_my_household_agreements'
                    ])) as runtime_admission_functions,
                 (select bool_and(p.prosecdef and p.proconfig = array['search_path=pg_catalog, pg_temp'])
@@ -573,6 +578,11 @@ it("provisions isolated least-privilege roles used by the migration runner", asy
                      'change_household_member_role', 'remove_household_member',
                      'leave_household_membership', 'propose_household_agreement',
                      'decide_household_agreement', 'withdraw_household_agreement_proposal',
+                     'lock_household_agreement_proposal_facts_from_core',
+                     'persist_household_agreement_proposal_from_core',
+                     'lock_household_agreement_decision_facts_from_core',
+                     'persist_household_agreement_decision_from_core',
+                     'persist_household_agreement_withdrawal_from_core',
                      'list_my_household_agreements'
                      ,'lock_household_admission_decision_from_core',
                      'persist_household_admission_decision_from_core'
@@ -596,6 +606,11 @@ it("provisions isolated least-privilege roles used by the migration runner", asy
                     'change_household_member_role', 'remove_household_member',
                     'leave_household_membership', 'propose_household_agreement',
                     'decide_household_agreement', 'withdraw_household_agreement_proposal',
+                    'lock_household_agreement_proposal_facts_from_core',
+                    'persist_household_agreement_proposal_from_core',
+                    'lock_household_agreement_decision_facts_from_core',
+                    'persist_household_agreement_decision_from_core',
+                    'persist_household_agreement_withdrawal_from_core',
                     'list_my_household_agreements'
                     ,'lock_household_admission_decision_from_core',
                     'persist_household_admission_decision_from_core'
