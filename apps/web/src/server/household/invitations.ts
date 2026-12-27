@@ -12,7 +12,10 @@ import {
   WithdrawAdmissionRequest,
 } from "@home-os/core/household";
 import { InvalidUuidError, Uuid } from "@home-os/kernel";
-import { PostgresHouseholdInvitationRepository } from "@home-os/persistence-postgres/household";
+import {
+  createHouseholdAdmissionCommandUnitOfWork,
+  PostgresHouseholdInvitationRepository,
+} from "@home-os/persistence-postgres/household";
 import { withHouseholdOperationPrincipal } from "./access";
 import { WebCryptoInvitationCodeService } from "./invitation-codes";
 
@@ -32,7 +35,7 @@ export async function issueHouseholdInvitation(
       throw error;
     }
     const issued = await new IssueHouseholdInvitation(
-      new PostgresHouseholdInvitationRepository(database),
+      createHouseholdAdmissionCommandUnitOfWork(database),
       new WebCryptoInvitationCodeService(),
       () => crypto.randomUUID(),
     ).execute({
@@ -95,7 +98,7 @@ export async function revokeHouseholdInvitation(invitationId: string) {
   return withHouseholdOperationPrincipal((principal, database) => {
     try {
       return new RevokeHouseholdInvitation(
-        new PostgresHouseholdInvitationRepository(database),
+        createHouseholdAdmissionCommandUnitOfWork(database),
       ).execute({ principal, invitationId: new Uuid(invitationId) });
     } catch (error) {
       if (error instanceof InvalidUuidError)
@@ -111,7 +114,7 @@ export async function revokeHouseholdInvitation(invitationId: string) {
 export async function claimHouseholdInvitation(code: string) {
   return withHouseholdOperationPrincipal((principal, database) =>
     new ClaimHouseholdInvitation(
-      new PostgresHouseholdInvitationRepository(database),
+      createHouseholdAdmissionCommandUnitOfWork(database),
       new WebCryptoInvitationCodeService(),
     ).execute({ principal, code }),
   );
@@ -129,7 +132,7 @@ export async function withdrawMyAdmissionRequest(invitationId: string) {
   return withHouseholdOperationPrincipal((principal, database) => {
     try {
       return new WithdrawAdmissionRequest(
-        new PostgresHouseholdInvitationRepository(database),
+        createHouseholdAdmissionCommandUnitOfWork(database),
       ).execute({ principal, invitationId: new Uuid(invitationId) });
     } catch (error) {
       if (error instanceof InvalidUuidError)
@@ -149,7 +152,8 @@ export async function decideAdmissionRequest(
   return withHouseholdOperationPrincipal((principal, database) => {
     try {
       return new DecideAdmissionRequest(
-        new PostgresHouseholdInvitationRepository(database),
+        createHouseholdAdmissionCommandUnitOfWork(database),
+        () => crypto.randomUUID(),
       ).execute({ principal, invitationId: new Uuid(invitationId), decision });
     } catch (error) {
       if (error instanceof InvalidUuidError)

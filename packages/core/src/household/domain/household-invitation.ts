@@ -1,8 +1,17 @@
-import { AggregateRoot, type Uuid } from "@home-os/kernel";
+import { ApplicationUserId } from "@home-os/core/identity";
+import { AggregateRoot, type Result } from "@home-os/kernel";
+import { HouseholdId } from "./household-id";
+import { HouseholdInvitationId } from "./household-invitation-id";
+import { InvitationSecretDigest } from "./invitation-secret-digest";
 
 export const INVITATION_LIFETIME_MS = 48 * 60 * 60 * 1000;
 export const ADMISSION_REQUEST_LIFETIME_MS = 7 * 24 * 60 * 60 * 1000;
 
+/** Credential issuance has its own lifecycle, independent of a submitted request. */
+export type InvitationLifecycle = "issued" | "claimed" | "revoked";
+/** A claimed invitation opens exactly one independently modeled admission request. */
+export type AdmissionRequestLifecycle =
+  "pending" | "approved" | "rejected" | "withdrawn";
 export type HouseholdInvitationState =
   "issued" | "claimed" | "approved" | "rejected" | "revoked" | "withdrawn";
 export type HouseholdInvitationViewState = HouseholdInvitationState | "expired";
@@ -16,90 +25,164 @@ export type InvitationTransitionError =
   | "not-pending"
   | "terminal";
 
-/** Independent aggregate for a manually shared, single-claim Household invitation. */
-export class HouseholdInvitation extends AggregateRoot<Uuid> {
+/**
+ * One persisted invitation is the aggregate root for its single claim and the
+ * admission request opened by that claim. The two lifecycles are represented
+ * separately because an issued credential may be revoked, while only a
+ * claimed credential can have a pending/decided/withdrawn request.
+ */
+export class HouseholdInvitation extends AggregateRoot<HouseholdInvitationId> {
   private readonly issuedAtMs: number;
   private readonly expiresAtMs: number;
   private readonly claimedAtMs: number | null;
   private readonly decidedAtMs: number | null;
 
+  private constructor(
+    id: HouseholdInvitationId,
+    readonly householdId: HouseholdId,
+    readonly issuerId: ApplicationUserId,
+    readonly secretDigest: InvitationSecretDigest,
+    issuedAt: Date,
+    expiresAt: Date,
+    readonly invitationLifecycle: InvitationLifecycle,
+    readonly requestLifecycle: AdmissionRequestLifecycle | null,
+    readonly claimantId: ApplicationUserId | null,
+    claimedAt: Date | null,
+    decidedAt: Date | null,
+    readonly decidedBy: ApplicationUserId | null,
+  ) {
+    super(id);
+    const claimed = invitationLifecycle === "claimed";
+    const decided =
+      requestLifecycle === "approved" || requestLifecycle === "rejected";
+    if (
+      !["issued", "claimed", "revoked"].includes(invitationLifecycle) ||
+      (requestLifecycle !== null &&
+        !["pending", "approved", "rejected", "withdrawn"].includes(
+          requestLifecycle,
+        )) ||
+      !(id instanceof HouseholdInvitationId) ||
+      !(householdId instanceof HouseholdId) ||
+      !(issuerId instanceof ApplicationUserId) ||
+      !(secretDigest instanceof InvitationSecretDigest) ||
+      (claimantId !== null && !(claimantId instanceof ApplicationUserId)) ||
+      (decidedBy !== null && !(decidedBy instanceof ApplicationUserId)) ||
+      !Number.isFinite(issuedAt.getTime()) ||
+      !Number.isFinite(expiresAt.getTime()) ||
+      expiresAt.getTime() <= issuedAt.getTime() ||
+      claimed !== (claimantId !== null) ||
+      claimed !== (claimedAt !== null) ||
+      claimed !== (requestLifecycle !== null) ||
+      decided !== (decidedAt !== null) ||
+      decided !== (decidedBy !== null) ||
+      (invitationLifecycle === "revoked" && requestLifecycle !== null) ||
+      (claimedAt !== null &&
+        (!Number.isFinite(claimedAt.getTime()) ||
+          claimedAt.getTime() < issuedAt.getTime())) ||
+      (decidedAt !== null &&
+        (!Number.isFinite(decidedAt.getTime()) ||
+          claimedAt === null ||
+          decidedAt.getTime() < claimedAt.getTime()))
+    )
+      throw new RangeError(
+        "Invitation and admission lifecycle state is invalid",
+      );
+    this.issuedAtMs = issuedAt.getTime();
+    this.expiresAtMs = expiresAt.getTime();
+    this.claimedAtMs = claimedAt?.getTime() ?? null;
+    this.decidedAtMs = decidedAt?.getTime() ?? null;
+    Object.freeze(this);
+  }
+
+  static issue(input: {
+    id: HouseholdInvitationId;
+    householdId: HouseholdId;
+    issuerId: ApplicationUserId;
+    secretDigest: InvitationSecretDigest;
+    issuedAt: Date;
+    expiresAt: Date;
+  }): HouseholdInvitation {
+    return new HouseholdInvitation(
+      input.id,
+      input.householdId,
+      input.issuerId,
+      input.secretDigest,
+      input.issuedAt,
+      input.expiresAt,
+      "issued",
+      null,
+      null,
+      null,
+      null,
+      null,
+    );
+  }
+
+  /** Rebuilds validated domain state from a persistence adapter. */
+  static reconstitute(input: {
+    id: HouseholdInvitationId;
+    householdId: HouseholdId;
+    issuerId: ApplicationUserId;
+    secretDigest: InvitationSecretDigest;
+    issuedAt: Date;
+    expiresAt: Date;
+    invitationLifecycle: InvitationLifecycle;
+    requestLifecycle: AdmissionRequestLifecycle | null;
+    claimantId: ApplicationUserId | null;
+    claimedAt: Date | null;
+    decidedAt: Date | null;
+    decidedBy: ApplicationUserId | null;
+  }): HouseholdInvitation {
+    return new HouseholdInvitation(
+      input.id,
+      input.householdId,
+      input.issuerId,
+      input.secretDigest,
+      input.issuedAt,
+      input.expiresAt,
+      input.invitationLifecycle,
+      input.requestLifecycle,
+      input.claimantId,
+      input.claimedAt,
+      input.decidedAt,
+      input.decidedBy,
+    );
+  }
+
+  get state(): HouseholdInvitationState {
+    if (this.invitationLifecycle === "revoked") return "revoked";
+    if (this.invitationLifecycle === "issued") return "issued";
+    return this.requestLifecycle === "pending"
+      ? "claimed"
+      : (this.requestLifecycle as HouseholdInvitationState);
+  }
+
   get issuedAt(): Date {
     return new Date(this.issuedAtMs);
   }
-
   get expiresAt(): Date {
     return new Date(this.expiresAtMs);
   }
-
   get claimedAt(): Date | null {
     return this.claimedAtMs === null ? null : new Date(this.claimedAtMs);
   }
-
   get decidedAt(): Date | null {
     return this.decidedAtMs === null ? null : new Date(this.decidedAtMs);
   }
-
   get requestExpiresAt(): Date | null {
     return this.claimedAtMs === null
       ? null
       : new Date(this.claimedAtMs + ADMISSION_REQUEST_LIFETIME_MS);
   }
 
-  constructor(
-    id: Uuid,
-    readonly householdId: Uuid,
-    readonly issuerId: Uuid,
-    readonly secretDigest: string | null,
-    issuedAt: Date,
-    expiresAt: Date,
-    readonly state: HouseholdInvitationState,
-    readonly claimantId: Uuid | null = null,
-    claimedAt: Date | null = null,
-    decidedAt: Date | null = null,
-    readonly decidedBy: Uuid | null = null,
-  ) {
-    super(id);
-    if (secretDigest !== null && !/^[0-9a-f]{64}$/.test(secretDigest))
-      throw new Error("Invitation secret digest must be SHA-256 hex");
-    if (
-      !Number.isFinite(issuedAt.getTime()) ||
-      !Number.isFinite(expiresAt.getTime()) ||
-      expiresAt.getTime() <= issuedAt.getTime()
-    )
-      throw new Error("Invitation deadlines are invalid");
-    const hasClaim = claimantId !== null && claimedAt !== null;
-    const hasDecision = decidedAt !== null && decidedBy !== null;
-    if (
-      (state === "issued" && (claimantId || claimedAt || hasDecision)) ||
-      (state === "claimed" && (!hasClaim || hasDecision)) ||
-      ((state === "approved" || state === "rejected") &&
-        (!hasClaim || !hasDecision)) ||
-      (state === "revoked" && (claimantId || claimedAt || hasDecision)) ||
-      (state === "withdrawn" && (!hasClaim || hasDecision))
-    )
-      throw new Error("Invitation lifecycle fields do not match its state");
-    this.issuedAtMs = issuedAt.getTime();
-    this.expiresAtMs = expiresAt.getTime();
-    this.claimedAtMs = claimedAt?.getTime() ?? null;
-    this.decidedAtMs = decidedAt?.getTime() ?? null;
-    if (
-      (this.claimedAtMs !== null &&
-        (!Number.isFinite(this.claimedAtMs) ||
-          this.claimedAtMs < this.issuedAtMs)) ||
-      (this.decidedAtMs !== null &&
-        (!Number.isFinite(this.decidedAtMs) ||
-          this.claimedAtMs === null ||
-          this.decidedAtMs < this.claimedAtMs))
-    )
-      throw new Error("Invitation lifecycle timestamps are invalid");
-    Object.freeze(this);
-  }
-
   viewState(now: Date): HouseholdInvitationViewState {
-    if (this.state === "issued" && this.expiresAtMs <= now.getTime())
+    if (
+      this.invitationLifecycle === "issued" &&
+      this.expiresAtMs <= now.getTime()
+    )
       return "expired";
     if (
-      this.state === "claimed" &&
+      this.requestLifecycle === "pending" &&
       this.claimedAtMs !== null &&
       this.claimedAtMs + ADMISSION_REQUEST_LIFETIME_MS <= now.getTime()
     )
@@ -108,145 +191,150 @@ export class HouseholdInvitation extends AggregateRoot<Uuid> {
   }
 
   claim(
-    claimantId: Uuid,
+    claimantId: ApplicationUserId,
     now: Date,
-  ):
-    | { ok: true; value: HouseholdInvitation }
-    | { ok: false; error: InvitationTransitionError } {
-    if (this.state === "claimed" && this.claimantId?.equals(claimantId))
-      return { ok: true, value: this };
-    if (this.state !== "issued")
+  ): Result<HouseholdInvitation, InvitationTransitionError> {
+    if (this.invitationLifecycle !== "issued")
       return {
         ok: false,
-        error: this.state === "claimed" ? "already-claimed" : "terminal",
+        error:
+          this.invitationLifecycle === "claimed"
+            ? "already-claimed"
+            : "terminal",
       };
     if (this.expiresAtMs <= now.getTime())
       return { ok: false, error: "expired" };
     return {
       ok: true,
-      value: new HouseholdInvitation(
-        this.id,
-        this.householdId,
-        this.issuerId,
-        this.secretDigest,
-        this.issuedAt,
-        this.expiresAt,
-        "claimed",
+      value: HouseholdInvitation.reconstitute({
+        id: this.id,
+        householdId: this.householdId,
+        issuerId: this.issuerId,
+        secretDigest: this.secretDigest,
+        issuedAt: this.issuedAt,
+        expiresAt: this.expiresAt,
+        invitationLifecycle: "claimed",
+        requestLifecycle: "pending",
         claimantId,
-        now,
-      ),
+        claimedAt: now,
+        decidedAt: null,
+        decidedBy: null,
+      }),
     };
   }
 
-  revoke(
-    now: Date,
-  ):
-    | { ok: true; value: HouseholdInvitation }
-    | { ok: false; error: InvitationTransitionError } {
-    if (this.state === "revoked") return { ok: true, value: this };
-    if (this.state !== "issued")
+  revoke(now: Date): Result<HouseholdInvitation, InvitationTransitionError> {
+    if (this.invitationLifecycle === "revoked")
+      return { ok: true, value: this };
+    if (this.invitationLifecycle !== "issued")
       return {
         ok: false,
-        error: this.state === "claimed" ? "already-claimed" : "terminal",
+        error:
+          this.invitationLifecycle === "claimed"
+            ? "already-claimed"
+            : "terminal",
       };
     if (this.expiresAtMs <= now.getTime())
       return { ok: false, error: "expired" };
     return {
       ok: true,
-      value: new HouseholdInvitation(
-        this.id,
-        this.householdId,
-        this.issuerId,
-        this.secretDigest,
-        this.issuedAt,
-        this.expiresAt,
-        "revoked",
-      ),
+      value: HouseholdInvitation.reconstitute({
+        id: this.id,
+        householdId: this.householdId,
+        issuerId: this.issuerId,
+        secretDigest: this.secretDigest,
+        issuedAt: this.issuedAt,
+        expiresAt: this.expiresAt,
+        invitationLifecycle: "revoked",
+        requestLifecycle: null,
+        claimantId: null,
+        claimedAt: null,
+        decidedAt: null,
+        decidedBy: null,
+      }),
     };
   }
 
   withdraw(
-    claimantId: Uuid,
+    claimantId: ApplicationUserId,
     now: Date,
-  ):
-    | { ok: true; value: HouseholdInvitation }
-    | { ok: false; error: InvitationTransitionError } {
+  ): Result<HouseholdInvitation, InvitationTransitionError> {
     if (!this.claimantId?.equals(claimantId))
       return { ok: false, error: "not-claimant" };
-    if (this.state === "withdrawn") return { ok: true, value: this };
-    if (this.state !== "claimed")
+    if (this.requestLifecycle === "withdrawn") return { ok: true, value: this };
+    if (this.requestLifecycle !== "pending")
       return {
         ok: false,
         error:
           this.viewState(now) === "expired"
             ? "expired"
-            : ["approved", "rejected", "revoked", "withdrawn"].includes(
-                  this.state,
-                )
-              ? "terminal"
-              : "not-pending",
+            : this.requestLifecycle === null
+              ? "not-pending"
+              : "terminal",
       };
     if (this.viewState(now) === "expired")
       return { ok: false, error: "expired" };
     return {
       ok: true,
-      value: new HouseholdInvitation(
-        this.id,
-        this.householdId,
-        this.issuerId,
-        this.secretDigest,
-        this.issuedAt,
-        this.expiresAt,
-        "withdrawn",
-        this.claimantId,
-        this.claimedAt,
-      ),
+      value: HouseholdInvitation.reconstitute({
+        id: this.id,
+        householdId: this.householdId,
+        issuerId: this.issuerId,
+        secretDigest: this.secretDigest,
+        issuedAt: this.issuedAt,
+        expiresAt: this.expiresAt,
+        invitationLifecycle: "claimed",
+        requestLifecycle: "withdrawn",
+        claimantId: this.claimantId,
+        claimedAt: this.claimedAt,
+        decidedAt: null,
+        decidedBy: null,
+      }),
     };
   }
 
   decide(
-    administratorId: Uuid,
+    administratorId: ApplicationUserId,
     decision: HouseholdInvitationDecision,
     now: Date,
-  ):
-    | { ok: true; value: HouseholdInvitation }
-    | { ok: false; error: InvitationTransitionError } {
-    if (this.state === decision) return { ok: true, value: this };
-    if (this.state !== "claimed")
+  ): Result<HouseholdInvitation, InvitationTransitionError> {
+    if (this.requestLifecycle === decision) return { ok: true, value: this };
+    if (this.requestLifecycle !== "pending")
       return {
         ok: false,
         error:
           this.viewState(now) === "expired"
             ? "expired"
-            : ["approved", "rejected", "revoked", "withdrawn"].includes(
-                  this.state,
-                )
-              ? "terminal"
-              : "not-pending",
+            : this.requestLifecycle === null
+              ? "not-pending"
+              : "terminal",
       };
     if (this.viewState(now) === "expired")
       return { ok: false, error: "expired" };
     return {
       ok: true,
-      value: new HouseholdInvitation(
-        this.id,
-        this.householdId,
-        this.issuerId,
-        this.secretDigest,
-        this.issuedAt,
-        this.expiresAt,
-        decision,
-        this.claimantId,
-        this.claimedAt,
-        now,
-        administratorId,
-      ),
+      value: HouseholdInvitation.reconstitute({
+        id: this.id,
+        householdId: this.householdId,
+        issuerId: this.issuerId,
+        secretDigest: this.secretDigest,
+        issuedAt: this.issuedAt,
+        expiresAt: this.expiresAt,
+        invitationLifecycle: "claimed",
+        requestLifecycle: decision,
+        claimantId: this.claimantId,
+        claimedAt: this.claimedAt,
+        decidedAt: now,
+        decidedBy: administratorId,
+      }),
     };
   }
 
   toJSON(): unknown {
     return {
       state: this.state,
+      invitationLifecycle: this.invitationLifecycle,
+      requestLifecycle: this.requestLifecycle,
       issuedAt: this.issuedAt.toISOString(),
       expiresAt: this.expiresAt.toISOString(),
       claimedAt: this.claimedAt?.toISOString() ?? null,
