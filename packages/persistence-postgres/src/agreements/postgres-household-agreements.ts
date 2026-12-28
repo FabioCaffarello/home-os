@@ -15,7 +15,6 @@ import {
   HouseholdId,
   HouseholdMembership,
   HouseholdMembershipId,
-  type HouseholdRole,
 } from "@home-os/core/household";
 import { ApplicationUserId } from "@home-os/core/identity";
 import type { PostgresQueryExecutor } from "@home-os/database";
@@ -34,11 +33,17 @@ function text(value: unknown): string {
   return value;
 }
 
+function integer(value: unknown): number {
+  if (typeof value !== "number" || !Number.isSafeInteger(value))
+    throw new TypeError("Expected a persisted integer");
+  return value;
+}
+
 function date(value: unknown, nullable = false): Date | null {
   if (value === null && nullable) return null;
   if (typeof value !== "string" && !(value instanceof Date))
     throw new TypeError("Expected persisted timestamp");
-  const result = value instanceof Date ? new Date(value) : new Date(value);
+  const result = new Date(value);
   if (!Number.isFinite(result.getTime()))
     throw new TypeError("Persisted timestamp is invalid");
   return result;
@@ -69,8 +74,8 @@ function membership(value: unknown): HouseholdMembership {
     id: new HouseholdMembershipId(text(row.id)),
     householdId: new HouseholdId(text(row.householdId)),
     applicationUserId: new ApplicationUserId(text(row.applicationUserId)),
-    role: role as HouseholdRole,
-    roleVersion: Number(row.roleVersion),
+    role,
+    roleVersion: integer(row.roleVersion),
     selected: row.selected,
     createdAt,
     endedAt,
@@ -97,9 +102,7 @@ function agreement(value: unknown): HouseholdAgreement | null {
         throw new TypeError("Persisted agreement participants are invalid");
       const participants = version.participants.map((rawParticipant) => {
         const participant = record(rawParticipant);
-        const weightBasisPoints = Number(participant.weightBasisPoints);
-        if (!Number.isSafeInteger(weightBasisPoints))
-          throw new TypeError("Persisted agreement weight is invalid");
+        const weightBasisPoints = integer(participant.weightBasisPoints);
         return {
           membershipId: new HouseholdMembershipId(
             text(participant.membershipId),
@@ -137,7 +140,7 @@ function agreement(value: unknown): HouseholdAgreement | null {
         id: new AgreementVersionId(text(version.id)),
         agreementId: new AgreementId(text(version.agreementId)),
         householdId: new HouseholdId(text(version.householdId)),
-        sequence: Number(version.version),
+        sequence: integer(version.version),
         state: versionState,
         proposedByUserId: new ApplicationUserId(text(version.proposedByUserId)),
         proposedAt,

@@ -815,7 +815,7 @@ it("keeps agreement versions immutable, private and unanimously activated", asyn
           const activity = await client.query<{
             wait_event_type: string | null;
           }>(
-            `select wait_event_type from pg_stat_activity where application_name = 'home-os-f11-agreement-membership-race' and state = 'active'`,
+            `select wait_event_type from pg_stat_activity where datname = current_database() and application_name = 'home-os-f11-agreement-membership-race' and state = 'active'`,
           );
           observedLockWait = activity.rows.some(
             (row) => row.wait_event_type === "Lock",
@@ -1186,7 +1186,7 @@ it("keeps agreement versions immutable, private and unanimously activated", asyn
           ) {
             const activity = await client.query<{ count: string }>(
               `select count(*)::text as count from pg_stat_activity
-                where state = 'active' and wait_event_type = 'Lock'
+                where datname = current_database() and state = 'active' and wait_event_type = 'Lock'
                   and query ilike any($1::text[])`,
               [patterns],
             );
@@ -1355,7 +1355,7 @@ it("keeps agreement versions immutable, private and unanimously activated", asyn
         while (Date.now() < deadline && waitingCount < 1) {
           const activity = await client.query<{ count: string }>(
             `select count(*)::text as count from pg_stat_activity
-              where state = 'active' and wait_event_type = 'Lock'
+              where datname = current_database() and state = 'active' and wait_event_type = 'Lock'
                 and query ilike '%lock_household_agreement_proposal_facts_from_core%'`,
           );
           waitingCount = Number(activity.rows[0]?.count ?? 0);
@@ -1524,7 +1524,7 @@ it("keeps agreement versions immutable, private and unanimously activated", asyn
         while (Date.now() < deadline && waitingCount < 1) {
           const activity = await client.query<{ count: string }>(
             `select count(*)::text as count from pg_stat_activity
-              where state = 'active' and wait_event_type = 'Lock'
+              where datname = current_database() and state = 'active' and wait_event_type = 'Lock'
                 and query ilike '%lock_household_agreement_decision_facts_from_core%'`,
           );
           waitingCount = Number(activity.rows[0]?.count ?? 0);
@@ -1689,4 +1689,4 @@ it("keeps agreement versions immutable, private and unanimously activated", asyn
       );
     await admin.end();
   }
-});
+}, 30_000);

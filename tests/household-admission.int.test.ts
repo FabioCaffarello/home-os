@@ -156,7 +156,7 @@ it("enforces Household invitation lifecycle, authorization, rate limit and atomi
       );
       const issueWith = async (
         principal: typeof principalA,
-        requestKey = randomUUID(),
+        requestKey: string = randomUUID(),
         householdId = houseA,
       ) => {
         return issue.execute({
@@ -1843,6 +1843,29 @@ it("enforces Household invitation lifecycle, authorization, rate limit and atomi
       expect(rollbackState.rows).toEqual([
         { state: "claimed", membership_count: 0 },
       ]);
+
+      const other = randomUUID();
+      await client.query(
+        "insert into household(id,name) values ($1,'Replay target')",
+        [other],
+      );
+      await client.query(
+        "insert into household_membership(household_id,application_user_id,role,is_selected) values ($1,$2,'administrator',false)",
+        [other, actorA],
+      );
+      await client.query("select public.select_my_household($1,$2)", [
+        actorA,
+        other,
+      ]);
+      expect(await issueWith(principalA, replayKey, other)).toEqual({
+        ok: false,
+        error: "conflict",
+      });
+      const original = await client.query(
+        "select household_id from household_invitation where issuer_user_id=$1 and issue_request_key=$2",
+        [actorA, replayKey],
+      );
+      expect(original.rows).toEqual([{ household_id: houseA }]);
     } finally {
       await client.end();
       await databaseOne.close();
