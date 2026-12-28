@@ -282,8 +282,38 @@ describe("Agreement application commands", () => {
         createdAt: scenario.clock.now(),
       }),
     );
+    const thirdId = scenario.uuid(),
+      thirdMembership = scenario.uuid();
+    const third = householdAgreementMembership({
+      id: new HouseholdMembershipId(thirdMembership.toString()),
+      userId: new ApplicationUserId(thirdId.toString()),
+      householdId,
+      createdAt: scenario.clock.now(),
+    });
+    store.seedMembership(third);
     const operations = agreementOperations(store, scenario);
     await runHouseholdAgreementLifecycleContract({
+      thirdId,
+      thirdMembership,
+      async readmit(end, start) {
+        const ended = third.end({
+          endedAt: end,
+          endedByUserId: third.applicationUserId,
+          reason: "voluntary-exit",
+        });
+        if (!ended.ok) throw new Error(ended.error);
+        store.seedMembership(ended.value);
+        const id = scenario.uuid();
+        store.seedMembership(
+          householdAgreementMembership({
+            id: new HouseholdMembershipId(id.toString()),
+            householdId,
+            userId: third.applicationUserId,
+            createdAt: start,
+          }),
+        );
+        return id;
+      },
       driver: operations,
       actorId,
       peerId,
@@ -323,9 +353,16 @@ function agreementOperations(
         principal: { userId: new ApplicationUserId(actorId.toString()) },
         ...input,
       }),
-    async read() {
+    async inspect() {
       return store.getAgreement();
     },
+    persistStaleWithdrawal: (
+      input: Parameters<Driver["persistStaleWithdrawal"]>[0],
+    ) =>
+      store.run(async ({ agreements }) => ({
+        kind: "commit" as const,
+        value: await agreements.persistWithdrawal(input),
+      })),
     persistStaleDecision: ({
       actorId,
       expectedVersion,

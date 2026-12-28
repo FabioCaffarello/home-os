@@ -112,7 +112,15 @@ function agreement(value: unknown): HouseholdAgreement | null {
           decidedAt: date(participant.decidedAt, true),
         };
       });
-      const terms = new AgreementTerms(participants);
+      const terms = new AgreementTerms(
+        participants.map(
+          ({ membershipId, applicationUserId, weightBasisPoints }) => ({
+            membershipId,
+            applicationUserId,
+            weightBasisPoints,
+          }),
+        ),
+      );
       const versionState = text(version.state);
       if (
         versionState !== "proposed" &&
@@ -251,7 +259,12 @@ export class PostgresHouseholdAgreementCommandRepository
     const projection = record(result.rows[0]?.facts);
     if (typeof projection.agreementExists !== "boolean")
       throw new PersistedStateError("HouseholdAgreementProposalFacts");
-    return { ...locked, agreementExists: projection.agreementExists };
+    return {
+      ...locked,
+      actorNotSelected: projection.actorNotSelected === true,
+      actorExcluded: projection.actorExcluded === true,
+      agreementExists: projection.agreementExists,
+    };
   }
 
   async persistProposal(
@@ -296,7 +309,29 @@ export class PostgresHouseholdAgreementCommandRepository
     const projection = record(result.rows[0]?.facts);
     if (typeof projection.actorWasParticipant !== "boolean")
       throw new PersistedStateError("HouseholdAgreementDecisionFacts");
-    return { ...locked, actorWasParticipant: projection.actorWasParticipant };
+    return {
+      ...locked,
+      actorNotSelected: projection.actorNotSelected === true,
+      actorWasParticipant: projection.actorWasParticipant,
+    };
+  }
+
+  // Revalidate even for direct repository calls without an earlier lock in this UoW.
+  private async lockExpected(
+    input: Parameters<
+      HouseholdAgreementCommandRepository["persistDecision"]
+    >[0],
+  ) {
+    const { agreement } = await this.lockForDecision({
+      actorId: input.actorId,
+      versionId: input.expectedVersion.id,
+    });
+    const current = agreement?.pendingVersion;
+    return current &&
+      JSON.stringify(current.toJSON()) ===
+        JSON.stringify(input.expectedVersion.toJSON())
+      ? agreement
+      : null;
   }
 
   async persistDecision(
@@ -308,6 +343,8 @@ export class PostgresHouseholdAgreementCommandRepository
       version.id.equals(input.expectedVersion.id),
     );
     if (!next) return false;
+    const locked = await this.lockExpected(input);
+    if (!locked) return false;
     const consent = next.consents.find((item) =>
       input.expectedVersion.terms.participants.some(
         (participant) =>
@@ -317,7 +354,8 @@ export class PostgresHouseholdAgreementCommandRepository
     );
     const prior = input.agreement.versions.find(
       (version) =>
-        version.state === "superseded" && !version.id.equals(next.id),
+        version.state === "superseded" &&
+        locked.currentVersion?.id.equals(version.id),
     );
     if (!consent || consent.decision === "pending") return false;
     const result = await this.database.execute(sql`
@@ -346,7 +384,8 @@ export class PostgresHouseholdAgreementCommandRepository
     const next = input.agreement.versions.find((version) =>
       version.id.equals(input.expectedVersion.id),
     );
-    if (next?.state !== "withdrawn") return false;
+    if (next?.state !== "withdrawn" || !(await this.lockExpected(input)))
+      return false;
     const result = await this.database.execute(sql`
       select public.persist_household_agreement_withdrawal_from_core(
         ${input.actorId.toString()}::uuid,

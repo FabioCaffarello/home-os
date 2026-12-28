@@ -45,7 +45,14 @@ export type AgreementLifecycleContractDriver = {
   }): Promise<
     { ok: true; value: AgreementVersion } | { ok: false; error: string }
   >;
-  read(actorId: Uuid): Promise<HouseholdAgreement | null>;
+  /** State inspection only. Query authorization is tested separately. */
+  inspect(actorId: Uuid): Promise<HouseholdAgreement | null>;
+  persistStaleWithdrawal(input: {
+    actorId: ApplicationUserId;
+    membershipId: HouseholdMembershipId;
+    expectedVersion: AgreementVersion;
+    agreement: HouseholdAgreement;
+  }): Promise<boolean>;
   persistStaleDecision(input: {
     actorId: ApplicationUserId;
     expectedVersion: AgreementVersion;
@@ -58,6 +65,9 @@ export async function runHouseholdAgreementLifecycleContract(input: {
   driver: AgreementLifecycleContractDriver;
   actorId: ApplicationUserId;
   peerId: ApplicationUserId;
+  thirdId: Uuid;
+  thirdMembership: Uuid;
+  readmit(end: Date, start: Date): Promise<Uuid>;
   householdId: HouseholdId;
   actorMembershipId: HouseholdMembershipId;
   peerMembershipId: HouseholdMembershipId;
@@ -105,7 +115,7 @@ export async function runHouseholdAgreementLifecycleContract(input: {
     now: input.now(),
   });
   expect(activation.ok && activation.value.activated).toBe(true);
-  const active = await input.driver.read(actorId);
+  const active = await input.driver.inspect(actorId);
   const activeVersion = active?.versions.find(
     (item) => item.id.toString() === initialId.toString(),
   );
@@ -154,7 +164,7 @@ export async function runHouseholdAgreementLifecycleContract(input: {
     now: rejectionAt,
   });
   expect(rejection.ok && rejection.value.version.state).toBe("rejected");
-  const afterRejection = await input.driver.read(actorId);
+  const afterRejection = await input.driver.inspect(actorId);
   expect(afterRejection?.currentVersion?.id.toString()).toBe(
     initialId.toString(),
   );
@@ -202,7 +212,7 @@ export async function runHouseholdAgreementLifecycleContract(input: {
       now: input.now(),
     }),
   ).resolves.toMatchObject({ ok: true });
-  const final = await input.driver.read(actorId);
+  const final = await input.driver.inspect(actorId);
   expect(final?.currentVersion?.id.toString()).toBe(initialId.toString());
   expect(
     final?.versions
@@ -219,4 +229,142 @@ export async function runHouseholdAgreementLifecycleContract(input: {
       peerMembershipId.toString(),
     ]),
   );
+  if (!final?.currentVersion) throw new Error("Missing initial version");
+  const secondId = input.versionId();
+  const replacement = {
+    actorId,
+    householdId,
+    agreementId: input.agreementId,
+    versionId: secondId,
+    expectedActiveVersionId: initialId,
+    participants: [
+      { membershipId: actorMembershipId, weightBasisPoints: 3000 },
+      { membershipId: peerMembershipId, weightBasisPoints: 4000 },
+      { membershipId: input.thirdMembership, weightBasisPoints: 3000 },
+    ],
+    now: input.now(),
+  };
+  const second = await input.driver.propose(replacement);
+  if (!second.ok) throw new Error(second.error);
+  expect
+    .soft(await input.driver.propose({ ...replacement, participants }))
+    .toMatchObject({ ok: false });
+  const snapshot = await input.driver.inspect(actorId);
+  if (!snapshot) throw new Error("Missing replacement");
+  const stale = snapshot.decide({
+    versionId: second.value.id,
+    membershipId: input.actorMembershipId,
+    decision: "confirm",
+    at: input.now(),
+  });
+  if (!stale.ok) throw new Error(stale.error);
+  const consent = await input.driver.decide({
+    actorId: peerId,
+    versionId: secondId,
+    decision: "confirm",
+    now: input.now(),
+  });
+  expect(consent).toMatchObject({
+    ok: true,
+    value: { version: { state: "proposed" } },
+  });
+  expect
+    .soft(
+      await input.driver.persistStaleDecision({
+        actorId: input.actorId,
+        expectedVersion: second.value,
+        agreement: stale.agreement,
+      }),
+    )
+    .toBe(false);
+  const staleWithdrawal = snapshot.withdraw({
+    versionId: second.value.id,
+    membershipId: input.actorMembershipId,
+    actorId: input.actorId,
+    at: input.now(),
+  });
+  if (!staleWithdrawal.ok) throw new Error(staleWithdrawal.error);
+  expect(
+    await input.driver.persistStaleWithdrawal({
+      actorId: input.actorId,
+      membershipId: input.actorMembershipId,
+      expectedVersion: second.value,
+      agreement: staleWithdrawal.agreement,
+    }),
+  ).toBe(false);
+  await input.driver.decide({
+    actorId,
+    versionId: secondId,
+    decision: "confirm",
+    now: input.now(),
+  });
+  const activationAt = input.now();
+  expect(
+    await input.driver.decide({
+      actorId: input.thirdId,
+      versionId: secondId,
+      decision: "confirm",
+      now: activationAt,
+    }),
+  ).toMatchObject({ ok: true, value: { activated: true } });
+  const history = await input.driver.inspect(actorId);
+  expect(history?.currentVersion?.effectiveFrom).toEqual(activationAt);
+  expect(
+    history?.versions.find((v) => v.id.toString() === initialId.toString()),
+  ).toMatchObject({
+    state: "superseded",
+    effectiveUntil: activationAt,
+    terms: final.currentVersion.terms,
+    consents: final.currentVersion.consents,
+  });
+  const end = input.now();
+  const newPeriod = await input.readmit(end, input.now());
+  expect
+    .soft(await input.driver.inspect(actorId))
+    .toMatchObject({ blocked: true, blockedAt: end });
+  expect(
+    await input.driver.decide({
+      actorId: input.thirdId,
+      versionId: secondId,
+      decision: "confirm",
+      now: input.now(),
+    }),
+  ).toMatchObject({ ok: false, error: "membership-ended" });
+  const thirdVersion = input.versionId();
+  const next = {
+    ...replacement,
+    versionId: thirdVersion,
+    expectedActiveVersionId: secondId,
+    participants: replacement.participants.map((p) =>
+      p.membershipId.equals(input.thirdMembership)
+        ? { ...p, membershipId: newPeriod }
+        : p,
+    ),
+    now: input.now(),
+  };
+  expect(
+    await input.driver.propose({ ...next, actorId: input.thirdId }),
+  ).toMatchObject({ ok: false, error: "not-participant" });
+  expect(await input.driver.propose(next)).toMatchObject({ ok: true });
+  for (const user of [actorId, peerId, input.thirdId]) {
+    expect(
+      await input.driver.decide({
+        actorId: user,
+        versionId: thirdVersion,
+        decision: "confirm",
+        now: input.now(),
+      }),
+    ).toMatchObject({ ok: true });
+  }
+  const after = await input.driver.inspect(actorId);
+  expect(after).toMatchObject({ blocked: false, blockedAt: null });
+  expect(after?.currentVersion?.id.toString()).toBe(thirdVersion.toString());
+  expect(
+    after?.versions.find((v) => v.id.toString() === secondId.toString()),
+  ).toMatchObject({
+    state: "superseded",
+    effectiveUntil: end,
+    terms: history?.currentVersion?.terms,
+    consents: history?.currentVersion?.consents,
+  });
 }

@@ -12,10 +12,21 @@ DECLARE household_exists boolean;
 DECLARE membership_facts jsonb := '[]'::jsonb;
 DECLARE agreement_facts jsonb;
 DECLARE agreement_exists boolean := false;
+DECLARE actor_membership uuid;
+DECLARE actor_selected boolean;
+DECLARE denied jsonb;
 BEGIN
-  IF p_participant_membership_ids IS NULL THEN
-    p_participant_membership_ids := ARRAY[]::uuid[];
-  END IF;
+  -- Bound discovery before acquiring any other account's locks.
+  SELECT EXISTS (SELECT 1 FROM public.application_user WHERE id = p_actor_user_id AND active)
+    INTO actor_active;
+  denied := jsonb_build_object('actorActive', actor_active, 'agreementExists', false,
+    'memberships', '[]'::jsonb, 'agreement', NULL);
+  IF NOT actor_active OR coalesce(cardinality(p_participant_membership_ids), 0) NOT BETWEEN 2 AND 50
+     OR NOT EXISTS (
+       SELECT 1 FROM public.household_membership
+        WHERE household_id = p_household_id AND application_user_id = p_actor_user_id
+          AND ended_at IS NULL
+     ) THEN RETURN denied; END IF;
   SELECT array_agg(candidate.user_id ORDER BY candidate.user_id)
     INTO user_ids
     FROM (
@@ -26,6 +37,7 @@ BEGIN
           SELECT membership.application_user_id
             FROM public.household_membership AS membership
            WHERE membership.id = ANY(p_participant_membership_ids)
+             AND membership.household_id = p_household_id AND membership.ended_at IS NULL
         ) AS users
     ) AS candidate;
   FOREACH user_id IN ARRAY coalesce(user_ids, ARRAY[p_actor_user_id]) LOOP
@@ -54,6 +66,26 @@ BEGIN
      FOR SHARE;
   END IF;
 
+  IF NOT actor_active THEN RETURN denied || jsonb_build_object('actorActive', false); END IF;
+  SELECT id, is_selected INTO actor_membership, actor_selected
+    FROM public.household_membership
+   WHERE household_id = p_household_id AND application_user_id = p_actor_user_id AND ended_at IS NULL;
+  IF NOT FOUND THEN RETURN denied; END IF;
+  IF NOT actor_selected THEN RETURN denied || jsonb_build_object('actorNotSelected', true); END IF;
+  IF (actor_membership = ANY(p_participant_membership_ids)) IS NOT TRUE OR EXISTS (
+    SELECT 1 FROM public.household_agreement_version AS active_version
+      JOIN public.household_agreement AS root ON root.id = active_version.agreement_id
+     WHERE root.household_id = p_household_id AND active_version.state = 'active'
+       AND NOT EXISTS (SELECT 1 FROM public.household_agreement_participant AS participant
+         WHERE participant.version_id = active_version.id AND participant.membership_id = actor_membership)
+  ) THEN RETURN denied || jsonb_build_object('actorExcluded', true); END IF;
+  agreement_facts := public.list_my_household_agreements(p_actor_user_id);
+  IF agreement_facts IS NULL THEN RETURN denied || jsonb_build_object('agreementExists', true); END IF;
+
+  IF (SELECT count(*) FROM public.household_membership
+       WHERE household_id = p_household_id AND ended_at IS NULL
+         AND id = ANY(p_participant_membership_ids)) <> cardinality(p_participant_membership_ids)
+    THEN RETURN denied; END IF;
   SELECT coalesce(jsonb_agg(jsonb_build_object(
       'membershipId', requested.id,
       'accountActive', coalesce(account.active, false),
@@ -74,10 +106,6 @@ BEGIN
     LEFT JOIN public.application_user AS account
       ON account.id = membership.application_user_id;
 
-  agreement_facts := CASE
-    WHEN household_exists THEN public.list_my_household_agreements(p_actor_user_id)
-    ELSE NULL
-  END;
   SELECT EXISTS (
     SELECT 1 FROM public.household_agreement AS agreement
      WHERE agreement.household_id = p_household_id
@@ -109,7 +137,7 @@ BEGIN
   IF p_participants IS NULL OR jsonb_typeof(p_participants) <> 'array'
      OR jsonb_array_length(p_participants) < 2
      OR jsonb_array_length(p_participants) > 50
-     OR p_sequence < 1 OR p_proposed_at IS NULL
+     OR p_sequence IS NULL OR p_sequence < 1 OR p_proposed_at IS NULL
      OR (SELECT count(*) FROM jsonb_to_recordset(p_participants)
            AS participant("membershipId" uuid, "applicationUserId" uuid, "weightBasisPoints" integer)
           WHERE participant."membershipId" IS NULL
@@ -200,16 +228,7 @@ BEGIN
   SELECT agreement.id INTO agreement_id_value
     FROM public.household_agreement AS agreement
    WHERE agreement.household_id = p_household_id FOR UPDATE;
-  IF NOT FOUND THEN
-    IF p_expected_active_version_id IS NOT NULL THEN RETURN false; END IF;
-    INSERT INTO public.household_agreement(id, household_id, created_by_user_id, created_at)
-      VALUES (p_agreement_id, p_household_id, p_actor_user_id, p_proposed_at)
-      ON CONFLICT (household_id) DO NOTHING;
-    SELECT agreement.id INTO agreement_id_value
-      FROM public.household_agreement AS agreement
-     WHERE agreement.household_id = p_household_id FOR UPDATE;
-  END IF;
-  IF agreement_id_value IS DISTINCT FROM p_agreement_id THEN RETURN false; END IF;
+  IF FOUND AND agreement_id_value IS DISTINCT FROM p_agreement_id THEN RETURN false; END IF;
   SELECT version.id INTO active_version_id
     FROM public.household_agreement_version AS version
    WHERE version.agreement_id = agreement_id_value AND version.state = 'active';
@@ -230,6 +249,11 @@ BEGIN
        AND participant.application_user_id = p_actor_user_id
   ) THEN RETURN false; END IF;
 
+  -- Household row lock serializes creation. No denial after the first write.
+  IF agreement_id_value IS NULL THEN
+    INSERT INTO public.household_agreement(id, household_id, created_by_user_id, created_at)
+      VALUES (p_agreement_id, p_household_id, p_actor_user_id, p_proposed_at) RETURNING id INTO agreement_id_value;
+  END IF;
   INSERT INTO public.household_agreement_version(
     id, agreement_id, version, state, proposed_by_user_id, proposed_at
   ) VALUES (
@@ -263,12 +287,14 @@ DECLARE user_id uuid;
 DECLARE actor_active boolean;
 DECLARE agreement_facts jsonb;
 DECLARE membership_facts jsonb := '[]'::jsonb;
-DECLARE actor_was_participant boolean := false;
+DECLARE actor_selected boolean;
 BEGIN
   SELECT version.agreement_id, agreement.household_id
     INTO initial_version
     FROM public.household_agreement_version AS version
     JOIN public.household_agreement AS agreement ON agreement.id = version.agreement_id
+    JOIN public.household_agreement_participant AS actor
+      ON actor.version_id = version.id AND actor.application_user_id = p_actor_user_id
    WHERE version.id = p_version_id;
   IF NOT FOUND THEN
     actor_active := public.lock_active_application_user(p_actor_user_id);
@@ -320,6 +346,16 @@ BEGIN
    WHERE agreement.id = initial_version.agreement_id FOR UPDATE;
   PERFORM version.id FROM public.household_agreement_version AS version
    WHERE version.id = p_version_id FOR UPDATE;
+  SELECT membership.is_selected INTO actor_selected
+    FROM public.household_agreement_participant AS participant
+    JOIN public.household_membership AS membership ON membership.id = participant.membership_id
+   WHERE participant.version_id = p_version_id AND participant.application_user_id = p_actor_user_id
+     AND membership.household_id = initial_version.household_id
+     AND membership.application_user_id = p_actor_user_id AND membership.ended_at IS NULL;
+  IF NOT actor_active OR actor_selected IS DISTINCT FROM true THEN
+    RETURN jsonb_build_object('actorActive', actor_active, 'actorWasParticipant', actor_active,
+      'actorNotSelected', actor_selected IS FALSE, 'memberships', '[]'::jsonb, 'agreement', NULL);
+  END IF;
   SELECT coalesce(jsonb_agg(jsonb_build_object(
       'membershipId', participant.membership_id,
       'accountActive', coalesce(account.active, false),
@@ -341,15 +377,10 @@ BEGIN
     LEFT JOIN public.application_user AS account
       ON account.id = participant.application_user_id
    WHERE participant.version_id = p_version_id;
-  SELECT EXISTS (
-    SELECT 1 FROM public.household_agreement_participant AS participant
-     WHERE participant.version_id = p_version_id
-       AND participant.application_user_id = p_actor_user_id
-  ) INTO actor_was_participant;
   agreement_facts := public.list_my_household_agreements(p_actor_user_id);
   RETURN jsonb_build_object(
     'actorActive', actor_active,
-    'actorWasParticipant', actor_was_participant,
+    'actorWasParticipant', true,
     'memberships', membership_facts,
     'agreement', agreement_facts
   );
@@ -371,6 +402,7 @@ DECLARE household_id_value uuid;
 DECLARE proposer_id uuid;
 DECLARE proposed_at_value timestamptz;
 DECLARE pending_count integer;
+DECLARE exact_prior_end timestamptz;
 DECLARE user_ids uuid[];
 DECLARE user_id uuid;
 BEGIN
@@ -446,6 +478,10 @@ BEGIN
        AND participant.application_user_id = p_actor_user_id
        AND participant.consent = 'pending'
   ) THEN RETURN false; END IF;
+  IF p_next_version_state <> 'proposed' AND EXISTS (
+    SELECT 1 FROM public.household_agreement_participant
+     WHERE version_id = p_version_id AND decided_at > p_decided_at
+  ) THEN RETURN false; END IF;
   IF p_next_version_state = 'proposed' THEN
     SELECT count(*) INTO pending_count
       FROM public.household_agreement_participant AS participant
@@ -477,12 +513,22 @@ BEGIN
         SELECT 1 FROM public.household_agreement_version AS prior
          WHERE prior.agreement_id = agreement_id_value AND prior.state = 'active'
       ) THEN RETURN false; END IF;
-    ELSIF NOT EXISTS (
-      SELECT 1 FROM public.household_agreement_version AS prior
+    ELSE
+      -- Validate Core's millisecond decision against the locked history, retaining
+      -- the original PostgreSQL precision when the membership ended first.
+      SELECT least(p_effective_from, (
+        SELECT min(membership.ended_at)
+          FROM public.household_agreement_participant AS participant
+          JOIN public.household_membership AS membership ON membership.id = participant.membership_id
+         WHERE participant.version_id = prior.id
+      )) INTO exact_prior_end
+        FROM public.household_agreement_version AS prior
        WHERE prior.id = p_prior_active_version_id
          AND prior.agreement_id = agreement_id_value AND prior.state = 'active'
-         AND p_prior_effective_until = p_effective_from
-    ) THEN RETURN false; END IF;
+         AND prior.effective_from < p_effective_from;
+      IF NOT FOUND OR p_prior_effective_until IS DISTINCT FROM date_trunc('milliseconds', exact_prior_end)
+        THEN RETURN false; END IF;
+    END IF;
   ELSIF p_terminal_at IS DISTINCT FROM p_decided_at OR p_effective_from IS NOT NULL THEN
     RETURN false;
   END IF;
@@ -496,10 +542,10 @@ BEGIN
   IF NOT FOUND THEN RETURN false; END IF;
   IF p_next_version_state = 'active' AND p_prior_active_version_id IS NOT NULL THEN
     UPDATE public.household_agreement_version AS prior
-       SET state = 'superseded', effective_until = p_prior_effective_until
+       SET state = 'superseded', effective_until = exact_prior_end
      WHERE prior.id = p_prior_active_version_id
        AND prior.agreement_id = agreement_id_value AND prior.state = 'active';
-    IF NOT FOUND THEN RETURN false; END IF;
+    IF NOT FOUND THEN RAISE EXCEPTION 'Locked prior agreement changed'; END IF;
   END IF;
   UPDATE public.household_agreement_version AS version
      SET state = p_next_version_state,
@@ -507,7 +553,8 @@ BEGIN
          terminal_at = CASE WHEN p_next_version_state = 'rejected' THEN p_terminal_at ELSE NULL END
    WHERE version.id = p_version_id AND version.agreement_id = agreement_id_value
      AND version.state = p_expected_version_state;
-  RETURN FOUND;
+  IF NOT FOUND THEN RAISE EXCEPTION 'Locked proposal changed'; END IF;
+  RETURN true;
 END;
 $function$;
 REVOKE ALL ON FUNCTION public.persist_household_agreement_decision_from_core(uuid, uuid, text, uuid, text, timestamptz, text, timestamptz, timestamptz, uuid, timestamptz) FROM PUBLIC;
@@ -568,6 +615,8 @@ BEGIN
    WHERE version.id = p_version_id AND version.state = 'proposed'
    FOR UPDATE OF agreement, version;
   IF NOT FOUND OR p_terminal_at < proposed_at_value
+     OR EXISTS (SELECT 1 FROM public.household_agreement_participant
+                 WHERE version_id = p_version_id AND decided_at > p_terminal_at)
      OR NOT EXISTS (
        SELECT 1 FROM public.household_agreement_participant AS participant
         JOIN public.household_membership AS membership

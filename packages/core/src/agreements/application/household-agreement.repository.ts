@@ -35,19 +35,25 @@ export type AgreementMembershipFact = {
 
 export type AgreementProposalFacts = {
   actorActive: boolean;
+  actorNotSelected?: boolean;
   agreementExists: boolean;
+  actorExcluded?: boolean;
   memberships: Map<string, AgreementMembershipFact>;
   agreement: HouseholdAgreement | null;
 };
 
 export type AgreementDecisionFacts = {
   actorActive: boolean;
+  actorNotSelected?: boolean;
   actorWasParticipant: boolean;
   memberships: Map<string, AgreementMembershipFact>;
   agreement: HouseholdAgreement | null;
 };
 
-/** Transaction-scoped facts and conditional persistence for Core decisions. */
+/** Transaction-scoped facts and conditional persistence for Core decisions.
+ * Proposals require the same root, next sequence, expected active ID and no pending proposal.
+ * Decisions and withdrawals require the proposed version including unchanged consent evidence.
+ */
 export interface HouseholdAgreementCommandRepository {
   lockForProposal(input: {
     actorId: ApplicationUserId;

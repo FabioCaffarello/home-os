@@ -12,7 +12,7 @@ import type {
 import { HouseholdMembership } from "@home-os/core/household";
 import type { ApplicationUserId } from "@home-os/core/identity";
 import type { TransactionDecision, UnitOfWork } from "@home-os/kernel";
-import type { HouseholdAgreement } from "../../src/agreements/domain/household-agreement";
+import { HouseholdAgreement } from "../../src/agreements/domain/household-agreement";
 
 type State = {
   accounts: Map<string, boolean>;
@@ -42,7 +42,23 @@ export class InMemoryHouseholdAgreementCommandStore
   }
 
   getAgreement(): HouseholdAgreement | null {
-    return this.state.agreement;
+    const agreement = this.state.agreement;
+    if (!agreement?.currentVersion) return agreement;
+    const ends = agreement.currentVersion.terms.participants.flatMap(
+      ({ membershipId }) => {
+        const end = this.state.memberships.get(
+          membershipId.toString(),
+        )?.endedAt;
+        return end ? [end.getTime()] : [];
+      },
+    );
+    return HouseholdAgreement.reconstitute({
+      id: agreement.id,
+      householdId: agreement.householdId,
+      versions: agreement.versions,
+      blocked: ends.length > 0,
+      blockedAt: ends.length ? new Date(Math.min(...ends)) : null,
+    });
   }
 
   failNextPersistence(): void {
@@ -57,7 +73,7 @@ export class InMemoryHouseholdAgreementCommandStore
     const working: State = {
       accounts: new Map(this.state.accounts),
       memberships: new Map(this.state.memberships),
-      agreement: this.state.agreement,
+      agreement: this.getAgreement(),
     };
     const repository: HouseholdAgreementCommandRepository = {
       lockForProposal: async ({ actorId, householdId, participantIds }) => {
@@ -95,6 +111,14 @@ export class InMemoryHouseholdAgreementCommandStore
           !agreement.householdId.equals(householdId) ||
           (activeId?.toString() ?? null) !==
             (expectedActiveVersionId?.toString() ?? null) ||
+          !agreement.pendingVersion ||
+          (current && !current.id.equals(agreement.id)) ||
+          agreement.pendingVersion.sequence !==
+            1 +
+              Math.max(
+                0,
+                ...(current?.versions.map((v) => v.sequence) ?? []),
+              ) ||
           current?.pendingVersion
         )
           return false;
@@ -134,6 +158,8 @@ export class InMemoryHouseholdAgreementCommandStore
         return {
           actorActive: working.accounts.get(actorId.toString()) === true,
           actorWasParticipant: participant !== undefined,
+          actorNotSelected:
+            (activeMembership?.active && !activeMembership.selected) || false,
           memberships,
           agreement: authorizedAgreement ?? null,
         } satisfies AgreementDecisionFacts;
@@ -143,7 +169,7 @@ export class InMemoryHouseholdAgreementCommandStore
           item.id.equals(expectedVersion.id),
         );
         if (
-          !current ||
+          current?.state !== "proposed" ||
           JSON.stringify(current.toJSON()) !==
             JSON.stringify(expectedVersion.toJSON())
         )
@@ -157,7 +183,7 @@ export class InMemoryHouseholdAgreementCommandStore
           item.id.equals(expectedVersion.id),
         );
         if (
-          !current ||
+          current?.state !== "proposed" ||
           JSON.stringify(current.toJSON()) !==
             JSON.stringify(expectedVersion.toJSON())
         )

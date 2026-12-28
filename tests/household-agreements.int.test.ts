@@ -155,9 +155,9 @@ it("keeps agreement versions immutable, private and unanimously activated", asyn
         [householdA, householdC],
       );
       await client.query(
-        `insert into household_membership (household_id, application_user_id, role, is_selected) values
-          ($1, $2, 'administrator', true), ($1, $3, 'member', true),
-          ($1, $4, 'administrator', true), ($5, $6, 'administrator', true)`,
+        `insert into household_membership (household_id, application_user_id, role, is_selected, created_at) values
+          ($1, $2, 'administrator', true, '2026-12-22T00:00:00Z'), ($1, $3, 'member', true, '2026-12-22T00:00:00Z'),
+          ($1, $4, 'administrator', true, '2026-12-22T00:00:00Z'), ($5, $6, 'administrator', true, '2026-12-22T00:00:00Z')`,
         [householdA, actorA, memberB, adminD, householdC, outsiderC],
       );
       const membershipIds = await client.query<{
@@ -482,7 +482,7 @@ it("keeps agreement versions immutable, private and unanimously activated", asyn
           householdA,
           memberB,
           staleMembershipId.toString(),
-          new Date("2026-12-23T12:13:00.000Z"),
+          "2026-12-23T12:13:00.123456Z",
         ],
       );
       expect(removed.rows[0]?.outcome).toBe("removed");
@@ -565,6 +565,35 @@ it("keeps agreement versions immutable, private and unanimously activated", asyn
           newPeriodPending.agreement?.pendingVersion?.id.toString() ===
             replacementVersionId.toString(),
       ).toBe(true);
+      expect
+        .soft(
+          await second.decide({
+            actorId: new Uuid(memberB),
+            versionId: concurrentVersionId,
+            decision: "confirm",
+            now: new Date("2026-12-23T12:17:01Z"),
+          }),
+        )
+        .toMatchObject({ ok: false, error: "membership-ended" });
+      expect
+        .soft(
+          await second.propose({
+            actorId: new Uuid(memberB),
+            householdId: new Uuid(householdA),
+            agreementId,
+            versionId: new Uuid(randomUUID()),
+            expectedActiveVersionId: concurrentVersionId,
+            participants: [
+              { membershipId: membershipA, weightBasisPoints: 5000 },
+              {
+                membershipId: new Uuid(replacementMembership),
+                weightBasisPoints: 5000,
+              },
+            ],
+            now: new Date("2026-12-23T12:17:02Z"),
+          }),
+        )
+        .toMatchObject({ ok: false, error: "not-participant" });
       const newPeriodConsent = await second.decide({
         actorId: new Uuid(memberB),
         versionId: replacementVersionId,
@@ -584,6 +613,43 @@ it("keeps agreement versions immutable, private and unanimously activated", asyn
         newPeriodActivation.ok && newPeriodActivation.value.activated,
       ).toBe(true);
 
+      const replacementHistory = await first.listForSelectedHousehold(
+        new Uuid(actorA),
+      );
+      if (
+        replacementHistory.status !== "available" ||
+        !replacementHistory.agreement ||
+        blockedView.status !== "available"
+      )
+        throw new Error("Missing replacementHistory");
+      const previous = replacementHistory.agreement.versions.find(
+        (v) => v.id.toString() === concurrentVersionId.toString(),
+      );
+      expect(blockedView.agreement?.blockedAt).toEqual(
+        new Date("2026-12-23T12:13:00.123Z"),
+      );
+      expect
+        .soft(previous?.effectiveUntil)
+        .toEqual(blockedView.agreement?.blockedAt);
+      expect(
+        (
+          await client.query(
+            "select effective_until = '2026-12-23T12:13:00.123456Z'::timestamptz as exact from household_agreement_version where id=$1",
+            [concurrentVersionId.toString()],
+          )
+        ).rows,
+      ).toEqual([{ exact: true }]);
+      expect(previous?.terms).toEqual(
+        blockedView.agreement?.currentVersion?.terms,
+      );
+      expect(previous?.consents).toEqual(
+        blockedView.agreement?.currentVersion?.consents,
+      );
+      expect(replacementHistory.agreement).toMatchObject({
+        blocked: false,
+        blockedAt: null,
+        currentVersion: { effectiveFrom: new Date("2026-12-23T12:19:00Z") },
+      });
       const inactiveParticipantVersionId = new Uuid(randomUUID());
       const inactiveParticipantProposal = await first.propose({
         actorId: new Uuid(actorA),
@@ -780,6 +846,7 @@ it("keeps agreement versions immutable, private and unanimously activated", asyn
         await removalConnection.end();
       }
 
+      const thirdUser = randomUUID();
       const contractActorId = randomUUID();
       const contractPeerId = randomUUID();
       const contractExitId = randomUUID();
@@ -788,7 +855,7 @@ it("keeps agreement versions immutable, private and unanimously activated", asyn
       await client.query(
         `insert into application_user (id, identity_subject, active) values
           ($1::uuid, $5, true), ($2::uuid, $6, true),
-          ($3::uuid, $7, true), ($4::uuid, $8, true)`,
+          ($3::uuid, $7, true), ($4::uuid, $8, true), ($9::uuid,$10,true)`,
         [
           contractActorId,
           contractPeerId,
@@ -798,6 +865,8 @@ it("keeps agreement versions immutable, private and unanimously activated", asyn
           `agreement-contract-${contractPeerId}`,
           `agreement-contract-${contractExitId}`,
           `agreement-contract-${contractReverseExitId}`,
+          thirdUser,
+          `agreement-contract-${thirdUser}`,
         ],
       );
       await client.query(
@@ -812,7 +881,7 @@ it("keeps agreement versions immutable, private and unanimously activated", asyn
          values ($1::uuid, $2::uuid, 'member', true, $6::timestamptz),
                 ($1::uuid, $3::uuid, 'member', true, $6::timestamptz),
                 ($1::uuid, $4::uuid, 'member', true, $6::timestamptz),
-                ($1::uuid, $5::uuid, 'member', true, $6::timestamptz)
+                ($1::uuid, $5::uuid, 'member', true, $6::timestamptz),($1,$7,'member',true,$6)
          returning id::text, application_user_id::text`,
         [
           contractHouseholdId,
@@ -821,6 +890,7 @@ it("keeps agreement versions immutable, private and unanimously activated", asyn
           contractExitId,
           contractReverseExitId,
           new Date("2026-12-26T11:00:00.000Z"),
+          thirdUser,
         ],
       );
       const contractMembership = (userId: string) => {
@@ -838,14 +908,40 @@ it("keeps agreement versions immutable, private and unanimously activated", asyn
       };
       const contractAgreementId = new Uuid(randomUUID());
       await runHouseholdAgreementLifecycleContract({
+        thirdId: new Uuid(thirdUser),
+        thirdMembership: new Uuid(contractMembership(thirdUser).toString()),
+        async readmit(end, start) {
+          expect(
+            await first.leave({
+              actorId: new Uuid(thirdUser),
+              householdId: new Uuid(contractHouseholdId),
+              membershipId: new Uuid(contractMembership(thirdUser).toString()),
+              expectedRoleVersion: 1,
+              now: end,
+            }),
+          ).toMatchObject({ ok: true });
+          const id = randomUUID();
+          await client.query(
+            "insert into household_membership(id,household_id,application_user_id,role,is_selected,created_at) values ($1,$2,$3,'member',true,$4)",
+            [id, contractHouseholdId, thirdUser, start],
+          );
+          return new Uuid(id);
+        },
         driver: {
           propose: (input) => first.propose(input),
           decide: (input) => first.decide(input),
           withdraw: (input) => first.withdraw(input),
-          async read(actorId) {
+          async inspect(actorId) {
             const result = await first.listForSelectedHousehold(actorId);
             return result.status === "available" ? result.agreement : null;
           },
+          persistStaleWithdrawal: (input) =>
+            createHouseholdAgreementCommandUnitOfWork(databaseA.db).run(
+              async ({ agreements }) => ({
+                kind: "commit" as const,
+                value: await agreements.persistWithdrawal(input),
+              }),
+            ),
           persistStaleDecision: ({ actorId, expectedVersion, agreement }) =>
             createHouseholdAgreementCommandUnitOfWork(databaseA.db).run(
               async ({ agreements }) => ({

@@ -950,6 +950,7 @@ it("provisions isolated least-privilege roles used by the migration runner", asy
             "select * from drizzle.f0_default_privilege_probe",
           ),
         ).rejects.toMatchObject({ code: "42501" });
+        await verifyAgreementCapabilities(targetAgain, runtimeClient);
       } finally {
         await runtimeClient.end();
       }
@@ -976,3 +977,154 @@ it("provisions isolated least-privilege roles used by the migration runner", asy
     await admin.end();
   }
 }, 60000);
+
+async function verifyAgreementCapabilities(
+  admin: pg.Client,
+  runtime: pg.Client,
+) {
+  const actor = randomUUID(),
+    peer = randomUUID(),
+    outsider = randomUUID(),
+    none = randomUUID(),
+    home = randomUUID(),
+    other = randomUUID(),
+    a = randomUUID(),
+    b = randomUUID(),
+    c = randomUUID(),
+    root = randomUUID(),
+    version = randomUUID();
+  await admin.query(
+    `insert into application_user(id,identity_subject,active)
+ select id,id::text,true from unnest($1::uuid[]) as users(id)`,
+    [[actor, peer, outsider, none]],
+  );
+  await admin.query(
+    "insert into household(id,name) values ($1,'Agreement home'),($2,'Other home')",
+    [home, other],
+  );
+  await admin.query(
+    `insert into household_membership(id,household_id,application_user_id,role,is_selected)
+ values ($1,$4,$6,'administrator',true),($2,$4,$7,'member',true),($3,$5,$8,'administrator',true)`,
+    [a, b, c, home, other, actor, peer, outsider],
+  );
+  const propose = (sequence: number) =>
+    runtime.query(
+      "select persist_household_agreement_proposal_from_core($1,$2,$3,$4,null,$5,clock_timestamp(),$6) as accepted",
+      [
+        actor,
+        home,
+        root,
+        version,
+        sequence,
+        JSON.stringify([
+          {
+            membershipId: a,
+            applicationUserId: actor,
+            weightBasisPoints: 5000,
+          },
+          { membershipId: b, applicationUserId: peer, weightBasisPoints: 5000 },
+        ]),
+      ],
+    );
+  expect((await propose(2)).rows[0].accepted).toBe(false);
+  // Separate autocommit connection observes any surviving writes.
+  for (const table of [
+    "household_agreement",
+    "household_agreement_version",
+    "household_agreement_participant",
+  ])
+    expect
+      .soft(
+        (
+          await admin.query(
+            `select 1 from ${table} where ${table === "household_agreement" ? "id" : "agreement_id"}=$1`,
+            [root],
+          )
+        ).rows,
+      )
+      .toEqual([]);
+  expect((await propose(1)).rows[0].accepted).toBe(true);
+  const confirm = await runtime.query(
+    "select persist_household_agreement_decision_from_core($1,$2,'proposed',$3,'confirmed',clock_timestamp()+interval '1 minute','proposed',null,null,null,null) as accepted",
+    [actor, version, a],
+  );
+  expect(confirm.rows[0].accepted).toBe(true);
+  expect
+    .soft(
+      (
+        await runtime.query(
+          "select persist_household_agreement_withdrawal_from_core($1,$2,$3,'proposed',clock_timestamp()) as accepted",
+          [peer, version, b],
+        )
+      ).rows[0].accepted,
+    )
+    .toBe(false);
+  const denied = async (user: string, ids = [a, b], decision = true) => {
+    const result = await runtime.query(
+      "select lock_household_agreement_proposal_facts_from_core($1,$2,$3) as proposal, lock_household_agreement_decision_facts_from_core($1,$4) as decision",
+      [user, home, ids, version],
+    );
+    const row = result.rows[0];
+    expect
+      .soft(row.proposal)
+      .toMatchObject({ agreement: null, memberships: [] });
+    if (decision)
+      expect
+        .soft(row.decision)
+        .toMatchObject({ agreement: null, memberships: [] });
+  };
+  const authorized = await runtime.query(
+    "select lock_household_agreement_decision_facts_from_core($1,$2) as facts",
+    [actor, version],
+  );
+  expect(authorized.rows[0].facts.memberships).toHaveLength(2);
+  expect(authorized.rows[0].facts.agreement.versions).toHaveLength(1);
+  await denied(outsider);
+  await denied(none);
+  const excluded = randomUUID();
+  await admin.query(
+    "insert into household_membership(id,household_id,application_user_id,role,is_selected) values ($1,$2,$3,'member',true)",
+    [excluded, home, none],
+  );
+  await denied(none, [excluded, a]);
+  const scoped = await runtime.query(
+    "select lock_household_agreement_proposal_facts_from_core($1,$2,$3) as actual, lock_household_agreement_proposal_facts_from_core($1,$2,$4) as unknown",
+    [none, home, [excluded, a], [excluded, randomUUID()]],
+  );
+  expect(scoped.rows[0].actual).toEqual(scoped.rows[0].unknown);
+  await denied(actor, [a, c], false);
+  await admin.query("update application_user set active=false where id=$1", [
+    peer,
+  ]);
+  await denied(peer);
+  await admin.query("update application_user set active=true where id=$1", [
+    peer,
+  ]);
+  await admin.query(
+    "update household_membership set is_selected=false where id=$1",
+    [b],
+  );
+  await admin.query(
+    "insert into household_membership(household_id,application_user_id,role,is_selected) values ($1,$2,'member',true)",
+    [other, peer],
+  );
+  await denied(peer);
+  expect(
+    (
+      await admin.query(
+        "select remove_household_member($1,$2,$3,$4,1,1,clock_timestamp()) as outcome",
+        [actor, home, peer, b],
+      )
+    ).rows[0].outcome,
+  ).toBe("removed");
+  await denied(peer);
+  await admin.query(
+    "update household_membership set is_selected=false where household_id=$1 and application_user_id=$2",
+    [other, peer],
+  );
+  await admin.query(
+    "insert into household_membership(household_id,application_user_id,role,is_selected) values ($1,$2,'member',true)",
+    [home, peer],
+  );
+  await denied(peer);
+}

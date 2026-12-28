@@ -76,7 +76,6 @@ export class ProposeHouseholdAgreement {
       participantIds.length
     )
       return { ok: false, error: "invalid-terms" };
-    const now = this.now();
     return this.unitOfWork.run<Result<AgreementVersion, AgreementError>>(
       async ({ agreements }) => {
         const facts = await agreements.lockForProposal({
@@ -85,6 +84,10 @@ export class ProposeHouseholdAgreement {
           participantIds,
         });
         if (!facts.actorActive) return errorResult("account-inactive");
+        if (facts.actorNotSelected) return errorResult("not-selected");
+        if (facts.actorExcluded) return errorResult("not-participant");
+        if (facts.agreementExists && !facts.agreement)
+          return errorResult("not-authorized");
         const members = input.participants.map((participant) => {
           const membershipId = new HouseholdMembershipId(
             participant.membershipId.toString(),
@@ -137,8 +140,6 @@ export class ProposeHouseholdAgreement {
         if (!actorFact?.membership?.selected)
           return errorResult("not-selected");
 
-        if (facts.agreementExists && !facts.agreement)
-          return errorResult("not-authorized");
         const agreement =
           facts.agreement ??
           HouseholdAgreement.create(agreementId, householdId);
@@ -146,8 +147,10 @@ export class ProposeHouseholdAgreement {
           return errorResult("not-authorized");
         if (
           agreement.currentVersion &&
-          !agreement.currentVersion.terms.participants.some((participant) =>
-            participant.applicationUserId.equals(input.principal.userId),
+          !agreement.currentVersion.terms.participants.some(
+            (participant) =>
+              participant.applicationUserId.equals(input.principal.userId) &&
+              participant.membershipId.equals(actorMembership.membershipId),
           )
         )
           return errorResult("not-participant");
@@ -156,7 +159,7 @@ export class ProposeHouseholdAgreement {
           versionId,
           proposedByUserId: input.principal.userId,
           terms: authorizedTerms,
-          at: now,
+          at: this.now(),
           expectedActiveVersionId,
         });
         if (!proposal.ok) return errorResult(proposal.error);
@@ -203,6 +206,7 @@ export class DecideHouseholdAgreement {
         });
         const now = this.now();
         if (!facts.actorActive) return errorResult("account-inactive");
+        if (facts.actorNotSelected) return errorResult("not-selected");
         const agreement = facts.agreement;
         if (!agreement)
           return errorResult(
@@ -306,6 +310,7 @@ export class WithdrawHouseholdAgreementProposal {
         });
         const now = this.now();
         if (!facts.actorActive) return errorResult("account-inactive");
+        if (facts.actorNotSelected) return errorResult("not-selected");
         const agreement = facts.agreement;
         if (!agreement)
           return errorResult(

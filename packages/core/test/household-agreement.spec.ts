@@ -283,6 +283,52 @@ describe("HouseholdAgreement version", () => {
       blocked: true,
       blockedAt,
     });
+    let gap = HouseholdAgreement.reconstitute({
+      id: agreement.id,
+      householdId: agreement.householdId,
+      versions: [active],
+      blocked: true,
+      blockedAt,
+    });
+    const replacement = gap.propose({
+      versionId: versionId("9"),
+      proposedByUserId: active.proposedByUserId,
+      terms: active.terms,
+      expectedActiveVersionId: active.id,
+      at: blockedAt,
+    });
+    if (!replacement.ok) throw new Error(replacement.error);
+    gap = replacement.agreement;
+    for (const person of active.terms.participants) {
+      const result = gap.decide({
+        versionId: replacement.version.id,
+        membershipId: person.membershipId,
+        decision: "confirm",
+        at: new Date(blockedAt.getTime() + 1000),
+      });
+      if (!result.ok) throw new Error(result.error);
+      gap = result.agreement;
+    }
+    expect.soft(gap).toMatchObject({ blocked: false, blockedAt: null });
+    expect
+      .soft(gap.versions.find((v) => v.id.equals(active.id))?.effectiveUntil)
+      .toEqual(blockedAt);
+    expect
+      .soft(() =>
+        AgreementVersion.reconstitute({
+          id: active.id,
+          agreementId: agreement.id,
+          householdId: agreement.householdId,
+          sequence: 1,
+          state: "withdrawn",
+          proposedByUserId: active.proposedByUserId,
+          proposedAt: at,
+          terms: active.terms,
+          terminalAt: blockedAt,
+          consents: active.consents,
+        }),
+      )
+      .toThrow();
     blockedAt.setUTCFullYear(2020);
     blocked.blockedAt?.setUTCFullYear(2021);
     expect(blocked.blockedAt?.toISOString()).toBe("2026-12-23T13:00:00.000Z");

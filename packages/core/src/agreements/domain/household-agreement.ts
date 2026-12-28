@@ -203,6 +203,13 @@ export class AgreementVersion extends Entity<AgreementVersionId> {
       throw new RangeError(
         "An effective agreement version requires unanimous confirmation",
       );
+    if (
+      terminalAt &&
+      records.some(
+        (record) => record.decidedAt && record.decidedAt > terminalAt,
+      )
+    )
+      throw new RangeError("Agreement terminal time precedes consent");
     if (state === "rejected") {
       const rejections = records.filter(
         (record) => record.decision === "rejected",
@@ -221,7 +228,7 @@ export class AgreementVersion extends Entity<AgreementVersionId> {
         records.some((record) => record.decision !== "pending")) ||
       (state === "proposed" &&
         records.some((record) => record.decision === "rejected")) ||
-      (state === "proposed" &&
+      (["proposed", "withdrawn"].includes(state) &&
         records.every((record) => record.decision === "confirmed")) ||
       (state === "withdrawn" &&
         records.some((record) => record.decision === "rejected"))
@@ -576,7 +583,8 @@ export class HouseholdAgreement extends AggregateRoot<AgreementId> {
     if (pending) {
       if (
         pending.id.equals(input.versionId) &&
-        pending.proposedByUserId.equals(input.proposedByUserId)
+        pending.proposedByUserId.equals(input.proposedByUserId) &&
+        pending.terms.equals(input.terms)
       )
         return { ok: true, agreement: this, version: pending };
       return { ok: false, error: "pending-proposal" };
@@ -664,7 +672,10 @@ export class HouseholdAgreement extends AggregateRoot<AgreementId> {
           proposedAt: prior.proposedAt,
           terms: prior.terms,
           effectiveFrom: prior.effectiveFrom,
-          effectiveUntil: input.at,
+          effectiveUntil:
+            this.blockedAt && this.blockedAt < input.at
+              ? this.blockedAt
+              : input.at,
           consents: prior.consents,
         });
         const index = nextVersions.findIndex((version) =>
@@ -677,8 +688,8 @@ export class HouseholdAgreement extends AggregateRoot<AgreementId> {
       id: this.id,
       householdId: this.householdId,
       versions: nextVersions,
-      blocked: this.blocked,
-      blockedAt: this.blockedAt,
+      blocked: decision.version.state !== "active" && this.blocked,
+      blockedAt: decision.version.state === "active" ? null : this.blockedAt,
     });
     return {
       ok: true,
