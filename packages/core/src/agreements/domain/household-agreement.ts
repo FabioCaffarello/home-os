@@ -1,5 +1,8 @@
-import type { ApplicationUserId } from "@home-os/core/identity";
-import { AggregateRoot, Entity, type Uuid, ValueObject } from "@home-os/kernel";
+import { HouseholdId, HouseholdMembershipId } from "@home-os/core/household";
+import { ApplicationUserId } from "@home-os/core/identity";
+import { AggregateRoot, Entity, ValueObject } from "@home-os/kernel";
+import { AgreementId } from "./agreement-id";
+import { AgreementVersionId } from "./agreement-version-id";
 
 export type AgreementVersionState =
   "draft" | "proposed" | "active" | "superseded" | "rejected" | "withdrawn";
@@ -7,13 +10,13 @@ export type AgreementConsent = "pending" | "confirmed" | "rejected";
 
 /** A frozen participant entry for one exact HouseholdMembership period. */
 export type AgreementParticipant = Readonly<{
-  membershipId: Uuid;
+  membershipId: HouseholdMembershipId;
   applicationUserId: ApplicationUserId;
   weightBasisPoints: number;
 }>;
 
 export type AgreementConsentRecord = Readonly<{
-  membershipId: Uuid;
+  membershipId: HouseholdMembershipId;
   decision: AgreementConsent;
   decidedAt: Date | null;
 }>;
@@ -22,31 +25,46 @@ export type AgreementConsentRecord = Readonly<{
 export class AgreementTerms extends ValueObject {
   readonly participants: readonly AgreementParticipant[];
 
+  static validateWeights(weights: readonly number[]): void {
+    if (weights.length < 2)
+      throw new RangeError("An agreement requires at least two participants");
+    if (weights.length > 50)
+      throw new RangeError("An agreement supports at most fifty participants");
+    if (
+      weights.some(
+        (weight) =>
+          !Number.isSafeInteger(weight) || weight < 1 || weight > 9999,
+      )
+    )
+      throw new RangeError("Agreement weights must be 1 to 9999 basis points");
+    if (weights.reduce((total, weight) => total + weight, 0) !== 10_000)
+      throw new RangeError(
+        "Agreement weights must total exactly 10000 basis points",
+      );
+  }
+
   constructor(participants: readonly AgreementParticipant[]) {
     super();
-    if (participants.length < 2)
-      throw new RangeError("An agreement requires at least two participants");
+    AgreementTerms.validateWeights(
+      participants.map((participant) => participant.weightBasisPoints),
+    );
     const membershipIds = new Set<string>();
-    let total = 0;
+    const applicationUserIds = new Set<string>();
     for (const participant of participants) {
+      if (
+        !(participant.membershipId instanceof HouseholdMembershipId) ||
+        !(participant.applicationUserId instanceof ApplicationUserId)
+      )
+        throw new TypeError("Agreement participant identity is inconsistent");
       const id = participant.membershipId.toString();
       if (membershipIds.has(id))
         throw new RangeError("Agreement membership periods must be unique");
       membershipIds.add(id);
-      if (
-        !Number.isSafeInteger(participant.weightBasisPoints) ||
-        participant.weightBasisPoints < 1 ||
-        participant.weightBasisPoints > 9999
-      )
-        throw new RangeError(
-          "Agreement weights must be 1 to 9999 basis points",
-        );
-      total += participant.weightBasisPoints;
+      const userId = participant.applicationUserId.toString();
+      if (applicationUserIds.has(userId))
+        throw new RangeError("Agreement participants must be unique accounts");
+      applicationUserIds.add(userId);
     }
-    if (total !== 10_000)
-      throw new RangeError(
-        "Agreement weights must total exactly 10000 basis points",
-      );
     this.participants = Object.freeze(
       [...participants]
         .sort((left, right) =>
@@ -72,24 +90,24 @@ export class AgreementTerms extends ValueObject {
 }
 
 /** One immutable proposed or effective terms version. */
-export class AgreementVersion extends Entity<Uuid> {
+export class AgreementVersion extends Entity<AgreementVersionId> {
   readonly proposedAtMs: number;
   readonly effectiveFromMs: number | null;
   readonly effectiveUntilMs: number | null;
   readonly terminalAtMs: number | null;
   private readonly consentRecords: readonly {
-    membershipId: Uuid;
+    membershipId: HouseholdMembershipId;
     decision: AgreementConsent;
     decidedAtMs: number | null;
   }[];
 
-  constructor(
-    id: Uuid,
-    readonly agreementId: Uuid,
-    readonly householdId: Uuid,
+  private constructor(
+    id: AgreementVersionId,
+    readonly agreementId: AgreementId,
+    readonly householdId: HouseholdId,
     readonly sequence: number,
     readonly state: AgreementVersionState,
-    readonly proposedByUserId: Uuid,
+    readonly proposedByUserId: ApplicationUserId,
     proposedAt: Date,
     readonly terms: AgreementTerms,
     effectiveFrom: Date | null = null,
@@ -98,6 +116,22 @@ export class AgreementVersion extends Entity<Uuid> {
     consents?: readonly AgreementConsentRecord[],
   ) {
     super(id);
+    if (
+      !(id instanceof AgreementVersionId) ||
+      !(agreementId instanceof AgreementId) ||
+      !(householdId instanceof HouseholdId) ||
+      !(proposedByUserId instanceof ApplicationUserId)
+    )
+      throw new TypeError("Agreement version identity is inconsistent");
+    if (
+      state !== "draft" &&
+      state !== "proposed" &&
+      state !== "active" &&
+      state !== "superseded" &&
+      state !== "rejected" &&
+      state !== "withdrawn"
+    )
+      throw new RangeError("Agreement version state is invalid");
     if (!Number.isSafeInteger(sequence) || sequence < 1)
       throw new RangeError("Agreement version must be positive");
     if (!Number.isFinite(proposedAt.getTime()))
@@ -124,6 +158,8 @@ export class AgreementVersion extends Entity<Uuid> {
       throw new RangeError("Agreement effective interval is invalid");
     if (["rejected", "withdrawn"].includes(state) !== (terminalAt !== null))
       throw new RangeError("Terminal agreement state requires a timestamp");
+    if (terminalAt !== null && terminalAt < proposedAt)
+      throw new RangeError("Agreement terminal time precedes proposal time");
     const records =
       consents ??
       terms.participants.map((participant) => ({
@@ -133,6 +169,8 @@ export class AgreementVersion extends Entity<Uuid> {
       }));
     if (
       records.length !== terms.participants.length ||
+      new Set(records.map((record) => record.membershipId.toString())).size !==
+        records.length ||
       records.some(
         (record) =>
           !terms.participants.some((participant) =>
@@ -144,6 +182,8 @@ export class AgreementVersion extends Entity<Uuid> {
         "Consent records must match the immutable participants",
       );
     for (const record of records) {
+      if (!(record.membershipId instanceof HouseholdMembershipId))
+        throw new TypeError("Agreement consent identity is inconsistent");
       if (record.decision === "pending" && record.decidedAt !== null)
         throw new RangeError(
           "Pending consent cannot have a decision timestamp",
@@ -151,7 +191,8 @@ export class AgreementVersion extends Entity<Uuid> {
       if (
         record.decision !== "pending" &&
         (record.decidedAt === null ||
-          !Number.isFinite(record.decidedAt.getTime()))
+          !Number.isFinite(record.decidedAt.getTime()) ||
+          record.decidedAt < proposedAt)
       )
         throw new RangeError("Decided consent requires a valid timestamp");
     }
@@ -163,12 +204,46 @@ export class AgreementVersion extends Entity<Uuid> {
         "An effective agreement version requires unanimous confirmation",
       );
     if (
-      state === "rejected" &&
-      !records.some((record) => record.decision === "rejected")
+      terminalAt &&
+      records.some(
+        (record) => record.decidedAt && record.decidedAt > terminalAt,
+      )
+    )
+      throw new RangeError("Agreement terminal time precedes consent");
+    if (state === "rejected") {
+      const rejections = records.filter(
+        (record) => record.decision === "rejected",
+      );
+      if (
+        rejections.length !== 1 ||
+        terminalAt === null ||
+        rejections[0]?.decidedAt?.getTime() !== terminalAt.getTime()
+      )
+        throw new RangeError(
+          "Rejected agreement terminal evidence is inconsistent",
+        );
+    }
+    if (
+      (state === "draft" &&
+        records.some((record) => record.decision !== "pending")) ||
+      (state === "proposed" &&
+        records.some((record) => record.decision === "rejected")) ||
+      (["proposed", "withdrawn"].includes(state) &&
+        records.every((record) => record.decision === "confirmed")) ||
+      (state === "withdrawn" &&
+        records.some((record) => record.decision === "rejected"))
     )
       throw new RangeError(
-        "A rejected agreement requires a rejection decision",
+        "Agreement consent evidence does not match its state",
       );
+    if (
+      effectiveFrom !== null &&
+      records.some(
+        (record) =>
+          record.decidedAt !== null && record.decidedAt > effectiveFrom,
+      )
+    )
+      throw new RangeError("Agreement activation precedes participant consent");
     this.consentRecords = Object.freeze(
       [...records]
         .sort((left, right) =>
@@ -189,6 +264,58 @@ export class AgreementVersion extends Entity<Uuid> {
     this.effectiveUntilMs = effectiveUntil?.getTime() ?? null;
     this.terminalAtMs = terminalAt?.getTime() ?? null;
     Object.freeze(this);
+  }
+
+  static draft(input: {
+    id: AgreementVersionId;
+    agreementId: AgreementId;
+    householdId: HouseholdId;
+    sequence: number;
+    proposedByUserId: ApplicationUserId;
+    proposedAt: Date;
+    terms: AgreementTerms;
+  }): AgreementVersion {
+    return new AgreementVersion(
+      input.id,
+      input.agreementId,
+      input.householdId,
+      input.sequence,
+      "draft",
+      input.proposedByUserId,
+      input.proposedAt,
+      input.terms,
+    );
+  }
+
+  /** Validates persisted state without dispatching a creation transition. */
+  static reconstitute(input: {
+    id: AgreementVersionId;
+    agreementId: AgreementId;
+    householdId: HouseholdId;
+    sequence: number;
+    state: AgreementVersionState;
+    proposedByUserId: ApplicationUserId;
+    proposedAt: Date;
+    terms: AgreementTerms;
+    effectiveFrom?: Date | null;
+    effectiveUntil?: Date | null;
+    terminalAt?: Date | null;
+    consents?: readonly AgreementConsentRecord[];
+  }): AgreementVersion {
+    return new AgreementVersion(
+      input.id,
+      input.agreementId,
+      input.householdId,
+      input.sequence,
+      input.state,
+      input.proposedByUserId,
+      input.proposedAt,
+      input.terms,
+      input.effectiveFrom ?? null,
+      input.effectiveUntil ?? null,
+      input.terminalAt ?? null,
+      input.consents,
+    );
   }
 
   get consents(): readonly AgreementConsentRecord[] {
@@ -238,20 +365,20 @@ export class AgreementVersion extends Entity<Uuid> {
     if (this.state === "proposed") return this;
     if (this.state !== "draft")
       throw new RangeError("Only a draft agreement version can be submitted");
-    return new AgreementVersion(
-      this.id,
-      this.agreementId,
-      this.householdId,
-      this.sequence,
-      "proposed",
-      this.proposedByUserId,
-      now,
-      this.terms,
-    );
+    return AgreementVersion.reconstitute({
+      id: this.id,
+      agreementId: this.agreementId,
+      householdId: this.householdId,
+      sequence: this.sequence,
+      state: "proposed",
+      proposedByUserId: this.proposedByUserId,
+      proposedAt: now,
+      terms: this.terms,
+    });
   }
 
   decide(input: {
-    membershipId: Uuid;
+    membershipId: HouseholdMembershipId;
     decision: "confirm" | "reject";
     at: Date;
   }):
@@ -286,51 +413,55 @@ export class AgreementVersion extends Entity<Uuid> {
     return {
       ok: true,
       replayed: false,
-      version: new AgreementVersion(
-        this.id,
-        this.agreementId,
-        this.householdId,
-        this.sequence,
+      version: AgreementVersion.reconstitute({
+        id: this.id,
+        agreementId: this.agreementId,
+        householdId: this.householdId,
+        sequence: this.sequence,
         state,
-        this.proposedByUserId,
-        this.proposedAt,
-        this.terms,
-        unanimous && !rejected ? input.at : null,
-        null,
-        rejected ? input.at : null,
+        proposedByUserId: this.proposedByUserId,
+        proposedAt: this.proposedAt,
+        terms: this.terms,
+        effectiveFrom: unanimous && !rejected ? input.at : null,
+        terminalAt: rejected ? input.at : null,
         consents,
-      ),
+      }),
     };
   }
 
   withdraw(
-    actorId: Uuid,
+    membershipId: HouseholdMembershipId,
+    actorId: ApplicationUserId,
     at: Date,
   ):
     | { ok: true; version: AgreementVersion; replayed: boolean }
-    | { ok: false; error: "not-proposer" | "terminal" } {
-    if (!actorId.equals(this.proposedByUserId))
-      return { ok: false, error: "not-proposer" };
+    | { ok: false; error: "not-participant" | "terminal" } {
+    if (
+      !this.terms.participants.some(
+        (participant) =>
+          participant.membershipId.equals(membershipId) &&
+          participant.applicationUserId.equals(actorId),
+      )
+    )
+      return { ok: false, error: "not-participant" };
     if (this.state === "withdrawn")
       return { ok: true, version: this, replayed: true };
     if (this.state !== "proposed") return { ok: false, error: "terminal" };
     return {
       ok: true,
       replayed: false,
-      version: new AgreementVersion(
-        this.id,
-        this.agreementId,
-        this.householdId,
-        this.sequence,
-        "withdrawn",
-        this.proposedByUserId,
-        this.proposedAt,
-        this.terms,
-        null,
-        null,
-        at,
-        this.consents,
-      ),
+      version: AgreementVersion.reconstitute({
+        id: this.id,
+        agreementId: this.agreementId,
+        householdId: this.householdId,
+        sequence: this.sequence,
+        state: "withdrawn",
+        proposedByUserId: this.proposedByUserId,
+        proposedAt: this.proposedAt,
+        terms: this.terms,
+        terminalAt: at,
+        consents: this.consents,
+      }),
     };
   }
 
@@ -357,22 +488,37 @@ export class AgreementVersion extends Entity<Uuid> {
 }
 
 /** Agreement identity and version collection; Household does not own its terms. */
-export class HouseholdAgreement extends AggregateRoot<Uuid> {
+export class HouseholdAgreement extends AggregateRoot<AgreementId> {
   readonly versions: readonly AgreementVersion[];
   private readonly blockedAtMs: number | null;
 
-  constructor(
-    id: Uuid,
-    readonly householdId: Uuid,
+  private constructor(
+    id: AgreementId,
+    readonly householdId: HouseholdId,
     versions: readonly AgreementVersion[],
     readonly blocked: boolean,
     blockedAt: Date | null,
   ) {
     super(id);
-    if (versions.some((version) => !version.agreementId.equals(id)))
+    if (!(id instanceof AgreementId) || !(householdId instanceof HouseholdId))
+      throw new TypeError("Agreement identity is inconsistent");
+    if (
+      versions.some(
+        (version) =>
+          !version.agreementId.equals(id) ||
+          !version.householdId.equals(householdId),
+      )
+    )
       throw new RangeError(
-        "Agreement history contains a version from another agreement",
+        "Agreement history contains a version from another agreement or Household",
       );
+    if (
+      new Set(versions.map((version) => version.id.toString())).size !==
+        versions.length ||
+      new Set(versions.map((version) => version.sequence)).size !==
+        versions.length
+    )
+      throw new RangeError("Agreement version history contains duplicates");
     const active = versions.filter((version) => version.state === "active");
     const pending = versions.filter((version) => version.state === "proposed");
     if (active.length > 1 || pending.length > 1)
@@ -382,8 +528,32 @@ export class HouseholdAgreement extends AggregateRoot<Uuid> {
     this.versions = Object.freeze([...versions]);
     if (blockedAt !== null && !Number.isFinite(blockedAt.getTime()))
       throw new RangeError("Agreement block time is invalid");
+    if ((blockedAt !== null) !== blocked)
+      throw new RangeError("Agreement block state and timestamp disagree");
     this.blockedAtMs = blockedAt?.getTime() ?? null;
     Object.freeze(this);
+  }
+
+  /** Creates the empty aggregate that receives its first proposed version. */
+  static create(id: AgreementId, householdId: HouseholdId): HouseholdAgreement {
+    return new HouseholdAgreement(id, householdId, [], false, null);
+  }
+
+  /** Reconstitutes persisted history and validates aggregate-wide invariants. */
+  static reconstitute(input: {
+    id: AgreementId;
+    householdId: HouseholdId;
+    versions: readonly AgreementVersion[];
+    blocked?: boolean;
+    blockedAt?: Date | null;
+  }): HouseholdAgreement {
+    return new HouseholdAgreement(
+      input.id,
+      input.householdId,
+      input.versions,
+      input.blocked ?? false,
+      input.blockedAt ?? null,
+    );
   }
 
   get blockedAt(): Date | null {
@@ -401,48 +571,56 @@ export class HouseholdAgreement extends AggregateRoot<Uuid> {
   }
 
   propose(input: {
-    versionId: Uuid;
-    proposedByUserId: Uuid;
+    versionId: AgreementVersionId;
+    proposedByUserId: ApplicationUserId;
     terms: AgreementTerms;
     at: Date;
-    expectedActiveVersionId: Uuid | null;
+    expectedActiveVersionId: AgreementVersionId | null;
   }):
     | { ok: true; agreement: HouseholdAgreement; version: AgreementVersion }
     | { ok: false; error: "pending-proposal" | "conflict" } {
-    if (this.pendingVersion) return { ok: false, error: "pending-proposal" };
+    const pending = this.pendingVersion;
+    if (pending) {
+      if (
+        pending.id.equals(input.versionId) &&
+        pending.proposedByUserId.equals(input.proposedByUserId) &&
+        pending.terms.equals(input.terms)
+      )
+        return { ok: true, agreement: this, version: pending };
+      return { ok: false, error: "pending-proposal" };
+    }
     if (
-      (this.currentVersion?.id ?? null)?.toString() !==
+      (this.currentVersion?.id.toString() ?? null) !==
       (input.expectedActiveVersionId?.toString() ?? null)
     )
       return { ok: false, error: "conflict" };
     const sequence =
       Math.max(0, ...this.versions.map((version) => version.sequence)) + 1;
-    const version = new AgreementVersion(
-      input.versionId,
-      this.id,
-      this.householdId,
+    const version = AgreementVersion.draft({
+      id: input.versionId,
+      agreementId: this.id,
+      householdId: this.householdId,
       sequence,
-      "draft",
-      input.proposedByUserId,
-      input.at,
-      input.terms,
-    ).submit(input.at);
+      proposedByUserId: input.proposedByUserId,
+      proposedAt: input.at,
+      terms: input.terms,
+    }).submit(input.at);
     return {
       ok: true,
       version,
-      agreement: new HouseholdAgreement(
-        this.id,
-        this.householdId,
-        [version, ...this.versions],
-        this.blocked,
-        this.blockedAt,
-      ),
+      agreement: HouseholdAgreement.reconstitute({
+        id: this.id,
+        householdId: this.householdId,
+        versions: [version, ...this.versions],
+        blocked: this.blocked,
+        blockedAt: this.blockedAt,
+      }),
     };
   }
 
   decide(input: {
-    versionId: Uuid;
-    membershipId: Uuid;
+    versionId: AgreementVersionId;
+    membershipId: HouseholdMembershipId;
     decision: "confirm" | "reject";
     at: Date;
   }):
@@ -484,33 +662,35 @@ export class HouseholdAgreement extends AggregateRoot<Uuid> {
     if (decision.version.state === "active") {
       const prior = this.currentVersion;
       if (prior && !prior.id.equals(input.versionId)) {
-        const superseded = new AgreementVersion(
-          prior.id,
-          prior.agreementId,
-          prior.householdId,
-          prior.sequence,
-          "superseded",
-          prior.proposedByUserId,
-          prior.proposedAt,
-          prior.terms,
-          prior.effectiveFrom,
-          input.at,
-          null,
-          prior.consents,
-        );
+        const superseded = AgreementVersion.reconstitute({
+          id: prior.id,
+          agreementId: prior.agreementId,
+          householdId: prior.householdId,
+          sequence: prior.sequence,
+          state: "superseded",
+          proposedByUserId: prior.proposedByUserId,
+          proposedAt: prior.proposedAt,
+          terms: prior.terms,
+          effectiveFrom: prior.effectiveFrom,
+          effectiveUntil:
+            this.blockedAt && this.blockedAt < input.at
+              ? this.blockedAt
+              : input.at,
+          consents: prior.consents,
+        });
         const index = nextVersions.findIndex((version) =>
           version.id.equals(prior.id),
         );
         if (index >= 0) nextVersions[index] = superseded;
       }
     }
-    const agreement = new HouseholdAgreement(
-      this.id,
-      this.householdId,
-      nextVersions,
-      this.blocked,
-      this.blockedAt,
-    );
+    const agreement = HouseholdAgreement.reconstitute({
+      id: this.id,
+      householdId: this.householdId,
+      versions: nextVersions,
+      blocked: decision.version.state !== "active" && this.blocked,
+      blockedAt: decision.version.state === "active" ? null : this.blockedAt,
+    });
     return {
       ok: true,
       agreement,
@@ -520,19 +700,28 @@ export class HouseholdAgreement extends AggregateRoot<Uuid> {
     };
   }
 
-  withdraw(input: { versionId: Uuid; actorId: Uuid; at: Date }):
+  withdraw(input: {
+    versionId: AgreementVersionId;
+    membershipId: HouseholdMembershipId;
+    actorId: ApplicationUserId;
+    at: Date;
+  }):
     | {
         ok: true;
         agreement: HouseholdAgreement;
         version: AgreementVersion;
         replayed: boolean;
       }
-    | { ok: false; error: "not-proposer" | "terminal" | "not-pending" } {
+    | { ok: false; error: "not-participant" | "terminal" | "not-pending" } {
     const current = this.versions.find((version) =>
       version.id.equals(input.versionId),
     );
     if (!current) return { ok: false, error: "not-pending" };
-    const withdrawal = current.withdraw(input.actorId, input.at);
+    const withdrawal = current.withdraw(
+      input.membershipId,
+      input.actorId,
+      input.at,
+    );
     if (!withdrawal.ok) return withdrawal;
     if (withdrawal.replayed)
       return {
@@ -546,13 +735,13 @@ export class HouseholdAgreement extends AggregateRoot<Uuid> {
     );
     return {
       ok: true,
-      agreement: new HouseholdAgreement(
-        this.id,
-        this.householdId,
+      agreement: HouseholdAgreement.reconstitute({
+        id: this.id,
+        householdId: this.householdId,
         versions,
-        this.blocked,
-        this.blockedAt,
-      ),
+        blocked: this.blocked,
+        blockedAt: this.blockedAt,
+      }),
       version: withdrawal.version,
       replayed: false,
     };

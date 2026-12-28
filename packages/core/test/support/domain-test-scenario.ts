@@ -1,6 +1,8 @@
 import {
+  AgreementId,
   AgreementTerms,
   AgreementVersion,
+  AgreementVersionId,
   HouseholdAgreement,
 } from "@home-os/core/agreements";
 import {
@@ -171,15 +173,15 @@ export class DomainTestScenario {
   }
 
   proposedAgreement(): HouseholdAgreement {
-    const agreementId = this.uuid();
-    const householdId = this.uuid();
-    const proposerId = this.uuid();
-    const firstMembershipId = this.uuid();
-    const secondMembershipId = this.uuid();
+    const agreementId = new AgreementId(this.nextUuid());
+    const householdId = new HouseholdId(this.nextUuid());
+    const proposerId = new LocalApplicationUserId(this.nextUuid());
+    const firstMembershipId = new HouseholdMembershipId(this.nextUuid());
+    const secondMembershipId = new HouseholdMembershipId(this.nextUuid());
     const terms = new AgreementTerms([
       {
         membershipId: firstMembershipId,
-        applicationUserId: new LocalApplicationUserId(proposerId.toString()),
+        applicationUserId: proposerId,
         weightBasisPoints: 5_000,
       },
       {
@@ -188,23 +190,21 @@ export class DomainTestScenario {
         weightBasisPoints: 5_000,
       },
     ]);
-    const proposed = new AgreementVersion(
-      this.uuid(),
+    const proposed = AgreementVersion.reconstitute({
+      id: new AgreementVersionId(this.nextUuid()),
       agreementId,
       householdId,
-      1,
-      "proposed",
-      proposerId,
-      this.clock.now(),
+      sequence: 1,
+      state: "proposed",
+      proposedByUserId: proposerId,
+      proposedAt: this.clock.now(),
       terms,
-    );
-    return new HouseholdAgreement(
-      agreementId,
+    });
+    return HouseholdAgreement.reconstitute({
+      id: agreementId,
       householdId,
-      [proposed],
-      false,
-      null,
-    );
+      versions: [proposed],
+    });
   }
 
   activeAgreement(): HouseholdAgreement {

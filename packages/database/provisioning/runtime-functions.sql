@@ -68,6 +68,11 @@ BEGIN
     'public.propose_household_agreement(uuid,uuid,uuid,uuid,uuid,jsonb,timestamptz)',
     'public.decide_household_agreement(uuid,uuid,text,timestamptz)',
     'public.withdraw_household_agreement_proposal(uuid,uuid,timestamptz)',
+    'public.lock_household_agreement_proposal_facts_from_core(uuid,uuid,uuid[])',
+    'public.persist_household_agreement_proposal_from_core(uuid,uuid,uuid,uuid,uuid,integer,timestamptz,jsonb)',
+    'public.lock_household_agreement_decision_facts_from_core(uuid,uuid)',
+    'public.persist_household_agreement_decision_from_core(uuid,uuid,text,uuid,text,timestamptz,text,timestamptz,timestamptz,uuid,timestamptz)',
+    'public.persist_household_agreement_withdrawal_from_core(uuid,uuid,uuid,text,timestamptz)',
     'public.list_my_household_agreements(uuid)'
   ] LOOP
     function_oid := to_regprocedure(function_signature);

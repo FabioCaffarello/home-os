@@ -8,7 +8,10 @@ import {
 } from "@home-os/core/agreements";
 import { ListMyHouseholdMembers } from "@home-os/core/household";
 import { Uuid } from "@home-os/kernel";
-import { PostgresHouseholdAgreementRepository } from "@home-os/persistence-postgres/agreements";
+import {
+  createHouseholdAgreementCommandUnitOfWork,
+  PostgresHouseholdAgreementRepository,
+} from "@home-os/persistence-postgres/agreements";
 import { PostgresHouseholdRepository } from "@home-os/persistence-postgres/household";
 import { withHouseholdOperationPrincipal } from "../household/access";
 
@@ -212,8 +215,8 @@ export async function proposeAgreement(input: {
   participants: Array<{ membershipId: string; weightBasisPoints: number }>;
 }) {
   return withHouseholdOperationPrincipal((principal, database) => {
-    const repository = new PostgresHouseholdAgreementRepository(database);
-    return new ProposeHouseholdAgreement(repository, () =>
+    const unitOfWork = createHouseholdAgreementCommandUnitOfWork(database);
+    return new ProposeHouseholdAgreement(unitOfWork, () =>
       crypto.randomUUID(),
     ).execute({
       principal,
@@ -237,7 +240,7 @@ export async function decideAgreement(
 ) {
   return withHouseholdOperationPrincipal((principal, database) =>
     new DecideHouseholdAgreement(
-      new PostgresHouseholdAgreementRepository(database),
+      createHouseholdAgreementCommandUnitOfWork(database),
     ).execute({
       principal,
       versionId: new Uuid(versionId),
@@ -249,7 +252,7 @@ export async function decideAgreement(
 export async function withdrawAgreement(versionId: string) {
   return withHouseholdOperationPrincipal((principal, database) =>
     new WithdrawHouseholdAgreementProposal(
-      new PostgresHouseholdAgreementRepository(database),
+      createHouseholdAgreementCommandUnitOfWork(database),
     ).execute({
       principal,
       versionId: new Uuid(versionId),

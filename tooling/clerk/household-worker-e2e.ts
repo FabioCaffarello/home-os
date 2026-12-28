@@ -284,6 +284,11 @@ export class HouseholdWorkerE2eDatabase {
             "propose_household_agreement(uuid, uuid, uuid, uuid, uuid, jsonb, timestamptz)",
             "decide_household_agreement(uuid, uuid, text, timestamptz)",
             "withdraw_household_agreement_proposal(uuid, uuid, timestamptz)",
+            "lock_household_agreement_proposal_facts_from_core(uuid, uuid, uuid[])",
+            "persist_household_agreement_proposal_from_core(uuid, uuid, uuid, uuid, uuid, integer, timestamptz, jsonb)",
+            "lock_household_agreement_decision_facts_from_core(uuid, uuid)",
+            "persist_household_agreement_decision_from_core(uuid, uuid, text, uuid, text, timestamptz, text, timestamptz, timestamptz, uuid, timestamptz)",
+            "persist_household_agreement_withdrawal_from_core(uuid, uuid, uuid, text, timestamptz)",
             "list_my_household_agreements(uuid)",
           ]) {
             await roleClient.query(
