@@ -201,14 +201,16 @@ export class PostgresHouseholdAdmissionCommandRepository
       !facts ||
       typeof facts.actorActive !== "boolean" ||
       !Array.isArray(facts.applicantMemberships) ||
-      !Number.isInteger(Number(facts.recentFailedClaims))
+      typeof facts.recentFailedClaims !== "number" ||
+      !Number.isSafeInteger(facts.recentFailedClaims) ||
+      facts.recentFailedClaims < 0
     )
       throw new PersistedStateError("HouseholdInvitationClaimFacts");
     return {
       actorActive: facts.actorActive,
       invitation: facts.invitation ? mapInvitation(facts.invitation) : null,
       applicantMemberships: facts.applicantMemberships.map(mapMembership),
-      recentFailedClaims: Number(facts.recentFailedClaims),
+      recentFailedClaims: facts.recentFailedClaims,
     };
   }
 

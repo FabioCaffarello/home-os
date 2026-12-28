@@ -950,6 +950,7 @@ it("provisions isolated least-privilege roles used by the migration runner", asy
             "select * from drizzle.f0_default_privilege_probe",
           ),
         ).rejects.toMatchObject({ code: "42501" });
+        await verifyAdmissionFacts(targetAgain, runtimeClient);
         await verifyAgreementCapabilities(targetAgain, runtimeClient);
       } finally {
         await runtimeClient.end();
@@ -1127,4 +1128,92 @@ async function verifyAgreementCapabilities(
     [home, peer],
   );
   await denied(peer);
+}
+
+async function verifyAdmissionFacts(admin: pg.Client, runtime: pg.Client) {
+  const issuer = randomUUID();
+  const claimant = randomUUID();
+  const outsider = randomUUID();
+  const household = randomUUID();
+  const other = randomUUID();
+  const invitation = randomUUID();
+  const request = randomUUID();
+  await admin.query(
+    `insert into application_user(id,identity_subject,active)
+      values ($1,'facts-issuer',true),($2,'facts-claimant',true),($3,'facts-outsider',true)`,
+    [issuer, claimant, outsider],
+  );
+  await admin.query(
+    "insert into household(id,name) values ($1,'First'),($2,'Second')",
+    [household, other],
+  );
+  await admin.query(
+    `insert into household_membership(household_id,application_user_id,role,is_selected)
+      values ($1,$3,'administrator',true),($2,$3,'administrator',false),
+             ($2,$4,'member',true),($1,$5,'member',true)`,
+    [household, other, issuer, claimant, outsider],
+  );
+  await admin.query(
+    `insert into household_invitation(id,household_id,issuer_user_id,issue_request_key,
+      secret_digest,state,issued_at,expires_at,claimant_user_id,claimed_at)
+      values ($1,$2,$3,$4,repeat('a',64),'claimed',now(),now()+interval '48 hours',$5,now())`,
+    [invitation, household, issuer, request, claimant],
+  );
+  async function decision(actor: string) {
+    const result = await runtime.query(
+      "select public.lock_household_admission_decision_from_core($1,$2) as facts",
+      [actor, invitation],
+    );
+    return result.rows[0].facts;
+  }
+  async function replay(target: string) {
+    const result = await runtime.query(
+      "select public.lock_household_invitation_issue_facts_from_core($1,$2,$3) as facts",
+      [issuer, target, request],
+    );
+    return result.rows[0].facts.replay;
+  }
+  const denied = {
+    invitation: null,
+    administratorMembership: null,
+    applicantActive: false,
+    applicantMemberships: [],
+    staleFacts: false,
+  };
+  expect
+    .soft(await decision(outsider))
+    .toMatchObject({ ...denied, actorActive: true });
+  expect(await decision(claimant)).toMatchObject({
+    applicantMemberships: [],
+    invitation: { id: invitation },
+  });
+  expect(await decision(issuer)).toMatchObject({
+    invitation: { id: invitation },
+    administratorMembership: { applicationUserId: issuer },
+    applicantMemberships: [{ householdId: other, selected: true }],
+  });
+  expect(await replay(household)).toMatchObject({ id: invitation });
+  await runtime.query("select public.select_my_household($1,$2)", [
+    issuer,
+    other,
+  ]);
+  expect.soft(await replay(other)).toBeNull();
+  expect.soft(await replay(household)).toBeNull();
+  expect(await decision(issuer)).toMatchObject({
+    invitation: { id: invitation },
+  });
+  await runtime.query("select public.withdraw_admission_request($1,$2,now())", [
+    claimant,
+    invitation,
+  ]);
+  expect(await decision(issuer)).toMatchObject({
+    invitation: { state: "withdrawn" },
+    applicantMemberships: [],
+  });
+  await admin.query("update application_user set active=false where id=$1", [
+    issuer,
+  ]);
+  expect
+    .soft(await decision(issuer))
+    .toMatchObject({ ...denied, actorActive: false });
 }

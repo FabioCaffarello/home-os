@@ -1,4 +1,4 @@
-.PHONY: format-check lint typecheck architecture test test-scope test-integration test-e2e build audit check ci commitlint kernel-snapshot-verify
+.PHONY: format-check lint typecheck architecture test test-scope test-integration test-e2e build audit check-static check ci commitlint kernel-snapshot-verify
 format-check: runtime-check ## Check formatting
 	pnpm format:check
 lint: runtime-check ## Run lint
@@ -13,10 +13,10 @@ test-scope: runtime-check ## Run unit tests for SCOPE=kernel|core|identity|house
 	@case "$(SCOPE)" in \
 		kernel) pnpm exec vitest run packages/kernel/src packages/kernel/test ;; \
 		core) pnpm exec vitest run packages/core/src packages/core/test ;; \
-		identity) pnpm exec vitest run packages/core/src/identity/domain/application-user-id.spec.ts packages/core/test/identity.spec.ts packages/core/test/identity-repository-contract.spec.ts ;; \
-		household) pnpm exec vitest run packages/core/test/household-application.spec.ts packages/core/test/household-admission-application.spec.ts packages/core/test/household-command.spec.ts packages/core/test/household-command-repository-contract.spec.ts packages/core/test/household-command-write.contract.spec.ts packages/core/test/household-context.spec.ts packages/core/test/household-invitation.spec.ts packages/core/test/household-membership-administration.spec.ts packages/core/test/household-membership-lifecycle.spec.ts packages/core/test/household.spec.ts packages/persistence-postgres/test/household/postgres-household-command-contract.test.ts packages/persistence-postgres/src/household/postgres-household-commands.test.ts packages/persistence-postgres/src/household/postgres-households.test.ts apps/web/src/server/household/presentation.test.ts ;; \
-		admission) pnpm exec vitest run packages/core/test/household-admission-application.spec.ts packages/core/test/household-invitation.spec.ts packages/persistence-postgres/src/household/postgres-household-invitations.test.ts ;; \
-		agreements) pnpm exec vitest run packages/core/test/household-agreement.spec.ts packages/core/test/household-agreement-application.spec.ts ;; \
+		identity) pnpm exec vitest run packages/core/src/identity/domain/application-user-id.spec.ts packages/core/test/identity.spec.ts packages/core/test/identity-repository-contract.spec.ts packages/persistence-postgres/test/application-user-mapper.spec.ts ;; \
+		household) pnpm exec vitest run packages/core/test/household*.spec.ts packages/persistence-postgres/test/household packages/persistence-postgres/src/household packages/persistence-postgres/test/command-facts.spec.ts apps/web/src/server/household/presentation.test.ts ;; \
+		admission) pnpm exec vitest run packages/core/test/household-admission-application.spec.ts packages/core/test/household-invitation.spec.ts packages/persistence-postgres/src/household/postgres-household-invitations.test.ts packages/persistence-postgres/test/command-facts.spec.ts ;; \
+		agreements) pnpm exec vitest run packages/core/test/household-agreement.spec.ts packages/core/test/household-agreement-application.spec.ts packages/persistence-postgres/test/command-facts.spec.ts ;; \
 		*) printf 'Set SCOPE to kernel, core, identity, household, admission, or agreements.\n' >&2; exit 2 ;; \
 	esac
 test-integration: runtime-check ## Run isolated PostgreSQL integration tests against the dedicated local test database
@@ -27,8 +27,11 @@ build: runtime-check ## Build frontend and validate Worker bundle
 	pnpm build
 audit: runtime-check ## Check dependency vulnerabilities at high severity
 	pnpm audit --audit-level high
-check: runtime-check format-check lint typecheck architecture db-check test build ## Run service-independent quality gates
-ci: check test-integration test-e2e audit ## Run all CI gates (requires test PostgreSQL and Chromium)
+check-static: runtime-check format-check lint typecheck architecture db-check test
+check: check-static build ## Run service-independent quality gates
+ci: check-static test-integration audit ## Run all CI gates (requires test PostgreSQL and Chromium)
+	pnpm exec vitest run tests/next-server-actions.compiler.test.ts
+	tooling/open-next-local.sh sh -ec 'NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY= CLERK_SECRET_KEY= pnpm build && HOME_OS_E2E_REUSE_BUILD=1 pnpm test:e2e'
 commitlint: runtime-check ## Check a commit message supplied with MSG_FILE
 	@test -n "$(MSG_FILE)" || { echo 'MSG_FILE is required' >&2; exit 1; }
 	pnpm exec commitlint --edit "$(MSG_FILE)"

@@ -90,6 +90,26 @@ export async function runAdmissionLifecycleContract(input: {
     ).execute({ principal: input.applicant, code: first.value.code }),
   ).resolves.toEqual({ ok: false, error: "unavailable" });
 
+  const outsider = await input.createApplicant();
+  const decisionFacts = (actorUserId: ApplicationUserId) =>
+    input.unitOfWork.run(async ({ admissions }) => ({
+      kind: "rollback" as const,
+      value: await admissions.lockForDecision({
+        actorUserId,
+        invitationId: first.value.invitation.id,
+      }),
+    }));
+  await expect(decisionFacts(outsider.userId)).resolves.toMatchObject({
+    actorActive: true,
+    applicantActive: false,
+    invitation: null,
+    applicantMemberships: [],
+  });
+  await expect(decisionFacts(input.applicant.userId)).resolves.toMatchObject({
+    invitation: { id: first.value.invitation.id },
+    applicantMemberships: [],
+  });
+
   const decision = new DecideAdmissionRequest(
     input.unitOfWork,
     input.createId,
@@ -103,6 +123,12 @@ export async function runAdmissionLifecycleContract(input: {
     }),
   ).resolves.toEqual({ ok: true, value: { status: "approved" } });
   expect(await input.membershipCount()).toBe(1);
+  await expect(
+    decisionFacts(input.administrator.userId),
+  ).resolves.toMatchObject({
+    invitation: { state: "approved" },
+    applicantMemberships: [],
+  });
   const persistedInvitation = await input.readInvitation(
     first.value.invitation.id,
   );

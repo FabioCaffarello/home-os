@@ -99,18 +99,25 @@ export class InMemoryAdmissionCommandStore
         const active = working.accounts.get(actorUserId.toString()) === true;
         const key = `${actorUserId}:${requestKey}`;
         const replayId = working.requestKeys.get(key);
+        const administrator = active
+          ? administratorFor(actorUserId, householdId)
+          : null;
+        const replay = replayId ? working.invitations.get(replayId) : null;
         return {
           actorActive: active,
-          administratorMembership: active
-            ? administratorFor(actorUserId, householdId)
+          administratorMembership: administrator?.selected
+            ? administrator
             : null,
-          replay: replayId ? (working.invitations.get(replayId) ?? null) : null,
+          replay:
+            administrator?.selected && replay?.householdId.equals(householdId)
+              ? replay
+              : null,
         };
       },
       async persistIssue({ actorUserId, householdId, requestKey, invitation }) {
         if (
           working.accounts.get(actorUserId.toString()) !== true ||
-          !administratorFor(actorUserId, householdId) ||
+          !administratorFor(actorUserId, householdId)?.selected ||
           working.invitations.has(invitation.id.toString())
         )
           return false;
@@ -158,22 +165,33 @@ export class InMemoryAdmissionCommandStore
       },
       async lockForMutation({ actorUserId, invitationId }) {
         const active = working.accounts.get(actorUserId.toString()) === true;
-        const invitation = active
-          ? (working.invitations.get(invitationId.toString()) ?? null)
+        const current = active
+          ? working.invitations.get(invitationId.toString())
           : null;
+        const administratorMembership = current
+          ? administratorFor(actorUserId, current.householdId)
+          : null;
+        const invitation =
+          current &&
+          (administratorMembership || current.claimantId?.equals(actorUserId))
+            ? current
+            : null;
+        const applicantActive = invitation?.claimantId
+          ? working.accounts.get(invitation.claimantId.toString()) === true
+          : false;
         return {
           staleFacts: false,
           actorActive: active,
-          applicantActive: invitation?.claimantId
-            ? working.accounts.get(invitation.claimantId.toString()) === true
-            : false,
+          applicantActive,
           invitation,
-          administratorMembership: invitation
-            ? administratorFor(actorUserId, invitation.householdId)
-            : null,
-          applicantMemberships: invitation?.claimantId
-            ? membershipsFor(invitation.claimantId)
-            : [],
+          administratorMembership,
+          applicantMemberships:
+            administratorMembership &&
+            applicantActive &&
+            invitation?.state === "claimed" &&
+            invitation.claimantId
+              ? membershipsFor(invitation.claimantId)
+              : [],
         };
       },
       async persistTransition({ actorUserId, invitation, expectedState }) {
