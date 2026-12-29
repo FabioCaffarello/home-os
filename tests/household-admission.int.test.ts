@@ -77,6 +77,9 @@ it("enforces Household invitation lifecycle, authorization, rate limit and atomi
 
     const client = new pg.Client({ connectionString: target.toString() });
     await client.connect();
+    const databaseClock = await client.query<{ now: Date }>(
+      "select clock_timestamp() as now",
+    );
     const databaseOne = openDatabase(target.toString());
     const databaseTwo = openDatabase(target.toString());
     try {
@@ -147,7 +150,9 @@ it("enforces Household invitation lifecycle, authorization, rate limit and atomi
       const admissionUowTwo = () =>
         createHouseholdAdmissionCommandUnitOfWork(databaseTwo.db);
       const codes = new TestInvitationCodes();
-      let clock = new Date("2026-12-22T12:00:00.000Z");
+      const initialClock = databaseClock.rows[0]?.now;
+      if (!initialClock) throw new Error("Expected PostgreSQL reference time");
+      let clock = initialClock;
       const issue = new IssueHouseholdInvitation(
         admissionUowOne(),
         codes,
@@ -172,6 +177,24 @@ it("enforces Household invitation lifecycle, authorization, rate limit and atomi
       const issuedCode = issued.value.code;
       if (!issuedCode) throw new Error("Expected one-time invitation code");
       expect(issuedCode).toMatch(/^HHI-[0-9a-f]{64}$/u);
+      const listedIssuedState = async (at: Date) =>
+        client.query<{ state: string }>(
+          `select state from public.list_household_invitations($1::uuid, $2::timestamptz)
+            where invitation_id = $3::uuid`,
+          [actorA, at, issued.value.invitation.id.toString()],
+        );
+      const invitationExpiry = issued.value.invitation.expiresAt;
+      expect(
+        (await listedIssuedState(new Date(invitationExpiry.getTime() - 1)))
+          .rows[0]?.state,
+      ).toBe("issued");
+      expect((await listedIssuedState(invitationExpiry)).rows[0]?.state).toBe(
+        "expired",
+      );
+      expect(
+        (await listedIssuedState(new Date(invitationExpiry.getTime() + 1)))
+          .rows[0]?.state,
+      ).toBe("expired");
       const replayKeyResult = await client.query<{ issue_request_key: string }>(
         "select issue_request_key::text as issue_request_key from household_invitation where id = $1::uuid",
         [issued.value.invitation.id.toString()],
@@ -858,6 +881,16 @@ it("enforces Household invitation lifecycle, authorization, rate limit and atomi
         clock.getTime() + 7 * 24 * 60 * 60 * 1000,
       );
       expect(
+        await new ListMyAdmissionRequests(
+          repoOne,
+          () => new Date(requestExpiredAt.getTime() - 1),
+        ).execute({ principal: principalG }),
+      ).toMatchObject({
+        value: expect.arrayContaining([
+          expect.objectContaining({ state: "claimed" }),
+        ]),
+      });
+      expect(
         await new DecideAdmissionRequest(
           admissionUowOne(),
           randomUUID,
@@ -872,6 +905,16 @@ it("enforces Household invitation lifecycle, authorization, rate limit and atomi
         await new ListMyAdmissionRequests(
           repoOne,
           () => requestExpiredAt,
+        ).execute({ principal: principalG }),
+      ).toMatchObject({
+        value: expect.arrayContaining([
+          expect.objectContaining({ state: "expired" }),
+        ]),
+      });
+      expect(
+        await new ListMyAdmissionRequests(
+          repoOne,
+          () => new Date(requestExpiredAt.getTime() + 1),
         ).execute({ principal: principalG }),
       ).toMatchObject({
         value: expect.arrayContaining([
