@@ -2,6 +2,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { PageHeader } from "@/components/patterns/page-header";
 import { Alert } from "@/components/ui/alert";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -15,7 +16,6 @@ import {
   CreateHouseholdForm,
   HouseholdMemberList,
   HouseholdNameEditor,
-  HouseholdOverview,
   InvitationAdminPanel,
 } from "@/features/household";
 import {
@@ -109,7 +109,22 @@ export default async function HouseholdPage({
 
   return (
     <section className="max-w-3xl">
-      <PageHeader eyebrow="Casa" title="Sua casa" />
+      <PageHeader
+        {...(result.status === "onboarding"
+          ? {
+              description:
+                "Use um convite para entrar em uma casa ou crie uma nova.",
+            }
+          : {})}
+        eyebrow="Casa"
+        title={
+          result.status === "selected"
+            ? result.household.name
+            : result.status === "onboarding"
+              ? "Entre ou crie uma casa"
+              : "Sua casa precisa de atenção"
+        }
+      />
       {params.membershipStatus === "left" ||
       params.membershipStatus === "removed" ? (
         <Alert className="mt-5" role="status">
@@ -120,21 +135,72 @@ export default async function HouseholdPage({
       ) : null}
       {result.status === "selected" ? (
         <div className="mt-7">
-          <HouseholdOverview
-            household={{
-              name: result.household.name,
-              role: result.household.role,
-            }}
-          />
+          <p className="flex flex-wrap items-center gap-2 text-sm">
+            <span className="text-muted-foreground">Seu acesso</span>
+            <Badge
+              variant={
+                result.household.role === "administrator"
+                  ? "default"
+                  : "secondary"
+              }
+            >
+              {result.household.role === "administrator"
+                ? "Administrador"
+                : "Membro"}
+            </Badge>
+          </p>
+          <nav
+            aria-label="Seções desta casa"
+            className="mt-5 flex flex-wrap gap-x-4 border-y border-border"
+          >
+            <a
+              className="inline-flex min-h-11 items-center text-sm font-medium text-primary underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+              href="#household-profile"
+            >
+              Perfil
+            </a>
+            <a
+              className="inline-flex min-h-11 items-center text-sm font-medium text-primary underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+              href="#household-participants-title"
+            >
+              Pessoas
+            </a>
+            <a
+              className="inline-flex min-h-11 items-center text-sm font-medium text-primary underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+              href="#join-with-invitation"
+            >
+              Usar convite
+            </a>
+            {result.household.role === "administrator" ? (
+              <a
+                className="inline-flex min-h-11 items-center text-sm font-medium text-primary underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                href="#manage-household-invitations"
+              >
+                Administrar convites
+              </a>
+            ) : null}
+          </nav>
           {result.household.role === "administrator" ? (
             <HouseholdNameEditor
               action={bindRenameHouseholdAction(result.household.id)}
               currentName={result.household.name}
             />
           ) : (
-            <p className="mt-8 border-t border-border pt-6 text-sm text-muted-foreground">
-              O nome da casa é gerenciado por um administrador.
-            </p>
+            <section
+              aria-labelledby="household-profile-title"
+              className="mt-8 border-t border-border pt-6"
+              id="household-profile"
+            >
+              <h2
+                className="text-lg font-semibold"
+                id="household-profile-title"
+              >
+                Perfil da casa
+              </h2>
+              <p className="mt-3 text-sm text-muted-foreground">
+                Somente administradores podem alterar o nome da casa.
+              </p>
+            </section>
           )}
           <HouseholdMemberList
             leaveAction={

@@ -89,6 +89,7 @@ export function InvitationAdminPanel({
     <section
       aria-labelledby="household-invitations-heading"
       className="mt-8 border-t border-border pt-6"
+      id="manage-household-invitations"
     >
       <h2 className="text-xl font-semibold" id="household-invitations-heading">
         Convites e solicitações

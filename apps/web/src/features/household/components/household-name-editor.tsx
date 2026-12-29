@@ -112,6 +112,7 @@ export function HouseholdNameEditor({
     <section
       aria-labelledby="household-profile-title"
       className="mt-8 border-t border-border pt-6"
+      id="household-profile"
     >
       <h2 className="text-lg font-semibold" id="household-profile-title">
         Perfil da casa
