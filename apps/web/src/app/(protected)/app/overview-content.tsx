@@ -2,7 +2,6 @@ import Link from "next/link";
 import { PageHeader } from "@/components/patterns/page-header";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { HouseholdOverview } from "@/features/household";
 import type { HouseholdView } from "@/server/household/presentation";
 
@@ -37,7 +36,18 @@ export function OverviewContent({ result }: { result: OverviewResult }) {
 
   return (
     <section className="max-w-3xl">
-      <PageHeader eyebrow="Visão geral" title="Sua casa" />
+      <PageHeader
+        {...(result.status === "onboarding"
+          ? {
+              description:
+                "Crie uma casa ou use um convite para entrar em uma casa existente.",
+            }
+          : {})}
+        eyebrow={result.status === "onboarding" ? "Primeiro passo" : "Início"}
+        title={
+          result.status === "onboarding" ? "Comece pela sua casa" : "Sua casa"
+        }
+      />
       {result.status === "selected" ? (
         <div className="mt-7 space-y-5">
           <HouseholdOverview household={result.household} />
@@ -46,19 +56,16 @@ export function OverviewContent({ result }: { result: OverviewResult }) {
           </Button>
         </div>
       ) : result.status === "onboarding" ? (
-        <Card className="mt-7 max-w-2xl">
-          <CardHeader>
-            <CardTitle>Comece pela sua casa</CardTitle>
-            <p className="text-sm text-muted-foreground">
-              Crie a casa vinculada à sua conta para continuar.
-            </p>
-          </CardHeader>
-          <CardContent>
-            <Button asChild>
-              <Link href="/app/household">Configurar casa</Link>
-            </Button>
-          </CardContent>
-        </Card>
+        <div className="mt-7 flex flex-col gap-3 sm:flex-row">
+          <Button asChild className="min-h-11">
+            <Link href="/app/household#create-household">Criar casa</Link>
+          </Button>
+          <Button asChild className="min-h-11" variant="outline">
+            <Link href="/app/household#join-with-invitation">
+              Tenho um convite
+            </Link>
+          </Button>
+        </div>
       ) : (
         <div className="mt-7 max-w-2xl">
           <Alert role="alert">

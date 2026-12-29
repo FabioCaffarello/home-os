@@ -22,17 +22,25 @@ describe("protected overview states", () => {
     expect(screen.getByText("Administrador")).toBeTruthy();
   });
 
-  it("offers household onboarding only when the account can create one", () => {
+  it("offers creation and invitation entry only during household onboarding", () => {
     const { rerender } = render(
       <OverviewContent result={{ status: "onboarding" }} />,
     );
-    expect(screen.getByRole("link", { name: "Configurar casa" })).toBeTruthy();
+    expect(
+      screen.getByRole("link", { name: "Criar casa" }).getAttribute("href"),
+    ).toBe("/app/household#create-household");
+    expect(
+      screen
+        .getByRole("link", { name: "Tenho um convite" })
+        .getAttribute("href"),
+    ).toBe("/app/household#join-with-invitation");
 
     rerender(<OverviewContent result={{ status: "selection-unavailable" }} />);
     expect(screen.getByRole("alert").textContent).toContain(
       "Não foi possível confirmar sua casa selecionada",
     );
-    expect(screen.queryByRole("link", { name: "Configurar casa" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Criar casa" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Tenho um convite" })).toBeNull();
   });
 
   it("keeps denied and unavailable outcomes distinct", () => {

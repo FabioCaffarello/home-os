@@ -73,11 +73,11 @@ async function signOut(page: Page): Promise<void> {
 }
 
 function householdName(owner: "A" | "C"): string {
-  return `Casa E2E ${owner} ${runId()}`;
+  return `Casa E2E ${owner}`;
 }
 
 function renamedHouseholdName(): string {
-  return `Casa E2E A • Família e casa de nome extenso • ${runId()}`;
+  return "Casa E2E A • Família e casa de nome extenso • recém-mudada";
 }
 
 async function captureProductWidths(
@@ -85,8 +85,9 @@ async function captureProductWidths(
   testInfo: TestInfo,
   state: string,
   fullPage = true,
+  widths = [360, 390, 768, 1024, 1440],
 ): Promise<void> {
-  for (const width of [360, 390, 768, 1024, 1440]) {
+  for (const width of widths) {
     await page.setViewportSize({ width, height: 900 });
     await page.screenshot({
       path: testInfo.outputPath(`${state}-${width}.png`),
@@ -400,7 +401,50 @@ test("an approved first-time account creates and reloads its Household", async (
 
   await signIn(page, accountA);
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/app/household", { timeout: 10000 });
+  await page.goto("/app", { timeout: 10000 });
+  await expect(
+    page.getByRole("heading", { name: "Comece pela sua casa", level: 1 }),
+  ).toBeVisible();
+  const createHouseholdLink = page.getByRole("link", { name: "Criar casa" });
+  const useInvitationLink = page.getByRole("link", {
+    name: "Tenho um convite",
+  });
+  await expect(createHouseholdLink).toHaveAttribute(
+    "href",
+    "/app/household#create-household",
+  );
+  await expect(useInvitationLink).toHaveAttribute(
+    "href",
+    "/app/household#join-with-invitation",
+  );
+  await captureProductWidths(
+    page,
+    testInfo,
+    "home-onboarding",
+    true,
+    [320, 390, 768, 1024, 1440],
+  );
+  for (const width of [320, 390, 768, 1024, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= window.innerWidth,
+      ),
+    ).toBe(true);
+  }
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const homeOnboardingAccessibility = await new AxeBuilder({ page })
+    .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
+    .analyze();
+  expect(homeOnboardingAccessibility.violations).toEqual([]);
+  await useInvitationLink.click();
+  await expect(page).toHaveURL(/\/app\/household#join-with-invitation$/u);
+  await expect(
+    page.getByRole("heading", { name: "Entrar com um convite" }),
+  ).toBeVisible();
+  await page.goto("/app", { timeout: 10000 });
+  await page.getByRole("link", { name: "Criar casa" }).click();
+  await expect(page).toHaveURL(/\/app\/household#create-household$/u);
   await expect(
     page.getByRole("heading", { name: "Sua casa", level: 1 }),
   ).toBeVisible();
@@ -518,6 +562,11 @@ test("an approved first-time account creates and reloads its Household", async (
     page.getByRole("main").getByText(renamedHouseholdName(), { exact: true }),
   ).toBeVisible();
   await expect(page.getByText("Administrador", { exact: true })).toBeVisible();
+  await captureProductWidths(page, testInfo, "home-selected");
+  const homeSelectedAccessibility = await new AxeBuilder({ page })
+    .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
+    .analyze();
+  expect(homeSelectedAccessibility.violations).toEqual([]);
   await expect(page.getByRole("link", { name: "Ver casa" })).toHaveAttribute(
     "href",
     "/app/household",
