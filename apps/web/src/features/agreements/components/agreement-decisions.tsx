@@ -32,6 +32,16 @@ export function AgreementDecisions({
     withdrawAction ?? noAction,
     initialState,
   );
+  if (
+    !confirmAction &&
+    !rejectAction &&
+    !withdrawAction &&
+    !confirmState.message &&
+    !rejectState.message &&
+    !withdrawState.message
+  )
+    return null;
+
   return (
     <div className="mt-4 space-y-3">
       <div className="flex flex-wrap gap-3">

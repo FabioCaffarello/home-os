@@ -1057,7 +1057,7 @@ test("a separately authorized member sees the shared Household", async ({
     0,
   );
   await expect(
-    page.getByText("O nome da casa é gerenciado por um administrador."),
+    page.getByText("Somente administradores podem alterar o nome da casa."),
   ).toBeVisible();
   await page.goto("/app", { timeout: 10000 });
   await expect(
@@ -1359,12 +1359,14 @@ test("a different account sees only its own selected Household", async ({
   await signOut(page);
   await signIn(page, second as AuthenticatedAccount);
   await page.goto("/app/household", { timeout: 10000 });
-  const selectB = page.getByRole("combobox", { name: "Casa para usar" });
-  await selectB.selectOption(originalHouseholdId);
-  await page.getByRole("button", { name: "Usar casa" }).click();
   await expect(
-    page.getByText("Casa selecionada.", { exact: true }),
-  ).toBeVisible({ timeout: 15000 });
+    page
+      .getByRole("region", { name: "Contexto da casa" })
+      .getByText(renamedHouseholdName(), { exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("combobox", { name: "Casa para usar" }),
+  ).toHaveCount(0);
   await page.goto("/app/agreements", { timeout: 10000 });
   await page.getByRole("button", { name: "Confirmar esta versão" }).click();
   await expect(page.getByRole("status")).toContainText(
@@ -1439,6 +1441,23 @@ test("a different account sees only its own selected Household", async ({
       ),
     ).toBe(true);
   }
+
+  await page.locator(`input[name="weight-${memberAId}"]`).fill("55,00");
+  await page.locator(`input[name="weight-${memberBId}"]`).fill("45,00");
+  await page.getByRole("button", { name: "Enviar para confirmação" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Proposta pendente · versão 3" }),
+  ).toBeVisible({ timeout: 15000 });
+  await page.getByRole("button", { name: "Retirar proposta" }).click();
+  await expect(page.getByRole("status")).toContainText("Proposta retirada.");
+  await page.reload();
+  await expect(
+    page.getByRole("heading", { name: /Versão 3 · retirada/u }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Termos vigentes · versão 1" }),
+  ).toBeVisible();
+
   await signOut(page);
 
   await updateAccountFixture(
@@ -1476,6 +1495,18 @@ test("a different account sees only its own selected Household", async ({
   await expect(
     page.getByRole("region", { name: "Participantes" }).getByRole("listitem"),
   ).toHaveCount(2);
+  await page.goto("/app/agreements", { timeout: 10000 });
+  await expect(
+    page.getByText(
+      "Este acordo está bloqueado porque uma membership necessária foi encerrada.",
+      { exact: false },
+    ),
+  ).toBeVisible();
+  const blockedAgreementAccessibility = await new AxeBuilder({ page })
+    .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
+    .analyze();
+  expect(blockedAgreementAccessibility.violations).toEqual([]);
+  await captureProductWidths(page, testInfo, "agreements-blocked");
   await signOut(page);
 });
 

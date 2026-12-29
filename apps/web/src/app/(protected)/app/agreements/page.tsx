@@ -222,19 +222,19 @@ export default async function AgreementsPage() {
               </li>
             ))}
           </ul>
-          {confirm || reject || withdraw ? (
-            <AgreementDecisions
-              {...(confirm ? { confirmAction: confirm } : {})}
-              {...(reject ? { rejectAction: reject } : {})}
-              {...(withdraw ? { withdrawAction: withdraw } : {})}
-            />
-          ) : (
+          {!confirm && !reject && !withdraw ? (
             <p className="mt-4 text-sm text-muted-foreground">
               A proposta aguarda a decisão de seus participantes.
             </p>
-          )}
+          ) : null}
         </section>
       ) : null}
+
+      <AgreementDecisions
+        {...(confirm ? { confirmAction: confirm } : {})}
+        {...(reject ? { rejectAction: reject } : {})}
+        {...(withdraw ? { withdrawAction: withdraw } : {})}
+      />
 
       {proposal ? (
         <AgreementProposalForm
