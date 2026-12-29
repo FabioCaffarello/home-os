@@ -109,7 +109,7 @@ export function AdmissionRequestPanel({
         <form action={action} className="space-y-3" ref={formRef}>
           <div>
             <label
-              className="mb-2 block text-sm font-medium"
+              className="mb-2 block text-label font-medium"
               htmlFor="household-invitation-code"
             >
               Código do convite

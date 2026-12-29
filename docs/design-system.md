@@ -8,23 +8,62 @@ The interface should feel calm, domestic and clear. Editorial typography and a w
 
 ## Foundations
 
-The following are starting values for future implementation. Validate contrast and actual consumers before adding tokens to production. Existing `docs/frontend.md` remains the engineering and component-ownership contract.
+The light Varanda palette and type roles are implemented in `apps/web/src/app/globals.css` as semantic CSS custom properties and Tailwind 4 theme values. They share one identity across product areas. `docs/frontend.md` remains the engineering and component-ownership contract.
 
-| Role                  | Reference | Guidance                                                               |
-| --------------------- | --------- | ---------------------------------------------------------------------- |
-| Surface               | `#FAF7EF` | Primary light surface                                                  |
-| Subtle surface        | `#EEEADD` | Grouping and secondary context                                         |
-| Content               | `#203E36` | Primary text                                                           |
-| Muted content         | `#57635B` | Supporting copy                                                        |
-| Action                | `#963E25` | Primary action and selected state, with explicit text/shape            |
-| Border                | `#D3D4C7` | Decorative separation only                                             |
-| Control boundary      | `#57635B` | Inputs and controls need a perceptible boundary                        |
-| Focus                 | `#1158AE` | Visible 3px focus outline with offset, validated against both surfaces |
-| Error and destructive | `#97202B` | Pair with plain language and an explicit action label                  |
+| Semantic role      | Reference                    | Use                                                    |
+| ------------------ | ---------------------------- | ------------------------------------------------------ |
+| `background`       | `#FAF7EF`                    | Main page surface                                      |
+| `card` / `popover` | `#FFFEFA`                    | Raised content and overlays                            |
+| `foreground`       | `#203E36`                    | Main text                                              |
+| `muted-foreground` | `#57635B`                    | Supporting text and placeholders                       |
+| `primary`          | `#963E25`                    | Main action and selected emphasis                      |
+| `secondary`        | `#EEEADD`                    | Quiet grouping and secondary controls                  |
+| `muted`            | `#F1EEE5`                    | Subdued surface                                        |
+| `accent`           | `#F5E9DF`                    | Hover and warm interactive emphasis                    |
+| `border`           | `#D3D4C7`                    | Decorative separation; never the only control boundary |
+| `input`            | `#57635B`                    | Perceptible control boundary                           |
+| `ring`             | `#1158AE`                    | Visible focus indicator                                |
+| `destructive`      | `#97202B` / white foreground | Destructive action and error emphasis                  |
+| `success`          | `#E8F2EA` / `#24563C`        | Semantic status pair                                   |
+| `warning`          | `#F6EDD8` / `#624811`        | Semantic status pair                                   |
+| `info`             | `#E9F0F4` / `#2F586F`        | Semantic status pair                                   |
 
-Use system sans-serif for body and controls, with an editorial serif for major headings where it improves recognition. Use tabular numerals for amounts and percentages. Keep recurring form headings modest. Start from 4px spacing increments, with common 8, 12, 16, 24, 32 and 48px steps. Keep content around 1140px maximum, use two columns only when both remain readable, and stack on narrow viewports. Target at least 44px interactive areas. Avoid remote fonts and animation dependencies without a measured benefit.
+The pairs below were calculated from the sRGB equivalents of the rounded OKLCH values. They are a design check on these fixed light-theme pairs, not an automated conformance result. `border` is deliberately low contrast because it is only a divider. A status must include readable text and must not rely on color alone.
 
-Contrast values above are visual references, not verified contrast claims. Before implementation, calculate each text, focus, control and status pair. Status must remain understandable without color. Financial charts require direct labels and an equivalent table; prefer rows over charts for the first settlement experience. Format examples using pt-BR (`R$ 1.234,56`, `37,5%`, `dd/mm/aaaa`). Distinguish civil dates from timestamps and show timezone for instants where it affects interpretation. Presentation does not change effective dates.
+| Foreground / surface              | Contrast |
+| --------------------------------- | -------: |
+| `foreground` / `background`       |   10.9:1 |
+| `muted-foreground` / `background` |    5.9:1 |
+| `primary-foreground` / `primary`  |    6.5:1 |
+| `input` / `background`            |    5.9:1 |
+| `ring` / `background`             |    6.5:1 |
+| `ring` / `secondary`              |    5.8:1 |
+| `destructive` / `background`      |    7.7:1 |
+| `accent-foreground` / `accent`    |    8.4:1 |
+| `success-foreground` / `success`  |    7.4:1 |
+| `warning-foreground` / `warning`  |    7.3:1 |
+| `info-foreground` / `info`        |    6.6:1 |
+
+### Typography
+
+Use the browser's system sans stack for body, controls and operational pages. `font-display` uses the platform serif stack for the public landing's major heading, where editorial character helps establish identity. Both stacks are local system fonts; no remote font request, binary asset or extra dependency is introduced. Platform rendering can vary, so browser review remains required.
+
+| Role          | Token                           | Size / line height  | Guidance                            |
+| ------------- | ------------------------------- | ------------------- | ----------------------------------- |
+| Display       | `text-display` + `font-display` | fluid 40–60px / 1.1 | Public identity and welcome context |
+| Page title    | `text-page-title`               | 30px / 1.25         | Modest operational page headings    |
+| Section title | `text-section-title`            | 18px / 1.4          | Group headings                      |
+| Body          | `text-body`                     | 16px / 1.6          | Main copy                           |
+| Label         | `text-label`                    | 14px / 1.4          | Form labels and eyebrows            |
+| Caption       | `text-caption`                  | 12px / 1.4          | Dense supporting metadata only      |
+
+Use `tabular-nums` for values that need column alignment, including the existing agreement percentages. Keep the current localized formatting and domain values unchanged. Do not introduce an amount-specific type role before a real financial consumer exists.
+
+### Space and interaction
+
+Use Tailwind's existing 4px-based spacing scale, content widths and responsive breakpoints rather than a second spacing vocabulary. The shared radius remains 12px with the current smaller control radii. Cards use a border and surface without a default shadow; overlays may retain elevation to clarify layering. Keep primary controls at 44px or higher where their current size allows. Button variants retain their public API and now distinguish hover and pressed states; Input retains visible focus, invalid and disabled states. Reduced-motion rules remain in the global stylesheet.
+
+The general success, warning and information tokens establish semantic color pairs, but no new Alert variants or status components were added without a current consumer. Existing Button, Input, Card, Badge, Alert and PageHeader APIs remain the source of composition.
 
 ## Composition and state
 

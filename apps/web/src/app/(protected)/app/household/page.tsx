@@ -58,7 +58,10 @@ function Unavailable() {
       aria-labelledby="household-unavailable-title"
       className="max-w-2xl"
     >
-      <h1 className="text-2xl font-semibold" id="household-unavailable-title">
+      <h1
+        className="text-page-title font-semibold"
+        id="household-unavailable-title"
+      >
         Não foi possível carregar sua casa
       </h1>
       <p className="mt-3 text-muted-foreground">

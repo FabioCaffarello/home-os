@@ -104,7 +104,7 @@ export default async function AgreementsPage() {
           {data.household.name}
         </p>
         <h1
-          className="mt-1 text-3xl font-semibold tracking-tight"
+          className="mt-1 text-page-title font-semibold tracking-tight"
           id="agreements-heading"
         >
           Acordo de despesas compartilhadas
@@ -144,7 +144,9 @@ export default async function AgreementsPage() {
                   key={participant.membershipId}
                 >
                   <span>{participant.displayName}</span>
-                  <strong>{percentage(participant.weightBasisPoints)}</strong>
+                  <strong className="tabular-nums">
+                    {percentage(participant.weightBasisPoints)}
+                  </strong>
                 </li>
               ))}
             </ul>
@@ -182,7 +184,9 @@ export default async function AgreementsPage() {
                 >
                   <span>{participant.displayName}</span>
                   <span className="text-right">
-                    <strong>{percentage(participant.weightBasisPoints)}</strong>
+                    <strong className="tabular-nums">
+                      {percentage(participant.weightBasisPoints)}
+                    </strong>
                     <span className="ml-3 text-sm text-muted-foreground">
                       {participant.consent === "confirmed"
                         ? "Confirmado"
