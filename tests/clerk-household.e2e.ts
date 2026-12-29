@@ -3,7 +3,13 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import AxeBuilder from "@axe-core/playwright";
 import { setupClerkTestingToken } from "@clerk/testing/playwright";
-import { expect, type Page, type TestInfo, test } from "@playwright/test";
+import {
+  expect,
+  type Locator,
+  type Page,
+  type TestInfo,
+  test,
+} from "@playwright/test";
 import pg from "pg";
 
 const repositoryRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -92,6 +98,32 @@ async function captureProductWidths(
     await page.screenshot({
       path: testInfo.outputPath(`${state}-${width}.png`),
       fullPage,
+    });
+  }
+}
+
+async function captureSectionViewports(
+  page: Page,
+  testInfo: TestInfo,
+  state: string,
+  target: Locator,
+  block: ScrollLogicalPosition = "center",
+): Promise<void> {
+  for (const width of [390, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    if (block === "center") await target.scrollIntoViewIfNeeded();
+    else {
+      await target.evaluate((element) =>
+        element.scrollIntoView({ block: "nearest", inline: "nearest" }),
+      );
+    }
+    const bounds = await target.boundingBox();
+    if (bounds === null) throw new Error("The capture target is not visible");
+    expect(bounds.y).toBeGreaterThanOrEqual(0);
+    expect(bounds.y + bounds.height).toBeLessThanOrEqual(900);
+    await page.screenshot({
+      path: testInfo.outputPath(`${state}-${width}.png`),
+      fullPage: false,
     });
   }
 }
@@ -446,7 +478,7 @@ test("an approved first-time account creates and reloads its Household", async (
   await page.getByRole("link", { name: "Criar casa" }).click();
   await expect(page).toHaveURL(/\/app\/household#create-household$/u);
   await expect(
-    page.getByRole("heading", { name: "Sua casa", level: 1 }),
+    page.getByRole("heading", { name: "Entre ou crie uma casa", level: 1 }),
   ).toBeVisible();
   await expect(
     page.getByRole("heading", { name: "Crie sua casa" }),
@@ -614,10 +646,44 @@ test("an invitation is claimed once, decided by an active admin and selects the 
   await expect(
     page.getByRole("heading", { name: "Convites e solicitações" }),
   ).toBeVisible();
+  await expect(
+    page.getByRole("navigation", { name: "Seções desta casa" }),
+  ).toBeVisible();
+  await captureSectionViewports(
+    page,
+    testInfo,
+    "admission-admin-overview-viewport",
+    page.getByRole("main").getByRole("heading", {
+      name: household,
+      exact: true,
+    }),
+    "nearest",
+  );
+  await expect(
+    page
+      .getByRole("navigation", { name: "Seções desta casa" })
+      .getByRole("link", { name: "Administrar convites" }),
+  ).toHaveAttribute("href", "#manage-household-invitations");
+  const adminNavigationLink = page
+    .getByRole("navigation", { name: "Seções desta casa" })
+    .getByRole("link", { name: "Administrar convites" });
+  const householdAccessibility = await new AxeBuilder({ page })
+    .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
+    .analyze();
+  expect(householdAccessibility.violations).toEqual([]);
   await captureProductWidths(page, testInfo, "admission-admin-before-issue");
-  await page.keyboard.press("Tab");
   const issueButton = page.getByRole("button", { name: "Gerar convite" });
   await expect(issueButton).toBeVisible();
+  await adminNavigationLink.focus();
+  await expect(adminNavigationLink).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/#manage-household-invitations$/u);
+  await captureSectionViewports(
+    page,
+    testInfo,
+    "admission-admin-invitations-viewport",
+    issueButton,
+  );
   await issueButton.focus();
   await expect(issueButton).toBeFocused();
   await page.keyboard.press("Enter");
@@ -650,12 +716,23 @@ test("an invitation is claimed once, decided by an active admin and selects the 
   await expect(
     page.getByText("Sua solicitação aguarda a decisão de um administrador."),
   ).toBeVisible();
+  await expect(
+    page
+      .getByRole("navigation", { name: "Seções desta casa" })
+      .getByRole("link", { name: "Administrar convites" }),
+  ).toHaveCount(0);
   expect(await page.locator("body").innerText()).not.toContain(household);
   const requestAccessibility = await new AxeBuilder({ page })
     .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
     .analyze();
   expect(requestAccessibility.violations).toEqual([]);
   await captureProductWidths(page, testInfo, "admission-request-pending");
+  await captureSectionViewports(
+    page,
+    testInfo,
+    "admission-request-pending-viewport",
+    page.getByRole("button", { name: "Desistir da solicitação" }),
+  );
   await signOut(page);
 
   await signIn(page, accountA);
@@ -711,9 +788,12 @@ test("an invitation is claimed once, decided by an active admin and selects the 
 
   await signIn(page, accountB);
   await page.goto("/app/household", { timeout: 10000 });
-  await expect(page.getByText(household, { exact: true })).toBeVisible({
-    timeout: 15000,
-  });
+  await expect(
+    page.getByRole("main").getByRole("heading", {
+      name: household,
+      exact: true,
+    }),
+  ).toBeVisible({ timeout: 15000 });
   await expect(page.getByText("Membro", { exact: true })).toHaveCount(2);
   await expect(
     page.getByRole("heading", { name: "Entrar com um convite" }),
