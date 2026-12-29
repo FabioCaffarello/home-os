@@ -31,7 +31,7 @@ Finances is the strategic first priority. A shopping and planned-acquisition sli
 
 ## Information architecture
 
-The approved product structure is Início, Finanças, Compras, Rotina and Casa. Agreements has one canonical destination, with contextual links from Casa and Finanças. Agenda starts as a projection of existing commitments. Início focuses on relevant decisions and actions. Compact desktop navigation is the primary hypothesis. Mobile top versus bottom navigation remains open for ergonomic evaluation. Production navigation must show only implemented, authorized routes.
+The approved product structure is Início, Finanças, Compras, Rotina and Casa. Agreements has one canonical destination, with contextual links from Casa and Finanças. Agenda starts as a projection of existing commitments. Início focuses on relevant decisions and actions. The current shell uses compact desktop navigation and a fixed bottom navigation on mobile, selected in DE-04 after responsive evaluation. Production navigation must show only implemented, authorized routes. Revisit mobile placement only if concrete ergonomic or accessibility evidence warrants it.
 
 ## Product questions before financial data
 

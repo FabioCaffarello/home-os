@@ -40,7 +40,7 @@ test("an authenticated development user can sign out", async ({ page }) => {
   await page.goto("/app", { timeout: 10000 });
   const appHeading = page.getByRole("heading", { level: 1 });
   await expect(appHeading).toHaveText(
-    /^(Sua casa|Acesso não autorizado|Não foi possível carregar sua visão geral|Não foi possível verificar seu acesso)$/,
+    /^(Sua casa|Comece pela sua casa|Acesso não autorizado|Não foi possível carregar sua visão geral|Não foi possível verificar seu acesso)$/,
     { timeout: 15000 },
   );
   const initialHeading = await appHeading.innerText();
@@ -48,6 +48,14 @@ test("an authenticated development user can sign out", async ({ page }) => {
     await expect(
       page.getByRole("main").getByText("Visão geral", { exact: true }),
     ).toBeVisible();
+  if (initialHeading === "Comece pela sua casa") {
+    await expect(
+      page.getByRole("link", { name: "Criar casa", exact: true }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("link", { name: "Tenho um convite", exact: true }),
+    ).toBeVisible();
+  }
   await expect(
     page.getByRole("navigation", { name: "Navegação da aplicação" }),
   ).toBeVisible();
@@ -62,9 +70,17 @@ test("an authenticated development user can sign out", async ({ page }) => {
   await page.goto("/app/household", { timeout: 10000 });
   const householdHeading = page.getByRole("heading", { level: 1 });
   await expect(householdHeading).toHaveText(
-    /^(Sua casa|Acesso não autorizado|Não foi possível carregar sua casa|Não foi possível verificar seu acesso)$/,
+    /^(Sua casa|Entre ou crie uma casa|Acesso não autorizado|Não foi possível carregar sua casa|Não foi possível verificar seu acesso)$/,
     { timeout: 15000 },
   );
+  if ((await householdHeading.innerText()) === "Entre ou crie uma casa") {
+    await expect(
+      page.getByRole("textbox", { name: "Nome da casa" }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("textbox", { name: "Código do convite" }),
+    ).toBeVisible();
+  }
   await expect(householdLink).toHaveAttribute("aria-current", "page");
   const householdAccessibility = await new AxeBuilder({ page })
     .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
