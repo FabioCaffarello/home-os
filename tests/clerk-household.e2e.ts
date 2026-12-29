@@ -109,6 +109,7 @@ async function captureSectionViewports(
   target: Locator,
   block: ScrollLogicalPosition = "center",
 ): Promise<void> {
+  await page.emulateMedia({ reducedMotion: "reduce" });
   for (const width of [390, 1440]) {
     await page.setViewportSize({ width, height: 900 });
     if (block === "center") await target.scrollIntoViewIfNeeded();
@@ -117,10 +118,30 @@ async function captureSectionViewports(
         element.scrollIntoView({ block: "nearest", inline: "nearest" }),
       );
     }
+    const mobileNavigation =
+      width < 1024
+        ? await page
+            .getByRole("navigation", { name: "Navegação da aplicação" })
+            .boundingBox()
+        : null;
+    if (width < 1024 && mobileNavigation === null) {
+      throw new Error("Mobile navigation needs measurable browser bounds");
+    }
+    const bottomLimit = mobileNavigation ? mobileNavigation.y - 8 : 900;
+    const initialBounds = await target.boundingBox();
+    if (initialBounds && initialBounds.y + initialBounds.height > bottomLimit) {
+      await target.evaluate((element, limit) => {
+        const rect = element.getBoundingClientRect();
+        const scroller = document.scrollingElement;
+        if (scroller) {
+          scroller.scrollTop += rect.bottom - limit;
+        }
+      }, bottomLimit);
+    }
     const bounds = await target.boundingBox();
     if (bounds === null) throw new Error("The capture target is not visible");
     expect(bounds.y).toBeGreaterThanOrEqual(0);
-    expect(bounds.y + bounds.height).toBeLessThanOrEqual(900);
+    expect(bounds.y + bounds.height).toBeLessThanOrEqual(bottomLimit + 1);
     await page.screenshot({
       path: testInfo.outputPath(`${state}-${width}.png`),
       fullPage: false,
@@ -1281,20 +1302,37 @@ test("a different account sees only its own selected Household", async ({
   await page.locator(`input[name="weight-${memberAId}"]`).fill("60,00");
   await page.locator(`input[name="weight-${memberBId}"]`).fill("40,00");
   await page.setViewportSize({ width: 390, height: 844 });
+  const submitProposal = page.getByRole("button", {
+    name: "Enviar para confirmação",
+  });
+  await captureSectionViewports(
+    page,
+    testInfo,
+    "agreements-proposal-form-viewport",
+    submitProposal,
+  );
   await captureProductWidths(page, testInfo, "agreements-initial-proposal");
   const proposalAccessibility = await new AxeBuilder({ page })
     .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
     .analyze();
   expect(proposalAccessibility.violations).toEqual([]);
-  const submitProposal = page.getByRole("button", {
-    name: "Enviar para confirmação",
-  });
   await submitProposal.focus();
   await page.keyboard.press("Enter");
   await expect(
     page.getByRole("heading", { name: "Proposta pendente · versão 1" }),
   ).toBeVisible({ timeout: 15000 });
   await expect(page.getByText("Aguardando", { exact: true })).toHaveCount(2);
+  const pendingProposalAccessibility = await new AxeBuilder({ page })
+    .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
+    .analyze();
+  expect(pendingProposalAccessibility.violations).toEqual([]);
+  await captureProductWidths(page, testInfo, "agreements-pending-proposal");
+  await captureSectionViewports(
+    page,
+    testInfo,
+    "agreements-pending-proposal-viewport",
+    page.getByRole("button", { name: "Confirmar esta versão" }),
+  );
   expect(await agreementVersionStates(originalHouseholdId)).toEqual([
     "proposed",
   ]);
@@ -1342,8 +1380,8 @@ test("a different account sees only its own selected Household", async ({
   await expect(
     page.getByRole("heading", { name: "Termos vigentes · versão 1" }),
   ).toBeVisible();
-  await expect(page.getByText("60.00%", { exact: true })).toBeVisible();
-  await expect(page.getByText("40.00%", { exact: true })).toBeVisible();
+  await expect(page.getByText("60,00%", { exact: true })).toBeVisible();
+  await expect(page.getByText("40,00%", { exact: true })).toBeVisible();
 
   await page.locator(`input[name="weight-${memberAId}"]`).fill("70,00");
   await page.locator(`input[name="weight-${memberBId}"]`).fill("30,00");
@@ -1377,7 +1415,7 @@ test("a different account sees only its own selected Household", async ({
   await expect(
     page.getByRole("heading", { name: "Termos vigentes · versão 1" }),
   ).toBeVisible();
-  await expect(page.getByText("60.00%", { exact: true })).toBeVisible();
+  await expect(page.getByText("60,00%", { exact: true })).toBeVisible();
   await expect(
     page.getByRole("heading", { name: /Versão 2 · rejeitada/u }),
   ).toBeVisible();
@@ -1386,6 +1424,21 @@ test("a different account sees only its own selected Household", async ({
     .analyze();
   expect(activeAgreementAccessibility.violations).toEqual([]);
   await captureProductWidths(page, testInfo, "agreements-active-history");
+  await captureSectionViewports(
+    page,
+    testInfo,
+    "agreements-active-history-viewport",
+    page.getByRole("heading", { name: "Termos vigentes · versão 1" }),
+    "nearest",
+  );
+  for (const width of [360, 390, 768, 1024, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= window.innerWidth,
+      ),
+    ).toBe(true);
+  }
   await signOut(page);
 
   await updateAccountFixture(
