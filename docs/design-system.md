@@ -65,6 +65,8 @@ Use Tailwind's existing 4px-based spacing scale, content widths and responsive b
 
 The general success, warning and information tokens establish semantic color pairs, but no new Alert variants or status components were added without a current consumer. Existing Button, Input, Card, Badge, Alert and PageHeader APIs remain the source of composition.
 
+`components/patterns/text-field` is the shared labeled text-input composition used by Household creation, Household name editing and invitation admission. It keeps the label and optional supporting/error message visually and programmatically associated with the native `Input`. Consumers retain their field IDs, values, validation results, focus behavior and Server Action state. Agreements participant controls keep their feature-owned checkbox/percentage layout because their paired controls and semantics are distinct.
+
 ## Composition and state
 
 - Shell keeps household context, identity and implemented primary destinations available without hiding the page task. Desktop compact navigation is approved as the primary hypothesis; mobile placement requires validation.

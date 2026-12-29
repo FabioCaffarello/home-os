@@ -2,9 +2,9 @@
 
 import { useActionState, useEffect, useRef } from "react";
 import { useFormStatus } from "react-dom";
+import { TextField } from "@/components/patterns/text-field";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import type { CreateHouseholdAction, HouseholdFormState } from "../contracts";
 
 const initialState: HouseholdFormState = { nameValue: "" };
@@ -32,7 +32,6 @@ export function CreateHouseholdForm({
 }) {
   const [state, formAction] = useActionState(action, initialState);
   const nameInput = useRef<HTMLInputElement>(null);
-  const nameErrorId = "household-name-error";
 
   useEffect(() => {
     if (state.nameError) nameInput.current?.focus();
@@ -46,33 +45,22 @@ export function CreateHouseholdForm({
           {state.message}
         </Alert>
       ) : null}
-      <div className="space-y-2">
-        <label className="text-label font-medium" htmlFor="household-name">
-          Nome da casa
-        </label>
-        <Input
-          aria-describedby={
-            state.nameError ? nameErrorId : "household-name-help"
-          }
-          aria-invalid={Boolean(state.nameError)}
-          autoComplete="organization"
-          defaultValue={state.nameValue}
-          id="household-name"
-          name="name"
-          placeholder="Por exemplo, Casa da família Silva"
-          ref={nameInput}
-          required
-        />
-        {state.nameError ? (
-          <p className="text-sm text-destructive" id={nameErrorId}>
-            {state.nameError}
-          </p>
-        ) : (
-          <p className="text-sm text-muted-foreground" id="household-name-help">
-            O nome da casa deve ter até 80 caracteres.
-          </p>
-        )}
-      </div>
+      <TextField
+        autoComplete="organization"
+        defaultValue={state.nameValue}
+        description={
+          state.nameError
+            ? undefined
+            : "O nome da casa deve ter até 80 caracteres."
+        }
+        error={state.nameError}
+        id="household-name"
+        label="Nome da casa"
+        name="name"
+        placeholder="Por exemplo, Casa da família Silva"
+        ref={nameInput}
+        required
+      />
       <SubmitButton />
     </form>
   );
