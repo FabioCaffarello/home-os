@@ -16,9 +16,12 @@ describe("PageHeader", () => {
       />,
     );
 
-    expect(
-      screen.getByRole("heading", { level: 1, name: "Sua casa" }),
-    ).toBeTruthy();
+    const heading = screen.getByRole("heading", {
+      level: 1,
+      name: "Sua casa",
+    });
+    expect(heading).toBeTruthy();
+    expect(heading.className).toContain("text-page-title");
     expect(screen.getByText("Visão geral")).toBeTruthy();
     expect(screen.getByText("A casa vinculada à sua conta.")).toBeTruthy();
   });

@@ -9,11 +9,11 @@ export function LandingHeroSection() {
       id="inicio"
     >
       <div className="max-w-3xl">
-        <p className="text-sm font-medium text-primary">
+        <p className="text-label font-medium text-primary">
           Aplicativo privado para a casa
         </p>
         <h1
-          className="mt-5 text-balance text-4xl leading-tight font-semibold tracking-tight text-foreground sm:text-5xl lg:text-6xl"
+          className="mt-5 text-balance font-display text-display font-semibold tracking-tight text-foreground"
           id="hero-title"
         >
           Sua casa, em um espaço privado.

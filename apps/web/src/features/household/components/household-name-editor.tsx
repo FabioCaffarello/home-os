@@ -75,7 +75,10 @@ function EditForm({
         <Alert role="status">{state.message}</Alert>
       ) : null}
       <div className="space-y-2">
-        <label className="text-sm font-medium" htmlFor="household-profile-name">
+        <label
+          className="text-label font-medium"
+          htmlFor="household-profile-name"
+        >
           Novo nome da casa
         </label>
         <Input

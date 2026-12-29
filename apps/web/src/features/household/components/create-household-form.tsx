@@ -47,7 +47,7 @@ export function CreateHouseholdForm({
         </Alert>
       ) : null}
       <div className="space-y-2">
-        <label className="text-sm font-medium" htmlFor="household-name">
+        <label className="text-label font-medium" htmlFor="household-name">
           Nome da casa
         </label>
         <Input

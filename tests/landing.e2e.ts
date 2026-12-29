@@ -37,7 +37,12 @@ test("landing pública e rotas inexistentes", async ({ page, request }) => {
         (heading) => getComputedStyle(heading).fontSize,
       ),
     ),
-  ).toBeGreaterThanOrEqual(36);
+  ).toBeGreaterThanOrEqual(40);
+  expect(
+    await heroHeading.evaluate(
+      (heading) => getComputedStyle(heading).fontFamily,
+    ),
+  ).toContain("ui-serif");
   expect(
     await page
       .locator("body")
@@ -81,19 +86,33 @@ test("landing pública e rotas inexistentes", async ({ page, request }) => {
   expect(
     await heroLink.evaluate((link) => link.matches(":focus-visible")),
   ).toBe(true);
+  const defaultActionColor = await heroLink.evaluate(
+    (link) => getComputedStyle(link).backgroundColor,
+  );
+  await heroLink.hover();
+  const hoverActionColor = await heroLink.evaluate(
+    (link) => getComputedStyle(link).backgroundColor,
+  );
+  expect(hoverActionColor).not.toBe(defaultActionColor);
+  await page.mouse.down();
+  const activeActionColor = await heroLink.evaluate(
+    (link) => getComputedStyle(link).backgroundColor,
+  );
+  expect(activeActionColor).not.toBe(hoverActionColor);
+  await page.mouse.move(0, 0);
+  await page.mouse.up();
 
   for (const width of [360, 390, 768, 1024, 1440]) {
     await page.setViewportSize({ width, height: 900 });
     await page.reload();
     await expect(heroHeading).toBeVisible();
-    const expectedMinimumFontSize = width >= 1024 ? 60 : width >= 640 ? 48 : 36;
-    expect(
-      Number.parseFloat(
-        await heroHeading.evaluate(
-          (heading) => getComputedStyle(heading).fontSize,
-        ),
+    const displayFontSize = Number.parseFloat(
+      await heroHeading.evaluate(
+        (heading) => getComputedStyle(heading).fontSize,
       ),
-    ).toBeGreaterThanOrEqual(expectedMinimumFontSize);
+    );
+    expect(displayFontSize).toBeGreaterThanOrEqual(40);
+    expect(displayFontSize).toBeLessThanOrEqual(60);
     expect(
       await page.evaluate(
         () => document.documentElement.scrollWidth <= window.innerWidth,

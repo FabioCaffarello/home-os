@@ -53,7 +53,7 @@ export function AgreementProposalForm({
       <CardContent>
         <form action={submit} className="space-y-4">
           <fieldset className="space-y-3">
-            <legend className="text-sm font-medium">
+            <legend className="text-label font-medium">
               Participantes e proporções
             </legend>
             <p className="text-sm text-muted-foreground">
@@ -65,7 +65,7 @@ export function AgreementProposalForm({
                 className="grid gap-2 rounded-md border border-border p-3 sm:grid-cols-[minmax(0,1fr)_9rem] sm:items-center"
                 key={candidate.membershipId}
               >
-                <label className="flex min-h-11 items-center gap-3 text-sm">
+                <label className="flex min-h-11 items-center gap-3 text-label">
                   <input
                     className="size-4 accent-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
                     defaultChecked={selected.has(candidate.membershipId)}
@@ -79,12 +79,13 @@ export function AgreementProposalForm({
                   </span>
                 </label>
                 <label
-                  className="flex items-center gap-2 text-sm"
+                  className="flex items-center gap-2 text-label"
                   htmlFor={`weight-${candidate.membershipId}`}
                 >
                   <span>%</span>
                   <Input
                     aria-label={`Percentual de ${candidate.displayName}`}
+                    className="text-right tabular-nums"
                     defaultValue={(() => {
                       const participant = currentParticipants.find(
                         (item) => item.membershipId === candidate.membershipId,
