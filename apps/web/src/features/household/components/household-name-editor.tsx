@@ -2,9 +2,9 @@
 
 import { useActionState, useEffect, useRef, useState } from "react";
 import { useFormStatus } from "react-dom";
+import { TextField } from "@/components/patterns/text-field";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import type {
   HouseholdRenameFormState,
   RenameHouseholdAction,
@@ -51,7 +51,6 @@ function EditForm({
     nameValue: currentName,
   });
   const nameInput = useRef<HTMLInputElement>(null);
-  const errorId = "household-profile-name-error";
   const hasNameError = Boolean(state.nameError);
 
   useEffect(() => {
@@ -74,29 +73,16 @@ function EditForm({
       ) : state.message ? (
         <Alert role="status">{state.message}</Alert>
       ) : null}
-      <div className="space-y-2">
-        <label
-          className="text-label font-medium"
-          htmlFor="household-profile-name"
-        >
-          Novo nome da casa
-        </label>
-        <Input
-          aria-describedby={state.nameError ? errorId : undefined}
-          aria-invalid={Boolean(state.nameError)}
-          autoComplete="organization"
-          defaultValue={state.nameValue}
-          id="household-profile-name"
-          name="name"
-          ref={nameInput}
-          required
-        />
-        {state.nameError ? (
-          <p className="text-sm text-destructive" id={errorId}>
-            {state.nameError}
-          </p>
-        ) : null}
-      </div>
+      <TextField
+        autoComplete="organization"
+        defaultValue={state.nameValue}
+        error={state.nameError}
+        id="household-profile-name"
+        label="Novo nome da casa"
+        name="name"
+        ref={nameInput}
+        required
+      />
       <div className="flex flex-wrap gap-3">
         <SaveButton />
         <CancelButton onCancel={onCancel} />

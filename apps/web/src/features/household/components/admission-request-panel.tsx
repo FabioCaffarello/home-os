@@ -1,6 +1,7 @@
 "use client";
 
 import { useActionState, useEffect, useRef } from "react";
+import { TextField } from "@/components/patterns/text-field";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import {
@@ -10,7 +11,6 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
 import type {
   AdmissionRequestPresentation,
   InvitationActionState,
@@ -107,22 +107,15 @@ export function AdmissionRequestPanel({
       </CardHeader>
       <CardContent>
         <form action={action} className="space-y-3" ref={formRef}>
-          <div>
-            <label
-              className="mb-2 block text-label font-medium"
-              htmlFor="household-invitation-code"
-            >
-              Código do convite
-            </label>
-            <Input
-              autoComplete="off"
-              id="household-invitation-code"
-              maxLength={128}
-              name="code"
-              required
-              spellCheck={false}
-            />
-          </div>
+          <TextField
+            autoComplete="off"
+            id="household-invitation-code"
+            label="Código do convite"
+            maxLength={128}
+            name="code"
+            required
+            spellCheck={false}
+          />
           <Button type="submit" disabled={pending}>
             {pending ? "Enviando solicitação…" : "Solicitar ingresso"}
           </Button>
