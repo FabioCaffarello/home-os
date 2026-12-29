@@ -5,7 +5,7 @@ function scriptNonce(policy: string | undefined): string | undefined {
   return policy?.match(/script-src[^;]*'nonce-([^']+)'/)?.[1];
 }
 
-test("the public landing is styled and served by the configured runtime", async ({
+test("the public landing keeps product copy in the local Next.js development server", async ({
   page,
   request,
 }) => {
@@ -17,14 +17,15 @@ test("the public landing is styled and served by the configured runtime", async 
 
   const response = await page.goto("/", { timeout: 10000 });
   expect(response?.status()).toBe(200);
-  expect(response?.headers()["cache-control"]).toContain("s-maxage=31536000");
+  if (test.info().project.name === "clerk-worker")
+    expect(response?.headers()["cache-control"]).toContain("s-maxage=31536000");
   expect(response?.headers()["content-security-policy"]).toContain(
     "script-src",
   );
   expect(response?.headers()["content-security-policy"]).not.toMatch(/nonce-/);
   await expect(
     page.getByRole("heading", {
-      name: "Sua casa, em um espaço privado.",
+      name: "Um espaço para organizar a vida em comum.",
       level: 1,
     }),
   ).toBeVisible();
@@ -66,15 +67,21 @@ test("the configured sign-in page loads and an anonymous session is denied", asy
 
   const response = await page.goto("/sign-in", { timeout: 10000 });
   expect(response?.status()).toBe(200);
+  await expect(page.getByRole("link", { name: "Home OS" })).toHaveAttribute(
+    "href",
+    "/",
+  );
+  await expect(page.getByText("Acesso privado à sua casa")).toBeVisible();
   await expect(page.locator(".cl-signIn-root")).toBeVisible({ timeout: 10000 });
   const nonce = scriptNonce(response?.headers()["content-security-policy"]);
   expect(nonce).toBeTruthy();
   expect(response?.headers()["content-security-policy"]).toContain(
     "strict-dynamic",
   );
-  expect(response?.headers()["content-security-policy"]).not.toContain(
-    "unsafe-eval",
-  );
+  if (test.info().project.name === "clerk-worker")
+    expect(response?.headers()["content-security-policy"]).not.toContain(
+      "unsafe-eval",
+    );
   const noncedScripts = await page
     .locator("script[nonce]")
     .evaluateAll((scripts) => scripts.map((script) => script.nonce));
@@ -115,7 +122,8 @@ test("the configured sign-in page loads and an anonymous session is denied", asy
     protectedRedirect.headers()["content-security-policy"];
   expect(scriptNonce(protectedPolicy)).toBeTruthy();
   expect(protectedPolicy).toContain("strict-dynamic");
-  expect(protectedPolicy).not.toContain("unsafe-eval");
+  if (test.info().project.name === "clerk-worker")
+    expect(protectedPolicy).not.toContain("unsafe-eval");
   expect(protectedPolicy).not.toContain("img-src 'self' data:");
 
   const protectedNearMiss = await request.get("/appX", { timeout: 10000 });
@@ -156,6 +164,11 @@ test("the configured sign-in page loads and an anonymous session is denied", asy
     .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
     .analyze();
   expect(signInAccessibility.violations).toEqual([]);
+  const signInPageAccessibility = await new AxeBuilder({ page })
+    .exclude(".cl-signIn-root")
+    .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
+    .analyze();
+  expect(signInPageAccessibility.violations).toEqual([]);
   await page.reload();
   await expect(page.locator(".cl-signIn-root")).toBeVisible({
     timeout: 10000,
@@ -165,6 +178,16 @@ test("the configured sign-in page loads and an anonymous session is denied", asy
   await expect(
     page.getByRole("heading", { name: "Encerrar sessão" }),
   ).toBeVisible();
-  await expect(page.getByText("Você já está desconectado.")).toBeVisible();
+  await expect(page.getByRole("link", { name: "Home OS" })).toHaveAttribute(
+    "href",
+    "/",
+  );
+  await expect(page.getByRole("status")).toHaveText(
+    "Sua sessão já está encerrada.",
+  );
   await expect(page.getByRole("button", { name: "Sair" })).toHaveCount(0);
+  const signOutAccessibility = await new AxeBuilder({ page })
+    .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
+    .analyze();
+  expect(signOutAccessibility.violations).toEqual([]);
 });
