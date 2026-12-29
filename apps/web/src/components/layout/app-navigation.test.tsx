@@ -15,9 +15,10 @@ afterEach(cleanup);
 
 describe("protected application navigation", () => {
   it.each([
-    ["/app", "Visão geral"],
+    ["/app", "Início"],
     ["/app/household", "Casa"],
     ["/app/household/details", "Casa"],
+    ["/app/agreements", "Acordos"],
   ])("marks %s as %s", (pathname, activeLabel) => {
     route.pathname = pathname;
     render(<AppNavigation />);
@@ -37,9 +38,16 @@ describe("protected application navigation", () => {
       screen.getByRole("link", { name: "Casa" }).hasAttribute("aria-current"),
     ).toBe(false);
     expect(
-      screen
-        .getByRole("link", { name: "Visão geral" })
-        .hasAttribute("aria-current"),
+      screen.getByRole("link", { name: "Início" }).hasAttribute("aria-current"),
     ).toBe(false);
+  });
+
+  it("exposes only the implemented protected destinations", () => {
+    route.pathname = "/app";
+    render(<AppNavigation />);
+
+    expect(
+      screen.getAllByRole("link").map((link) => link.getAttribute("href")),
+    ).toEqual(["/app", "/app/household", "/app/agreements"]);
   });
 });

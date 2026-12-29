@@ -69,12 +69,20 @@ The general success, warning and information tokens establish semantic color pai
 
 ## Composition and state
 
-- Shell keeps household context, identity and implemented primary destinations available without hiding the page task. Desktop compact navigation is approved as the primary hypothesis; mobile placement requires validation.
+- Shell keeps household context, identity and implemented primary destinations available without hiding the page task. Desktop uses compact inline navigation; mobile uses a fixed bottom navigation with the same implemented destinations. The bottom bar reserves safe-area space and the page content leaves room below it. Reassess placement only if measured usage, destination count or keyboard/screen-reader ergonomics show a concrete problem.
 - Overview starts with the most relevant real decision. Empty means a successful read with nothing to do. Loading, unavailable and denied remain distinct.
 - Collections favor readable rows and clear scope. Details show state, consequence and history. Forms use persistent labels, field-linked errors, preserved input on expected errors and an accessible recovery path.
 - Decisions explain current state, proposed state and effect before an explicit action. Proposing terms never implies consent. Confirm, reject and withdraw use distinct wording. Destructive actions identify the target and consequence and offer a safe cancellation path.
 - Feedback is textual and announced when needed. Focus moves to a useful heading after navigation and returns to the invoking control after a dismissed overlay. Respect reduced motion.
 - Values, participants and actions displayed to a client come from authorized server presentation contracts. The browser does not determine access, eligibility, financial calculation, effective version or transition.
+
+### Protected application shell
+
+The protected layout composes the brand link, implemented primary navigation, authorized household context, sign-out control and the main landmark. It remains a Server Component and acquires the household selection presentation through server composition. `AppNavigation` owns only the active route affordance. Desktop places it inline in the header; mobile places it in a fixed bottom bar, with a minimum 48px link height, safe-area padding and matching bottom space in the page content. The navigation lists only operational routes (`/app`, `/app/household`, `/app/agreements`); planned product areas are not links.
+
+The household context shows the complete selected name with wrapping. When a single available household is already selected, the display is read-only. If no household is selected, the user can choose among the available memberships, even when there is only one. With multiple memberships, a native select and explicit submit action request a change through the existing authorized Server Action; a preview identifies the target before submission. Client state represents only the pending selection. The server remains authoritative and `router.refresh()` reloads the selected context after success. An unavailable or inactive selection renders a neutral status without displaying a stale household name. Do not pass the selection mechanism or membership list to any unrelated route or feature.
+
+Keyboard order follows the DOM: skip link, brand, primary links, context controls when present, then sign-out. The skip link targets the main landmark. The mobile bar is fixed to the viewport; page content must retain sufficient bottom padding so focused controls and content are not obscured. Keep the desktop breakpoint and mobile presentation aligned with browser evidence; do not duplicate navigation links as concurrent desktop and mobile menus.
 
 ## Ownership and evolution
 

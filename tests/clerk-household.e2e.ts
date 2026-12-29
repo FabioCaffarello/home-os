@@ -77,19 +77,20 @@ function householdName(owner: "A" | "C"): string {
 }
 
 function renamedHouseholdName(): string {
-  return `Casa E2E A • Família ${runId()}`;
+  return `Casa E2E A • Família e casa de nome extenso • ${runId()}`;
 }
 
 async function captureProductWidths(
   page: Page,
   testInfo: TestInfo,
   state: string,
+  fullPage = true,
 ): Promise<void> {
   for (const width of [360, 390, 768, 1024, 1440]) {
     await page.setViewportSize({ width, height: 900 });
     await page.screenshot({
       path: testInfo.outputPath(`${state}-${width}.png`),
-      fullPage: true,
+      fullPage,
     });
   }
 }
@@ -435,7 +436,9 @@ test("an approved first-time account creates and reloads its Household", async (
 
   await nameInput.fill(name);
   await page.getByRole("button", { name: "Criar casa" }).click();
-  await expect(page.getByText(name, { exact: true })).toBeVisible();
+  await expect(
+    page.getByRole("main").getByText(name, { exact: true }),
+  ).toBeVisible();
   await expect(page.getByText("Administrador", { exact: true })).toBeVisible();
   const directory = page.getByRole("region", { name: "Participantes" });
   await expect(directory.getByRole("listitem")).toHaveCount(1);
@@ -463,7 +466,9 @@ test("an approved first-time account creates and reloads its Household", async (
   const editName = page.getByRole("button", { name: "Editar nome" });
   await expect(editName).toBeVisible();
   await expect(editName).toBeFocused();
-  await expect(page.getByText(name, { exact: true })).toBeVisible();
+  await expect(
+    page.getByRole("main").getByText(name, { exact: true }),
+  ).toBeVisible();
 
   await page.getByRole("button", { name: "Editar nome" }).click();
   const concurrentName = `Casa E2E A concorrente ${runId()}`;
@@ -475,7 +480,9 @@ test("an approved first-time account creates and reloads its Household", async (
   const conflict = page.getByRole("status");
   await expect(conflict).toContainText("O nome foi alterado por outra pessoa.");
   await expect(conflict).toContainText(`Nome atual: ${concurrentName}`);
-  await expect(page.getByText(concurrentName, { exact: true })).toBeVisible();
+  await expect(
+    page.getByRole("main").getByText(concurrentName, { exact: true }),
+  ).toBeVisible();
   await page.setViewportSize({ width: 390, height: 844 });
   await page.screenshot({
     path: testInfo.outputPath("household-profile-conflict-390.png"),
@@ -490,7 +497,7 @@ test("an approved first-time account creates and reloads its Household", async (
     "Nome da casa atualizado.",
   );
   await expect(
-    page.getByText(renamedHouseholdName(), { exact: true }),
+    page.getByRole("main").getByText(renamedHouseholdName(), { exact: true }),
   ).toBeVisible();
   await captureProductWidths(page, testInfo, "household-profile-selected");
   expect(
@@ -508,7 +515,7 @@ test("an approved first-time account creates and reloads its Household", async (
 
   await page.goto("/app", { timeout: 10000 });
   await expect(
-    page.getByText(renamedHouseholdName(), { exact: true }),
+    page.getByRole("main").getByText(renamedHouseholdName(), { exact: true }),
   ).toBeVisible();
   await expect(page.getByText("Administrador", { exact: true })).toBeVisible();
   await expect(page.getByRole("link", { name: "Ver casa" })).toHaveAttribute(
@@ -516,7 +523,7 @@ test("an approved first-time account creates and reloads its Household", async (
     "/app/household",
   );
   await expect(
-    page.getByRole("link", { name: "Visão geral", exact: true }),
+    page.getByRole("link", { name: "Início", exact: true }),
   ).toHaveAttribute("aria-current", "page");
   await captureProductWidths(page, testInfo, "overview");
   const overviewAccessibility = await new AxeBuilder({ page })
@@ -527,7 +534,7 @@ test("an approved first-time account creates and reloads its Household", async (
   await page.goto("/app/household", { timeout: 10000 });
   await page.reload();
   await expect(
-    page.getByText(renamedHouseholdName(), { exact: true }),
+    page.getByRole("main").getByText(renamedHouseholdName(), { exact: true }),
   ).toBeVisible();
   await expect(page.getByText("Administrador", { exact: true })).toBeVisible();
   await signOut(page);
@@ -868,7 +875,7 @@ test("a separately authorized member sees the shared Household", async ({
   await signIn(page, accountB);
   await page.goto("/app/household", { timeout: 10000 });
   const contextSelector = page.getByRole("combobox", {
-    name: "Casa selecionada",
+    name: "Casa para usar",
   });
   await expect(contextSelector).toContainText(
     `${renamedHouseholdName()} · Membro`,
@@ -876,11 +883,11 @@ test("a separately authorized member sees the shared Household", async ({
   await contextSelector.selectOption(householdId);
   await page.getByRole("button", { name: "Usar casa" }).click();
   await expect(
-    page.getByText(/^(?:Casa selecionada\.|Esta casa já está selecionada\.)$/u),
+    page.getByText("Casa selecionada.", { exact: true }),
   ).toBeVisible({ timeout: 15000 });
   await page.goto("/app/household", { timeout: 10000 });
   await expect(
-    page.getByText(renamedHouseholdName(), { exact: true }),
+    page.getByRole("main").getByText(renamedHouseholdName(), { exact: true }),
   ).toBeVisible();
   await expect(page.getByText("Membro", { exact: true })).toHaveCount(2);
   const directory = page.getByRole("region", { name: "Participantes" });
@@ -904,7 +911,7 @@ test("a separately authorized member sees the shared Household", async ({
   ).toBeVisible();
   await page.goto("/app", { timeout: 10000 });
   await expect(
-    page.getByText(renamedHouseholdName(), { exact: true }),
+    page.getByRole("main").getByText(renamedHouseholdName(), { exact: true }),
   ).toBeVisible();
   await signOut(page);
 });
@@ -933,7 +940,9 @@ test("a different account sees only its own selected Household", async ({
   ).toBeVisible();
   await page.getByRole("textbox", { name: "Nome da casa" }).fill(otherName);
   await page.getByRole("button", { name: "Criar casa" }).click();
-  await expect(page.getByText(otherName, { exact: true })).toBeVisible();
+  await expect(
+    page.getByRole("main").getByText(otherName, { exact: true }),
+  ).toBeVisible();
   const otherHouseholdId = await findHouseholdId(otherName);
   const otherDirectory = page.getByRole("region", { name: "Participantes" });
   await expect(otherDirectory.getByRole("listitem")).toHaveCount(1);
@@ -951,14 +960,14 @@ test("a different account sees only its own selected Household", async ({
 
   await signIn(page, accountA);
   await page.goto("/app/household", { timeout: 10000 });
-  const initialSelector = page.getByRole("combobox", {
-    name: "Casa selecionada",
-  });
-  await initialSelector.selectOption(originalHouseholdId);
-  await page.getByRole("button", { name: "Usar casa" }).click();
   await expect(
-    page.getByText(/^(?:Casa selecionada\.|Esta casa já está selecionada\.)$/u),
-  ).toBeVisible({ timeout: 15000 });
+    page
+      .getByRole("region", { name: "Contexto da casa" })
+      .getByText(renamedHouseholdName(), { exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("combobox", { name: "Casa para usar" }),
+  ).toHaveCount(0);
   await page
     .getByRole("textbox", { name: "Código do convite" })
     .fill(invitationCode);
@@ -981,10 +990,12 @@ test("a different account sees only its own selected Household", async ({
   await signIn(page, accountA);
   await page.goto("/app/household", { timeout: 10000 });
   await expect(
-    page.getByText(renamedHouseholdName(), { exact: true }),
+    page.getByRole("main").getByText(renamedHouseholdName(), { exact: true }),
   ).toBeVisible();
-  await expect(page.getByText(otherName, { exact: true })).toHaveCount(0);
-  const selector = page.getByRole("combobox", { name: "Casa selecionada" });
+  await expect(
+    page.getByRole("main").getByText(otherName, { exact: true }),
+  ).toHaveCount(0);
+  const selector = page.getByRole("combobox", { name: "Casa para usar" });
   await expect(selector).toContainText(`${otherName} · Membro`);
   await expect(selector).toContainText(
     `${renamedHouseholdName()} · Admin · Atual`,
@@ -1001,13 +1012,18 @@ test("a different account sees only its own selected Household", async ({
     .fill(`Nome stale ${runId()}`);
 
   await selector.selectOption(otherHouseholdId);
+  await expect(
+    page.getByText(`Casa para usar: ${otherName}`, { exact: true }),
+  ).toBeVisible();
   const useHousehold = page.getByRole("button", { name: "Usar casa" });
   await useHousehold.focus();
   await page.keyboard.press("Enter");
   await expect(
     page.getByText("Casa selecionada.", { exact: true }),
   ).toBeVisible({ timeout: 15000 });
-  await expect(page.getByText(otherName, { exact: true })).toBeVisible({
+  await expect(
+    page.getByRole("main").getByText(otherName, { exact: true }),
+  ).toBeVisible({
     timeout: 15000,
   });
   await expect(
@@ -1042,10 +1058,30 @@ test("a different account sees only its own selected Household", async ({
   await selector.selectOption(originalHouseholdId);
   await page.getByRole("button", { name: "Usar casa" }).click();
   await expect(
-    page.getByText(renamedHouseholdName(), { exact: true }),
+    page.getByRole("main").getByText(renamedHouseholdName(), { exact: true }),
   ).toBeVisible({ timeout: 15000 });
   await expect(page.getByRole("button", { name: "Editar nome" })).toBeVisible();
-  await captureProductWidths(page, testInfo, "household-context-switcher");
+  await captureProductWidths(
+    page,
+    testInfo,
+    "household-context-switcher",
+    false,
+  );
+  await page.setViewportSize({ width: 360, height: 844 });
+  const lastHouseholdAction = page.getByRole("main").getByRole("button").last();
+  await lastHouseholdAction.scrollIntoViewIfNeeded();
+  const [lastActionBox, mobileNavigationBox] = await Promise.all([
+    lastHouseholdAction.boundingBox(),
+    page
+      .getByRole("navigation", { name: "Navegação da aplicação" })
+      .boundingBox(),
+  ]);
+  if (lastActionBox === null || mobileNavigationBox === null) {
+    throw new Error("Mobile shell controls need measurable browser bounds");
+  }
+  expect(lastActionBox.y + lastActionBox.height).toBeLessThanOrEqual(
+    mobileNavigationBox.y,
+  );
   const accessibility = await new AxeBuilder({ page })
     .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
     .analyze();
@@ -1065,7 +1101,7 @@ test("a different account sees only its own selected Household", async ({
   await page.goto("/app/household", { timeout: 10000 });
   await expect(
     page
-      .getByRole("combobox", { name: "Casa selecionada" })
+      .getByRole("combobox", { name: "Casa para usar" })
       .getByRole("option", { name: new RegExp(otherName) }),
   ).toHaveCount(0);
   expect(await page.locator("body").innerText()).not.toContain(otherName);
@@ -1087,7 +1123,7 @@ test("a different account sees only its own selected Household", async ({
 
   await signIn(page, accountA);
   await page.goto("/app/household", { timeout: 10000 });
-  const selectA = page.getByRole("combobox", { name: "Casa selecionada" });
+  const selectA = page.getByRole("combobox", { name: "Casa para usar" });
   await selectA.selectOption(originalHouseholdId);
   await page.getByRole("button", { name: "Usar casa" }).click();
   await expect(
@@ -1140,7 +1176,7 @@ test("a different account sees only its own selected Household", async ({
   await signOut(page);
   await signIn(page, accountC);
   await page.goto("/app/household", { timeout: 10000 });
-  const selectC = page.getByRole("combobox", { name: "Casa selecionada" });
+  const selectC = page.getByRole("combobox", { name: "Casa para usar" });
   await selectC.selectOption(originalHouseholdId);
   await page.getByRole("button", { name: "Usar casa" }).click();
   await expect(
@@ -1154,14 +1190,13 @@ test("a different account sees only its own selected Household", async ({
   ).toBeVisible();
   expect(await page.locator("body").innerText()).not.toContain("60,00%");
   await signOut(page);
-
   await signIn(page, second as AuthenticatedAccount);
   await page.goto("/app/household", { timeout: 10000 });
-  const selectB = page.getByRole("combobox", { name: "Casa selecionada" });
+  const selectB = page.getByRole("combobox", { name: "Casa para usar" });
   await selectB.selectOption(originalHouseholdId);
   await page.getByRole("button", { name: "Usar casa" }).click();
   await expect(
-    page.getByText(/^(?:Casa selecionada\.|Esta casa já está selecionada\.)$/u),
+    page.getByText("Casa selecionada.", { exact: true }),
   ).toBeVisible({ timeout: 15000 });
   await page.goto("/app/agreements", { timeout: 10000 });
   await page.getByRole("button", { name: "Confirmar esta versão" }).click();
@@ -1191,13 +1226,17 @@ test("a different account sees only its own selected Household", async ({
     page.getByRole("heading", { name: "Termos vigentes · versão 1" }),
   ).toBeVisible();
   await signOut(page);
+
   await signIn(page, second as AuthenticatedAccount);
   await page.goto("/app/household", { timeout: 10000 });
-  const rejectSelector = page.getByRole("combobox", {
-    name: "Casa selecionada",
-  });
-  await rejectSelector.selectOption(originalHouseholdId);
-  await page.getByRole("button", { name: "Usar casa" }).click();
+  await expect(
+    page
+      .getByRole("region", { name: "Contexto da casa" })
+      .getByText(renamedHouseholdName(), { exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("combobox", { name: "Casa para usar" }),
+  ).toHaveCount(0);
   await page.goto("/app/agreements", { timeout: 10000 });
   await page.getByRole("button", { name: "Rejeitar proposta" }).click();
   await expect(
@@ -1277,7 +1316,9 @@ test("denied and inconsistent account states fail closed in private routes", asy
     await expect(
       page.getByRole("heading", { name: "Acesso não autorizado" }),
     ).toBeVisible();
-    await expect(page.getByText(name, { exact: true })).toHaveCount(0);
+    await expect(
+      page.getByRole("main").getByText(name, { exact: true }),
+    ).toHaveCount(0);
     await captureProductWidths(page, testInfo, "denied");
     const deniedAccessibility = await new AxeBuilder({ page })
       .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])

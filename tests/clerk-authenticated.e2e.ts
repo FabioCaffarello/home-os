@@ -51,8 +51,11 @@ test("an authenticated development user can sign out", async ({ page }) => {
   await expect(
     page.getByRole("navigation", { name: "Navegação da aplicação" }),
   ).toBeVisible();
+  const applicationNavigation = page.getByRole("navigation", {
+    name: "Navegação da aplicação",
+  });
   await expect(
-    page.getByRole("link", { name: "Visão geral", exact: true }),
+    page.getByRole("link", { name: "Início", exact: true }),
   ).toHaveAttribute("aria-current", "page");
   const householdLink = page.getByRole("link", { name: "Casa", exact: true });
   await expect(householdLink).toBeVisible();
@@ -83,6 +86,11 @@ test("an authenticated development user can sign out", async ({ page }) => {
   expect(desktopHorizontalOverflow).toBe(false);
 
   await page.setViewportSize({ width: 375, height: 812 });
+  await expect(applicationNavigation).toHaveCSS("position", "fixed");
+  await expect(applicationNavigation).toHaveCSS("bottom", "0px");
+  for (const link of await applicationNavigation.getByRole("link").all()) {
+    expect((await link.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+  }
 
   await page.keyboard.press("Tab");
   const skipLink = page.getByRole("link", { name: "Pular para o conteúdo" });
@@ -103,7 +111,7 @@ test("an authenticated development user can sign out", async ({ page }) => {
   ).toBeGreaterThan(0);
   await page.keyboard.press("Tab");
   await expect(
-    page.getByRole("link", { name: "Visão geral", exact: true }),
+    page.getByRole("link", { name: "Início", exact: true }),
   ).toBeFocused();
   await page.keyboard.press("Tab");
   await expect(householdLink).toBeFocused();
@@ -130,6 +138,12 @@ test("an authenticated development user can sign out", async ({ page }) => {
     .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
     .analyze();
   expect(protectedAccessibility.violations).toEqual([]);
+
+  await page.setViewportSize({ width: 1024, height: 768 });
+  await expect(applicationNavigation).toHaveCSS("position", "static");
+  await expect(
+    applicationNavigation.getByRole("link", { name: "Início" }),
+  ).toHaveAttribute("aria-current", "page");
 
   await page.reload();
   await expect(appHeading).toHaveText(initialHeading, { timeout: 15000 });
