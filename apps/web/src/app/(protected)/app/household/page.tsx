@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
+import { PageHeader } from "@/components/patterns/page-header";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import {
@@ -10,29 +11,28 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import {
-  CreateHouseholdForm,
-  HouseholdNameEditor,
-  HouseholdMemberList,
-  HouseholdOverview,
   AdmissionRequestPanel,
+  CreateHouseholdForm,
+  HouseholdMemberList,
+  HouseholdNameEditor,
+  HouseholdOverview,
   InvitationAdminPanel,
 } from "@/features/household";
 import {
+  bindChangeHouseholdMemberRoleAction,
   bindDecisionInvitationAction,
   bindIssueInvitationAction,
+  bindLeaveHouseholdAction,
+  bindRemoveHouseholdMemberAction,
+  bindRenameHouseholdAction,
   bindRevokeInvitationAction,
   bindWithdrawAdmissionAction,
-  bindRenameHouseholdAction,
-  bindChangeHouseholdMemberRoleAction,
-  bindRemoveHouseholdMemberAction,
-  bindLeaveHouseholdAction,
   claimInvitationAction,
   createHouseholdAction,
   loadHouseholdInvitations,
   loadMyAdmissionRequests,
 } from "@/features/household/server";
 import { loadHouseholdDirectory } from "@/server/household/access";
-import { PageHeader } from "@/components/patterns/page-header";
 
 export const dynamic = "force-dynamic";
 
@@ -231,19 +231,22 @@ export default async function HouseholdPage({
         </div>
       ) : result.status === "onboarding" ? (
         <div className="mt-7">
-          <AdmissionRequestPanel
-            requests={(ownRequest ?? []).map((item) => ({
-              request: {
-                id: item.id.toString(),
-                state: item.state,
-                claimedAt: item.claimedAt?.toISOString() ?? null,
-                requestExpiresAt: item.requestExpiresAt?.toISOString() ?? null,
-              },
-              withdrawAction: bindWithdrawAdmissionAction(item.id.toString()),
-            }))}
-            claimAction={claimInvitationAction}
-          />
-          <Card className="mt-5">
+          <div id="join-with-invitation">
+            <AdmissionRequestPanel
+              requests={(ownRequest ?? []).map((item) => ({
+                request: {
+                  id: item.id.toString(),
+                  state: item.state,
+                  claimedAt: item.claimedAt?.toISOString() ?? null,
+                  requestExpiresAt:
+                    item.requestExpiresAt?.toISOString() ?? null,
+                },
+                withdrawAction: bindWithdrawAdmissionAction(item.id.toString()),
+              }))}
+              claimAction={claimInvitationAction}
+            />
+          </div>
+          <Card className="mt-5" id="create-household">
             <CardHeader>
               <CardTitle>Crie sua casa</CardTitle>
               <CardDescription>
