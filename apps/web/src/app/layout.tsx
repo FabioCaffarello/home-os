@@ -2,8 +2,9 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Home OS — acesso privado à sua casa",
-  description: "Acesse a casa vinculada à sua conta autorizada.",
+  title: "Home OS — vida compartilhada, acordos claros",
+  description:
+    "Um espaço privado para organizar as pessoas da casa e acompanhar os acordos compartilhados.",
 };
 
 export default function RootLayout({

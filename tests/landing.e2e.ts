@@ -27,7 +27,7 @@ test("landing pública e rotas inexistentes", async ({ page, request }) => {
   );
   expect(headers["x-powered-by"]).toBeUndefined();
   const heroHeading = page.getByRole("heading", {
-    name: "Sua casa, em um espaço privado.",
+    name: "Um espaço para organizar a vida em comum.",
     level: 1,
   });
   await expect(heroHeading).toBeVisible();
@@ -48,14 +48,14 @@ test("landing pública e rotas inexistentes", async ({ page, request }) => {
       .locator("body")
       .evaluate((body) => getComputedStyle(body).backgroundColor),
   ).not.toBe("rgba(0, 0, 0, 0)");
-  const navigation = page.getByRole("navigation", {
-    name: "Navegação principal",
-  });
-  await expect(navigation).toBeVisible();
-  const signInLink = navigation.getByRole("link", {
-    name: "Entrar",
+  await expect(page.getByText("Pessoas", { exact: true })).toBeVisible();
+  await expect(page.getByText("Acordos", { exact: true })).toBeVisible();
+  await expect(page.getByText(/finanças|compras|rotina/i)).toHaveCount(0);
+  const signInLink = page.getByRole("link", {
+    name: "Entrar na sua conta",
     exact: true,
   });
+  await expect(signInLink).toHaveCount(1);
   await expect(signInLink).toHaveAttribute("href", "/app");
   expect((await signInLink.boundingBox())?.height).toBeGreaterThanOrEqual(44);
   expect(
@@ -75,34 +75,27 @@ test("landing pública e rotas inexistentes", async ({ page, request }) => {
   expect(accessibility.violations).toEqual([]);
 
   await page.keyboard.press("Tab");
-  await expect(page.getByRole("link", { name: "Home OS" })).toBeFocused();
-  await page.keyboard.press("Tab");
   await expect(signInLink).toBeFocused();
-  await page.keyboard.press("Tab");
-  const heroLink = page
-    .locator("#inicio")
-    .getByRole("link", { name: "Entrar" });
-  await expect(heroLink).toBeFocused();
   expect(
-    await heroLink.evaluate((link) => link.matches(":focus-visible")),
+    await signInLink.evaluate((link) => link.matches(":focus-visible")),
   ).toBe(true);
-  const defaultActionColor = await heroLink.evaluate(
+  const defaultActionColor = await signInLink.evaluate(
     (link) => getComputedStyle(link).backgroundColor,
   );
-  await heroLink.hover();
-  const hoverActionColor = await heroLink.evaluate(
+  await signInLink.hover();
+  const hoverActionColor = await signInLink.evaluate(
     (link) => getComputedStyle(link).backgroundColor,
   );
   expect(hoverActionColor).not.toBe(defaultActionColor);
   await page.mouse.down();
-  const activeActionColor = await heroLink.evaluate(
+  const activeActionColor = await signInLink.evaluate(
     (link) => getComputedStyle(link).backgroundColor,
   );
   expect(activeActionColor).not.toBe(hoverActionColor);
   await page.mouse.move(0, 0);
   await page.mouse.up();
 
-  for (const width of [360, 390, 768, 1024, 1440]) {
+  for (const width of [320, 360, 390, 768, 1024, 1440]) {
     await page.setViewportSize({ width, height: 900 });
     await page.reload();
     await expect(heroHeading).toBeVisible();
@@ -139,11 +132,15 @@ test("login permanece indisponível sem configuração Clerk", async ({
 }) => {
   await page.goto("/sign-in");
   await expect(
-    page.getByRole("heading", { name: "Login indisponível" }),
+    page.getByRole("heading", {
+      name: "Entrada temporariamente indisponível",
+    }),
   ).toBeVisible();
   await page.reload();
   await expect(
-    page.getByRole("heading", { name: "Login indisponível" }),
+    page.getByRole("heading", {
+      name: "Entrada temporariamente indisponível",
+    }),
   ).toBeVisible();
 });
 
@@ -165,7 +162,7 @@ test("logout mantém a URL pública e informa indisponibilidade sem Clerk", asyn
 }) => {
   await page.goto("/sign-out");
   await expect(
-    page.getByRole("heading", { name: "Saída indisponível" }),
+    page.getByRole("heading", { name: "Sessão indisponível" }),
   ).toBeVisible();
   expect(page.url()).toMatch(/\/sign-out$/);
 });

@@ -155,9 +155,10 @@ test("an authenticated development user can sign out", async ({ page }) => {
   await page.waitForURL((url) => url.pathname === "/", { timeout: 15000 });
 
   await page.goto("/sign-out", { timeout: 10000 });
-  await expect(page.getByText("Você já está desconectado.")).toBeVisible({
-    timeout: 15000,
-  });
+  await expect(page.getByRole("status")).toHaveText(
+    "Sua sessão já está encerrada.",
+    { timeout: 15000 },
+  );
   await expect(page.getByRole("button", { name: "Sair" })).toHaveCount(0);
 
   const sessionResponse = await page.evaluate(async () => {
