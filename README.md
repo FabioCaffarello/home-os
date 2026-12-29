@@ -1,8 +1,8 @@
 # Home OS
 
-Home OS is a private household application. This repository is public; application access is controlled separately. The current product shell provides operator-provisioned Clerk sign-in, local account authorization, a profile and an empty home screen. Household business domains are not implemented.
+Home OS is a private household application for collaborative household coordination. The current product shell provides operator-provisioned Clerk identity, local account authorization and profile, alongside Household and Agreements capabilities. Financial management, collaborative shopping, routine and calendar capabilities remain future product work.
 
-The application is a React/Vite single page app served by a Hono Worker. Cloudflare Access protects the origin; Clerk verifies application sessions; PostgreSQL stores the local account allowlist and roles. The Worker is the only application boundary for private APIs. Browser route guards are user experience, never authorization.
+The application is built with Next.js App Router and React, deployed to Cloudflare Workers through OpenNext. Clerk verifies application sessions and PostgreSQL stores local identity, Household and Agreements state. Private data is authorized at server entry points. Browser state and route guards improve navigation but never authorize data access.
 
 Requirements: Node 24, pnpm 10 and Docker Compose.
 
@@ -14,4 +14,4 @@ make check
 make dev
 ```
 
-See [development](docs/development.md), [architecture](docs/architecture.md), [frontend](docs/frontend.md), [security](docs/security.md), [operations](docs/operations.md) and [engineering workflow](docs/engineering-workflow.md). Jira is the work and acceptance source of truth; GitHub is the source for code and delivery evidence.
+See [product direction](docs/product.md), [design language](docs/design-system.md), [development](docs/development.md), [architecture](docs/architecture.md), [frontend](docs/frontend.md), [security](docs/security.md), [operations](docs/operations.md) and [engineering workflow](docs/engineering-workflow.md). Jira is the work and acceptance source of truth; GitHub is the source for code and delivery evidence.
