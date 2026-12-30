@@ -1042,6 +1042,7 @@ it("allows only public acyclic context dependencies and rejects private cross-co
         "./identity": "./src/identity/index.ts",
         "./household": "./src/household/index.ts",
         "./agreements": "./src/agreements/index.ts",
+        "./financial-management": "./src/financial-management/index.ts",
       },
     },
   };
@@ -1114,6 +1115,34 @@ it("allows only public acyclic context dependencies and rejects private cross-co
     ),
   ).toContain(
     "@home-os/core/agreements: unauthorized context dependency from identity",
+  );
+  expect(
+    validateImport(
+      "@home-os/core/agreements",
+      "/repo/packages/core/src/financial-management/application/record-expense.ts",
+      core,
+      workspaces,
+    ),
+  ).toEqual([]);
+  expect(
+    validateImport(
+      "../../agreements/domain/household-agreement",
+      "/repo/packages/core/src/financial-management/application/record-expense.ts",
+      core,
+      workspaces,
+    ),
+  ).toContain(
+    "../../agreements/domain/household-agreement: context imports must use an authorized public contract",
+  );
+  expect(
+    validateImport(
+      "@home-os/core/financial-management",
+      "/repo/packages/core/src/agreements/application/manage-household-agreements.ts",
+      core,
+      workspaces,
+    ),
+  ).toContain(
+    "@home-os/core/financial-management: unauthorized context dependency from agreements",
   );
 });
 

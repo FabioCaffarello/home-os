@@ -3,9 +3,11 @@ import {
   boolean,
   bigserial,
   check,
+  date,
   foreignKey,
   index,
   integer,
+  numeric,
   pgTable,
   text,
   timestamp,
@@ -70,6 +72,10 @@ export const householdMembership = pgTable(
       .defaultNow(),
   },
   (table) => [
+    uniqueIndex("household_membership_scope_household_uidx").on(
+      table.id,
+      table.householdId,
+    ),
     uniqueIndex("household_membership_scope_identity_uidx").on(
       table.id,
       table.householdId,
@@ -346,6 +352,128 @@ export const householdClaimAttempt = pgTable(
     index("household_claim_attempt_user_time_idx").on(
       table.applicationUserId,
       table.attemptedAt.desc(),
+    ),
+  ],
+);
+
+/** Immutable declared expense and the allocation terms reviewed at registration. */
+export const householdExpense = pgTable(
+  "household_expense",
+  {
+    id: uuid("id").primaryKey(),
+    householdId: uuid("household_id").notNull(),
+    registrationRequestId: uuid("registration_request_id").notNull(),
+    amount: numeric("amount", { precision: 18, scale: 2 }).notNull(),
+    currency: text("currency").notNull().default("BRL"),
+    description: text("description").notNull(),
+    category: text("category").notNull(),
+    occurredOn: date("occurred_on", { mode: "string" }).notNull(),
+    timeZone: text("time_zone").notNull(),
+    registeredAt: timestamp("registered_at", { withTimezone: true }).notNull(),
+    authorMembershipId: uuid("author_membership_id").notNull(),
+    payerMembershipId: uuid("payer_membership_id").notNull(),
+    allocationKind: text("allocation_kind").notNull(),
+    agreementId: uuid("agreement_id"),
+    agreementVersionId: uuid("agreement_version_id"),
+  },
+  (table) => [
+    uniqueIndex("household_expense_request_uidx").on(
+      table.householdId,
+      table.authorMembershipId,
+      table.registrationRequestId,
+    ),
+    uniqueIndex("household_expense_scope_uidx").on(table.id, table.householdId),
+    index("household_expense_period_idx").on(
+      table.householdId,
+      table.occurredOn,
+      table.registeredAt,
+    ),
+    foreignKey({
+      name: "household_expense_household_fk",
+      columns: [table.householdId],
+      foreignColumns: [household.id],
+    }),
+    foreignKey({
+      name: "household_expense_author_membership_fk",
+      columns: [table.authorMembershipId, table.householdId],
+      foreignColumns: [householdMembership.id, householdMembership.householdId],
+    }),
+    foreignKey({
+      name: "household_expense_payer_membership_fk",
+      columns: [table.payerMembershipId, table.householdId],
+      foreignColumns: [householdMembership.id, householdMembership.householdId],
+    }),
+    foreignKey({
+      name: "household_expense_agreement_version_fk",
+      columns: [table.agreementVersionId, table.agreementId],
+      foreignColumns: [
+        householdAgreementVersion.id,
+        householdAgreementVersion.agreementId,
+      ],
+    }),
+    check(
+      "household_expense_amount_check",
+      sql`${table.amount} > 0 and ${table.currency} = 'BRL'`,
+    ),
+    check(
+      "household_expense_description_check",
+      sql`char_length(btrim(${table.description})) between 1 and 140`,
+    ),
+    check(
+      "household_expense_category_check",
+      sql`${table.category} in ('housing', 'utilities', 'groceries', 'transport', 'health', 'leisure', 'other')`,
+    ),
+    check(
+      "household_expense_timezone_check",
+      sql`${table.timeZone} = 'America/Sao_Paulo'`,
+    ),
+    check(
+      "household_expense_allocation_kind_check",
+      sql`(${table.allocationKind} in ('equal', 'custom') and ${table.agreementId} is null and ${table.agreementVersionId} is null) or (${table.allocationKind} = 'agreement' and ${table.agreementId} is not null and ${table.agreementVersionId} is not null)`,
+    ),
+    check(
+      "household_expense_single_payer_check",
+      sql`${table.authorMembershipId} = ${table.payerMembershipId}`,
+    ),
+  ],
+);
+
+export const householdExpenseAllocation = pgTable(
+  "household_expense_allocation",
+  {
+    expenseId: uuid("expense_id").notNull(),
+    householdId: uuid("household_id").notNull(),
+    membershipId: uuid("membership_id").notNull(),
+    applicationUserId: uuid("application_user_id").notNull(),
+    weightBasisPoints: integer("weight_basis_points"),
+    amount: numeric("amount", { precision: 18, scale: 2 }).notNull(),
+  },
+  (table) => [
+    foreignKey({
+      name: "household_expense_allocation_expense_fk",
+      columns: [table.expenseId, table.householdId],
+      foreignColumns: [householdExpense.id, householdExpense.householdId],
+    }),
+    foreignKey({
+      name: "household_expense_allocation_membership_fk",
+      columns: [table.membershipId, table.householdId, table.applicationUserId],
+      foreignColumns: [
+        householdMembership.id,
+        householdMembership.householdId,
+        householdMembership.applicationUserId,
+      ],
+    }),
+    check(
+      "household_expense_allocation_amount_check",
+      sql`${table.amount} >= 0 and (${table.weightBasisPoints} is null or ${table.weightBasisPoints} between 1 and 10000)`,
+    ),
+    uniqueIndex("household_expense_allocation_expense_member_uidx").on(
+      table.expenseId,
+      table.membershipId,
+    ),
+    index("household_expense_allocation_member_idx").on(
+      table.membershipId,
+      table.expenseId,
     ),
   ],
 );

@@ -73,7 +73,11 @@ BEGIN
     'public.lock_household_agreement_decision_facts_from_core(uuid,uuid)',
     'public.persist_household_agreement_decision_from_core(uuid,uuid,text,uuid,text,timestamptz,text,timestamptz,timestamptz,uuid,timestamptz)',
     'public.persist_household_agreement_withdrawal_from_core(uuid,uuid,uuid,text,timestamptz)',
-    'public.list_my_household_agreements(uuid)'
+    'public.list_my_household_agreements(uuid)',
+    'public.lock_household_expense_registration_from_core(uuid,uuid,uuid,uuid[])',
+    'public.persist_household_expense_from_core(uuid,uuid,jsonb)',
+    'public.list_my_household_expenses(uuid,date,date)',
+    'public.get_my_household_expense(uuid,uuid)'
   ] LOOP
     function_oid := to_regprocedure(function_signature);
     IF function_oid IS NOT NULL THEN

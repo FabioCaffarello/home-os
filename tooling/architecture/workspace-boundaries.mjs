@@ -751,7 +751,12 @@ export function validateImport(specifier, sourceFile, owner, workspaces) {
     const sourceRelative = relative(owner.source, sourceFile).split(sep);
     const sourceContext = sourceRelative[0];
     const sourceLayer = sourceRelative[1];
-    const contexts = new Set(["identity", "household", "agreements"]);
+    const contexts = new Set([
+      "identity",
+      "household",
+      "agreements",
+      "financial-management",
+    ]);
     if (contexts.has(sourceContext) && sourceLayer === "domain") {
       const localTarget = specifier.startsWith(".")
         ? resolve(dirname(sourceFile), specifier)
@@ -795,6 +800,11 @@ export function validateImport(specifier, sourceFile, owner, workspaces) {
         identity: new Set(),
         household: new Set(["identity"]),
         agreements: new Set(["identity", "household"]),
+        "financial-management": new Set([
+          "identity",
+          "household",
+          "agreements",
+        ]),
       };
       if (targetContext === sourceContext)
         errors.push(
