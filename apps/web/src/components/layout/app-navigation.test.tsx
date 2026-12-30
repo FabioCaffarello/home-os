@@ -16,6 +16,9 @@ afterEach(cleanup);
 describe("protected application navigation", () => {
   it.each([
     ["/app", "Início"],
+    ["/app/finances", "Finanças"],
+    ["/app/finances/new", "Finanças"],
+    ["/app/finances/00000000-0000-4000-8000-000000000001", "Finanças"],
     ["/app/household", "Casa"],
     ["/app/household/details", "Casa"],
     ["/app/agreements", "Acordos"],
@@ -48,6 +51,6 @@ describe("protected application navigation", () => {
 
     expect(
       screen.getAllByRole("link").map((link) => link.getAttribute("href")),
-    ).toEqual(["/app", "/app/household", "/app/agreements"]);
+    ).toEqual(["/app", "/app/finances", "/app/household", "/app/agreements"]);
   });
 });

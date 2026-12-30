@@ -7,6 +7,7 @@
     "./identity": "./src/identity/index.ts",
     "./household": "./src/household/index.ts",
     "./agreements": "./src/agreements/index.ts",
+    "./financial-management": "./src/financial-management/index.ts",
     "./unit-of-work": "./src/unit-of-work.ts",
     "./errors": "./src/persistence-error.ts"
   },

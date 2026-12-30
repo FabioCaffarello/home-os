@@ -281,7 +281,9 @@ BEGIN
     'household_claim_attempt',
     'household_agreement',
     'household_agreement_version',
-    'household_agreement_participant'
+    'household_agreement_participant',
+    'household_expense',
+    'household_expense_allocation'
   ] LOOP
     IF to_regclass(format('public.%I', household_table)) IS NOT NULL THEN
       IF pg_get_userbyid((

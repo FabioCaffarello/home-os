@@ -9,7 +9,7 @@ architecture: runtime-check ## Check dependency boundaries
 	pnpm architecture
 test: runtime-check ## Run unit and architecture tests
 	pnpm test
-test-scope: runtime-check ## Run unit tests for SCOPE=kernel|core|identity|household|admission|agreements
+test-scope: runtime-check ## Run unit tests for a named scope
 	@case "$(SCOPE)" in \
 		kernel) pnpm exec vitest run packages/kernel/src packages/kernel/test ;; \
 		core) pnpm exec vitest run packages/core/src packages/core/test ;; \
@@ -17,7 +17,8 @@ test-scope: runtime-check ## Run unit tests for SCOPE=kernel|core|identity|house
 		household) pnpm exec vitest run packages/core/test/household*.spec.ts packages/persistence-postgres/test/household packages/persistence-postgres/src/household packages/persistence-postgres/test/command-facts.spec.ts apps/web/src/server/household/presentation.test.ts ;; \
 		admission) pnpm exec vitest run packages/core/test/household-admission-application.spec.ts packages/core/test/household-invitation.spec.ts packages/persistence-postgres/src/household/postgres-household-invitations.test.ts packages/persistence-postgres/test/command-facts.spec.ts ;; \
 		agreements) pnpm exec vitest run packages/core/test/household-agreement.spec.ts packages/core/test/household-agreement-application.spec.ts packages/persistence-postgres/test/command-facts.spec.ts ;; \
-		*) printf 'Set SCOPE to kernel, core, identity, household, admission, or agreements.\n' >&2; exit 2 ;; \
+		financial-management) pnpm exec vitest run packages/core/test/financial-management*.spec.ts packages/persistence-postgres/src/financial-management ;; \
+		*) printf 'Set SCOPE to kernel, core, identity, household, admission, agreements, or financial-management.\n' >&2; exit 2 ;; \
 	esac
 test-integration: runtime-check ## Run isolated PostgreSQL integration tests against the dedicated local test database
 	@HOME_OS_TEST_DATABASE_URL="$${HOME_OS_TEST_DATABASE_URL:-postgresql://home_os_local:home_os_local_only@127.0.0.1:55432/home_os_f0_test}" pnpm test:integration

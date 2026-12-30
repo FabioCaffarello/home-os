@@ -6,6 +6,7 @@ import { cn } from "@/lib/utils";
 
 const items = [
   { href: "/app", label: "Início" },
+  { href: "/app/finances", label: "Finanças" },
   { href: "/app/household", label: "Casa" },
   { href: "/app/agreements", label: "Acordos" },
 ] as const;
@@ -22,7 +23,8 @@ export function AppNavigation() {
         {items.map((item) => {
           const current =
             pathname === item.href ||
-            (item.href === "/app/household" &&
+            ((item.href === "/app/household" ||
+              item.href === "/app/finances") &&
               pathname.startsWith(`${item.href}/`));
           return (
             <li className="min-w-0 flex-1 lg:flex-none" key={item.href}>

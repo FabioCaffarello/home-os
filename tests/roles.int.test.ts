@@ -567,7 +567,11 @@ it("provisions isolated least-privilege roles used by the migration runner", asy
                      'lock_household_agreement_decision_facts_from_core',
                      'persist_household_agreement_decision_from_core',
                      'persist_household_agreement_withdrawal_from_core',
-                     'list_my_household_agreements'
+                     'list_my_household_agreements',
+                     'lock_household_expense_registration_from_core',
+                     'persist_household_expense_from_core',
+                     'list_my_household_expenses',
+                     'get_my_household_expense'
                    ])) as runtime_admission_functions,
                 (select bool_and(p.prosecdef and p.proconfig = array['search_path=pg_catalog, pg_temp'])
                    from pg_proc p where p.proname = any(array[
@@ -583,7 +587,11 @@ it("provisions isolated least-privilege roles used by the migration runner", asy
                      'lock_household_agreement_decision_facts_from_core',
                      'persist_household_agreement_decision_from_core',
                      'persist_household_agreement_withdrawal_from_core',
-                     'list_my_household_agreements'
+                     'list_my_household_agreements',
+                     'lock_household_expense_registration_from_core',
+                     'persist_household_expense_from_core',
+                     'list_my_household_expenses',
+                     'get_my_household_expense'
                      ,'lock_household_admission_decision_from_core',
                      'persist_household_admission_decision_from_core'
                      ,'lock_household_invitation_issue_facts_from_core',
@@ -611,7 +619,11 @@ it("provisions isolated least-privilege roles used by the migration runner", asy
                     'lock_household_agreement_decision_facts_from_core',
                     'persist_household_agreement_decision_from_core',
                     'persist_household_agreement_withdrawal_from_core',
-                    'list_my_household_agreements'
+                    'list_my_household_agreements',
+                    'lock_household_expense_registration_from_core',
+                    'persist_household_expense_from_core',
+                    'list_my_household_expenses',
+                    'get_my_household_expense'
                     ,'lock_household_admission_decision_from_core',
                     'persist_household_admission_decision_from_core'
                     ,'lock_household_invitation_issue_facts_from_core',
@@ -632,7 +644,7 @@ it("provisions isolated least-privilege roles used by the migration runner", asy
                              or has_table_privilege($1, format('public.%I', table_name), 'INSERT')
                              or has_table_privilege($1, format('public.%I', table_name), 'UPDATE')
                              or has_table_privilege($1, format('public.%I', table_name), 'DELETE'))
-                   from unnest(array['household_agreement','household_agreement_version','household_agreement_participant']) as table_name) as runtime_agreement_table_access,
+                   from unnest(array['household_agreement','household_agreement_version','household_agreement_participant','household_expense','household_expense_allocation']) as table_name) as runtime_agreement_table_access,
                 exists (
                   select 1 from pg_proc p
                   cross join lateral aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) acl

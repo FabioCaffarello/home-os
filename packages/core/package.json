@@ -6,7 +6,8 @@
   "exports": {
     "./identity": "./src/identity/index.ts",
     "./household": "./src/household/index.ts",
-    "./agreements": "./src/agreements/index.ts"
+    "./agreements": "./src/agreements/index.ts",
+    "./financial-management": "./src/financial-management/index.ts"
   },
   "dependencies": {
     "@home-os/kernel": "workspace:*"
